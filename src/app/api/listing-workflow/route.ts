@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, listingHtml, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
+  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, findLostDraft, linkSourcePhotos, DraftRefused, listingHtml, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { linksOf, normLink } from "@/lib/opportunity-links"
-import { addHistory, setStatus } from "@/lib/opportunity-db"
+import { addHistory, selectAll, setStatus } from "@/lib/opportunity-db"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange, feedRoomToday, isGoogleStore } from "@/lib/gmc-health"
 import { allPublications, publishEverywhere } from "@/lib/product-settings"
@@ -20,6 +20,9 @@ import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, us
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
 import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
+import { kickPnl } from "@/lib/pnl-refresh"
+import { markOf, withMark, withoutMark, stillMaking } from "@/lib/draft-mark"
+import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive } from "@/lib/launch-step"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
@@ -87,7 +90,9 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
       // live in the last 7 days" and Check all quotes never gave it the quote price. Also when going live here half
       // failed (published in Shopify, the dashboard's save didn't land): first seen live now.
       if (s === "ACTIVE" && j.status === "in_shopify") changed.push({ id: j.id, patch: { status: "published", published_at: j.published_at || new Date().toISOString(), error: null, notes: "Live in Shopify: published in Shopify itself, not from here." } })
-      else if (s === "DRAFT" && j.status === "published") changed.push({ id: j.id, patch: { status: "in_shopify", notes: "Back to draft in Shopify." } })
+      // The date it went live stays: it marks a product that was live before, which is never ticked or put live by itself
+      // again (audit, 22 Dec 2026). Without a date: the day it was made, so it doesn't use one of today's 10 places.
+      else if (s === "DRAFT" && j.status === "published") changed.push({ id: j.id, patch: { status: "in_shopify", published_at: j.published_at || j.created_at, notes: BACK_TO_DRAFT } })
       else if (s === "ARCHIVED" && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Archived in Shopify." } })
       else if (s === null && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Deleted in Shopify." } })
     }
@@ -255,6 +260,23 @@ async function pagedJobs(db: ReturnType<typeof getServiceClient>, cols: string, 
   }
   return out
 }
+// Status, price and compare-at (first variant) of many products in Shopify, 100 per call. Key = store|product id;
+// null = not in Shopify any more; an Error = that group couldn't be read (its rows say so, the others go on).
+type FirstPrice = { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
+async function readFirstPrices(list: { store: string; shopify_product_id: string | null }[]): Promise<Map<string, FirstPrice | null | Error>> {
+  const out = new Map<string, FirstPrice | null | Error>()
+  await Promise.all(Array.from(new Set(list.map((j) => j.store))).map(async (store) => {
+    const pids = Array.from(new Set(list.filter((j) => j.store === store).map((j) => String(j.shopify_product_id).split("/").pop()!)))
+    for (let i = 0; i < pids.length; i += 100) {
+      const part = pids.slice(i, i + 100)
+      try {
+        const d = await shopifyGql<{ nodes: (FirstPrice | null)[] }>(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { status variants(first: 1) { nodes { price compareAtPrice } } } } }`, { ids: part.map((p) => `gid://shopify/Product/${p}`) })
+        part.forEach((p, k) => out.set(`${store}|${p}`, d.nodes[k] ?? null))
+      } catch (e) { for (const p of part) out.set(`${store}|${p}`, e instanceof Error ? e : new Error(String(e))) }
+    }
+  }))
+  return out
+}
 // A light row: only its title is shown (counts and titles), never its source text or photos
 const fromLight = (r: Job & { title?: string | null }): Job => {
   const { title, ...j } = r
@@ -277,9 +299,20 @@ export async function POST(req: NextRequest) {
   const db = getServiceClient()
   // One job per store + product link (owner, 17 Dec 2026: the Corduroy Trucker Jacket was written twice, once by Refill
   // and once from the "waiting for a listing" box while Refill was still writing it). An open job is returned as it is.
-  const { data: open } = await db.from("listing_jobs").select("*").eq("store", store).in("status", ["working", "review", "approved", "in_shopify", "published"]).order("id", { ascending: false }).limit(3000)
-  const same = (open || []).find((j: { source_url: string }) => normLink(j.source_url) === normLink(String(url)))
-  if (same) return NextResponse.json({ ...same, existing: true })
+  // Every listing of the store, page by page with only its link (a plain read stops at 1,000 rows), then the newest match
+  // in full. Can't be read = nothing is added, never a second listing (audit, 22 Dec 2026).
+  try {
+    const open = await selectAll<{ id: number; source_url: string }>(db, "listing_jobs", "id,source_url", (q) => q.eq("store", store).in("status", ["working", "review", "approved", "in_shopify", "published"]), "id")
+    const key = normLink(String(url))
+    const hit = open.filter((j) => normLink(j.source_url) === key).pop()
+    if (hit) {
+      const { data: same, error: se } = await db.from("listing_jobs").select("*").eq("id", hit.id).single()
+      if (se) throw new Error(se.message)
+      return NextResponse.json({ ...same, existing: true })
+    }
+  } catch (e) {
+    return NextResponse.json({ error: `Couldn't check if this product is already listed (${e instanceof Error ? e.message : String(e)}). Try again in a minute.` }, { status: 500 })
+  }
   const { data: job, error } = await db
     .from("listing_jobs")
     .insert({ store, source_url: String(url).trim(), status: "working", notes: notes || null })
@@ -391,7 +424,7 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
     // …and the USAdrop quote is asked right away (never blocks the listing; the page not read = the draft step asks)
     if (src) await askQuotes([job], new Map([[job.id, src]])).catch(() => {})
     // Write the listing, then the second check: every problem the GMC check finds goes back to Claude to fix
-    const after = await writeAndCheckListing(before, job.store, notes ?? job.notes ?? undefined, (l) => gmcFor(before, l, price))
+    const after = await writeAndCheckListing(before, job.store, notes ?? withoutMark(job.notes) ?? undefined, (l) => gmcFor(before, l, price))
     const gmc = gmcFor(before, after, price)
     const { data } = await db
       .from("listing_jobs")
@@ -456,6 +489,8 @@ export async function PATCH(req: NextRequest) {
     for (const j of list) {
       if (j.status === "published") { out.push({ id: j.id, ok: true, status: "ACTIVE", error: "was already live" }); continue }
       if (j.status !== "in_shopify" || !j.shopify_product_id) { await fail(j, "Create the Shopify draft first"); continue }
+      // Live before, a draft now: only when the owner ticked it by hand in its own group (audit, 22 Dec 2026)
+      if (!mayGoLive(j, body.again)) { await fail(j, WAS_LIVE_REFUSED); continue }
       const pq = qmap.get(quoteKey(j.store, j.source_url))
       if (pq && (pq.status === "no_stock" || pq.in_stock === false)) { await fail(j, "USAdrop says this product is not in stock: don't put it live"); continue }
       if (pq && pq.status === "quoted" && j.price != null) {
@@ -524,22 +559,29 @@ export async function PATCH(req: NextRequest) {
     const db = getServiceClient()
     const onlyIds = Array.isArray(body.only) ? (body.only as unknown[]).map(Number).filter(Number.isFinite) : null
     let sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null = null
+    let costsSaved = false
     if (body.sheet === true && !onlyIds) {
       sheet = await importSheetQuotes().then((r) => {
-        if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+        if (r.cogs || r.live.length) { costsSaved = true; clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
         return { quoted: r.quoted.length, no_stock: r.no_stock.length, problems: r.problems.slice(0, 10) }
       }, (x) => ({ error: x instanceof Error ? x.message : String(x) }))
     }
-    let sel = db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify", "published"])
-    if (onlyIds) sel = sel.in("id", onlyIds.length ? onlyIds : [-1])
-    const { data: js, error: e } = await sel
-    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
-    const jobs = (js || []) as Job[]
+    // Every listing, page by page (a plain read stops at 1,000 rows; audit, 22 Dec 2026), without its text and photos
+    type QJob = Pick<Job, "id" | "store" | "source_url" | "status" | "shopify_product_id" | "published_at" | "updated_at"> & { title: string | null; first_title: string | null }
+    let jobs: QJob[]
+    try {
+      jobs = await selectAll<QJob>(db, "listing_jobs", "id,store,source_url,status,shopify_product_id,published_at,updated_at,title:after->>title,first_title:before->>title", (q) => {
+        const s = q.in("status", ["approved", "in_shopify", "published"])
+        return onlyIds ? s.in("id", onlyIds.length ? onlyIds : [-1]) : s
+      }, "id")
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
     const asked = onlyIds ? 0 : await askQuotes(jobs.filter((j) => j.status !== "published")).catch(() => 0)
     const quoteList = await loadQuotes()
     // Drafts and live products made before USAdrop quoted them: a quote that's in now becomes their COGS
     const cogs = onlyIds ? 0 : await quoteCogsForListings(quoteList).catch(() => 0)
-    if (cogs) clearUsadropPrices()
+    if (cogs) { costsSaved = true; clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+    // New costs: Profit & Loss is worked out again at once, one time per click (audit, 22 Dec 2026)
+    if (costsSaved) await kickPnl(req)
     const quotes = new Map(quoteList.map((q) => [q.id, q]))
     const rates = await usdRates()
     const applyIds = Array.isArray(body.apply) ? new Set(body.apply.map(Number)) : null
@@ -547,19 +589,25 @@ export async function PATCH(req: NextRequest) {
     const rows: Row[] = []
     // Put live from here while its quote was open: still waiting, or quoted after it went live
     // (a product marked live by the Shopify sync before it set published_at: its last change, audit 20 Dec 2026)
-    const liveBeforeQuote = (j: Job, q: ProductQuote | undefined) => {
+    const liveBeforeQuote = (j: QJob, q: ProductQuote | undefined) => {
       const at = liveAt(j)
       return j.status === "published" && !!at && !!q && (q.status === "waiting" || (!!q.quoted_at && q.quoted_at > at))
     }
-    for (const j of jobs.filter((x) => x.shopify_product_id && (x.status === "in_shopify" || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))) {
+    const todo = jobs.filter((x) => x.shopify_product_id && (x.status === "in_shopify" || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))
+    // Read from Shopify 100 at a time (audit, 22 Dec 2026: one by one, a long list ran past the 120 s). The products being
+    // changed now are still read one by one, right before the change.
+    const inShop = await readFirstPrices(todo.filter((x) => !applyIds?.has(x.id) && !(x.status === "published" && quotes.get(quoteKey(x.store, x.source_url))?.status === "waiting")))
+    for (const j of todo) {
       const pid = String(j.shopify_product_id).split("/").pop()!
       const q = quotes.get(quoteKey(j.store, j.source_url))
       const live = j.status === "published"
-      const row: Row = { id: j.id, store: j.store, title: j.after?.title || j.before?.title || "", shopify: pid, live, now_price: null, now_compare: null, new_price: null, new_compare: null, status: "" }
+      const row: Row = { id: j.id, store: j.store, title: j.title || j.first_title || "", shopify: pid, live, now_price: null, now_compare: null, new_price: null, new_compare: null, status: "" }
       rows.push(row)
       if (live && q?.status === "waiting") { row.status = "waiting for USAdrop's quote"; continue }
       try {
-        const d: { product: { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
+        const known = inShop.get(`${j.store}|${pid}`)
+        if (known instanceof Error) throw known
+        const d: { product: FirstPrice | null } = known !== undefined ? { product: known } : await shopifyGql(j.store,
           `query($id: ID!) { product(id: $id) { status variants(first: 1) { nodes { price compareAtPrice } } } }`, { id: `gid://shopify/Product/${pid}` })
         if (!d.product) { row.status = "not in Shopify any more"; continue }
         const v = d.product.variants.nodes[0]
@@ -770,11 +818,22 @@ export async function PATCH(req: NextRequest) {
       sale: j.price!, currency: STORE_CURRENCY[j.store] || "USD",
       compare_at: launchCompareAt(j.price!, j.before.srcPrice ?? j.before.price, j.before.compareAt ?? null, qk), // same pick as the card
     }
-    const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: pricing.sale, compareAt: pricing.compare_at, onePrice: true })
-    const priceNote = `Draft made · price ${pricing.sale.toFixed(2)} ${pricing.currency} (${fromQuote ? `30% COGS from USAdrop's quote $${quote.unit_usd}` : "competitor's price; USAdrop quote pending: once quoted, the quote is its COGS and Resync USAdrop quotes sets the quote price"})${pricing.compare_at ? `, compare-at ${pricing.compare_at.toFixed(2)}` : ""}`
+    // An earlier try may have made this draft while its answer got lost: look for it first, never a second one (audit,
+    // 22 Dec 2026). It gets today's price and the photo per colour, in case that try was cut off before those.
+    const mark = markOf(j.notes)
+    const lost = mark ? await findLostDraft(j.store, j.after.title, mark.since) : null
+    if (mark && !lost && stillMaking(mark, Date.now())) throw new Error("Shopify may still be making this draft: try again in 3 minutes")
+    if (lost) {
+      await setPrice(j.store, lost.id.split("/").pop()!, 0, pricing.sale, pricing.compare_at)
+      if (j.before.url) await linkSourcePhotos(j.store, lost.id, j.before.url)
+    } else await update({ notes: withMark(j.notes, new Date().toISOString()) })
+    const created = lost || await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: pricing.sale, compareAt: pricing.compare_at, onePrice: true })
+      .catch(async (x) => { if (x instanceof DraftRefused) await update({ notes: withoutMark(j.notes) }).catch(() => null); throw x })
+    const priceNote = `${lost ? "Draft of an earlier try found in Shopify, not made twice" : "Draft made"} · price ${pricing.sale.toFixed(2)} ${pricing.currency} (${fromQuote ? `30% COGS from USAdrop's quote $${quote.unit_usd}` : "competitor's price; USAdrop quote pending: once quoted, the quote is its COGS and Resync USAdrop quotes sets the quote price"})${pricing.compare_at ? `, compare-at ${pricing.compare_at.toFixed(2)}` : ""}`
     // The draft is saved here at once (audit, 20 Dec 2026): it was saved only after the size chart, collections and photo
     // check, so a run cut off at 120 s left the job "approved" and the hourly job made a second draft. Tried twice.
-    const draftRow = { status: "in_shopify", shopify_product_id: created.id, shopify_admin_url: adminUrl(j.store, created.id), error: null, price: pricing.sale, notes: `${priceNote} · size chart, collections and photos not checked yet` }
+    // published_at empty: this is a new product, never live yet, also when the listing had an earlier one (22 Dec 2026).
+    const draftRow = { status: "in_shopify", shopify_product_id: created.id, shopify_admin_url: adminUrl(j.store, created.id), published_at: null, error: null, price: pricing.sale, notes: `${priceNote} · size chart, collections and photos not checked yet` }
     // A few tries over ~10 s (audit review, 20 Dec 2026): unsaved, the job stays "approved" and the hourly job would make
     // a second draft. Still unsaved = the error below, which the hourly job skips (it never drafts that job again).
     const saveDraft = async () => {
@@ -853,6 +912,7 @@ export async function PATCH(req: NextRequest) {
       }
       case "publish": {
         if (j.status !== "in_shopify" || !j.shopify_product_id) throw new Error("Create the Shopify draft first")
+        if (!mayGoLive(j, null)) throw new Error(WAS_LIVE_REFUSED)
         // Before USAdrop's quote is fine (owner, 17 Dec 2026: "let me skip the usadrop quotation then we will just change
         // the price after we do got the quote later again"; was: only once quoted, 12 Dec 2026). It goes live at the
         // competitor-based price; Check all quotes on Product Launch sets the quote price once USAdrop answers.
@@ -927,15 +987,17 @@ export async function DELETE(req: NextRequest) {
 async function closeDeletedIdeas(db: ReturnType<typeof getServiceClient>, gone: { store: string; source_url: string }[]) {
   if (!gone.length) return
   const day = new Date().toISOString().slice(0, 10)
-  const { data: open } = await db.from("listing_jobs").select("store,source_url").in("store", Array.from(new Set(gone.map((g) => g.store))))
-    .in("status", ["working", "review", "approved", "in_shopify", "published", "error"]).limit(5000)
-  const still = new Set((open || []).map((j: { store: string; source_url: string }) => `${j.store}|${normLink(j.source_url)}`))
-  const { data: ideas } = await db.from("opportunities").select("id,target_store,source_url,last_import_job_id").in("status", ["queued", "failed"])
-    .in("target_store", Array.from(new Set(gone.map((g) => g.store)))).limit(2000)
+  // Every row, page by page; a failed read throws, so no idea is rejected on half a list (audit, 22 Dec 2026)
+  const goneStores = Array.from(new Set(gone.map((g) => g.store)))
+  const open = await selectAll<{ id: number; store: string; source_url: string }>(db, "listing_jobs", "id,store,source_url", (q) => q.in("store", goneStores)
+    .in("status", ["working", "review", "approved", "in_shopify", "published", "error"]), "id")
+  const still = new Set(open.map((j) => `${j.store}|${normLink(j.source_url)}`))
+  const ideas = await selectAll<{ id: number; target_store: string; source_url: string | null; last_import_job_id: number | null }>(db, "opportunities", "id,target_store,source_url,last_import_job_id", (q) => q.in("status", ["queued", "failed"])
+    .in("target_store", goneStores), "id")
   for (const g of gone) {
     const k = `${g.store}|${normLink(g.source_url)}`
     if (still.has(k)) continue
-    for (const o of (ideas || []) as { id: number; target_store: string; source_url: string | null; last_import_job_id: number | null }[]) {
+    for (const o of ideas) {
       if (o.last_import_job_id || `${o.target_store}|${normLink(o.source_url)}` !== k) continue
       await setStatus(db, o.id, "rejected", `Listing deleted in the Product Importer (${day}).`, {}, ["queued", "failed"]).catch(() => null)
     }

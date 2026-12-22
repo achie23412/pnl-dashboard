@@ -48,6 +48,7 @@ import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
 import type { SearchKind } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
+import { stepOf, needsPrice, priceNow, wasLive, pickedIds, type Step } from "@/lib/launch-step"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const MARKET: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
@@ -73,23 +74,6 @@ function From({ job }: { job: Job }) {
 }
 const titleOf = (j: Job) => j.after?.title || j.before?.title || j.source_url
 
-// The price the Shopify draft really has (read from Shopify on every load); the dashboard's own copy only when Shopify
-// couldn't be read
-const priceNow = (j: Job) => j.shop_price?.min ?? j.price
-// A draft made before USAdrop quoted it has the competitor-based price. Once quoted, the draft must have exactly the
-// quote price (28-32% COGS, nearest 4.95/9.95) before it goes live (owner, 17 Dec 2026: "add a resync saleprice if we
-// got the usadrop quote but only if they're still in draft" + "how can i see if they have price already corrected
-// based on usadrop quote"). Any other price (also the old rounded-up quote price, or variants with different prices)
-// = Resync sale price first, so "Ready to go live" means: the Shopify draft has the quote price.
-function needsPrice(j: Job): boolean {
-  const q = j.quote
-  if (j.status !== "in_shopify" || q?.status !== "quoted") return false
-  const now = priceNow(j)
-  if (q.sale == null || now == null) return true
-  if (j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005) return true
-  return Math.abs(now - q.sale) >= 0.005
-}
-
 // Collections back-check (owner, 17 Dec 2026: "Yes, add the check"): a Shopify draft that isn't in its gender or its
 // category collection and doesn't have the tag for it either (so Shopify will never put it there). "tagged" = Shopify is
 // still sorting it (~2 minutes), not flagged. Read from Shopify on every load; stores without tag collections: no check.
@@ -99,15 +83,9 @@ const colLabel = (m: ("gender" | "category")[]) => (m.length === 2 ? "No collect
 const colTip = (j: Job) => `Not in its ${colMissing(j).join(" and ")} collection in Shopify, and it doesn't have the tag that puts it there.\nIn now: ${j.cols?.in.join(", ") || "no collection"}.\nSort into collections (the store's to-do line) picks them, shows the pick, then adds the tags.`
 // No USAdrop quote yet: it can still go live (at the competitor-based price); Check all quotes sets the quote price later
 const noQuote = (j: Job) => !j.quote || j.quote.status === "waiting"
-// Where a product is on its way to live
-type Step = "ready" | "price" | "no_stock" | "draft" | "check" | "writing" | "error"
-function stepOf(j: Job): Step {
-  if (j.status === "in_shopify") return j.quote?.status === "no_stock" ? "no_stock" : needsPrice(j) ? "price" : "ready"
-  if (j.status === "approved") return "draft"
-  if (j.status === "error") return "error"
-  if (j.status === "working") return "writing"
-  return "check"
-}
+// A product that was live before can't be ticked while it isn't in stock or still needs its quote price; why = on hover
+const backStop = (j: Job, ratesUnread: boolean): string | null =>
+  j.quote?.status === "no_stock" ? "Not in stock at USAdrop" : needsPrice(j, ratesUnread) ? "Needs the USAdrop quote price first: click Check all quotes" : null
 // label = group heading; short = in the batch summary line
 const STEP: Record<Step, { label: string; short: string; color: string }> = {
   ready: { label: "Ready to go live", short: "ready", color: "#30d158" },
@@ -117,8 +95,9 @@ const STEP: Record<Step, { label: string; short: string; color: string }> = {
   writing: { label: "Listing being written", short: "being written", color: "#94a3b8" },
   error: { label: "Error in the Product Importer", short: "error", color: "#ff6961" },
   no_stock: { label: "Not in stock at USAdrop", short: "not in stock", color: "#ff6961" },
+  was_live: { label: "Was live before, now a draft", short: "was live before", color: "#ff9f0a" },
 }
-const ORDER: Step[] = ["ready", "price", "draft", "check", "writing", "error", "no_stock"]
+const ORDER: Step[] = ["ready", "price", "draft", "check", "writing", "error", "no_stock", "was_live"]
 type Room = { used: number; limit: number; hard: number; hardLeft: number; pct: number; hardPct: number }
 
 export default function ProductLaunchPage() {
@@ -134,6 +113,7 @@ export default function ProductLaunchPage() {
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
   const [storeF, setStoreF] = useState<string>("all")
   const [feed, setFeed] = useState<Record<string, Room>>({})
+  const [quoteErr, setQuoteErr] = useState<string | null>(null) // USAdrop's quotes or the exchange rates couldn't be read
   const runningRef = useRef(false) // a Put live run is going (set below, where the run's state is)
 
   const load = useCallback(async () => {
@@ -144,6 +124,7 @@ export default function ProductLaunchPage() {
       if (lw.error) throw new Error(lw.error)
       setJobs((lw.jobs || []) as Job[])
       setPublishedToday(lw.publishedToday || {})
+      setQuoteErr(lw.quote_error || null)
       setLimit(lw.limit || 10)
       setSched((us?.items || []) as Sched[])
       setShort(us?.short || {})
@@ -178,10 +159,15 @@ export default function ProductLaunchPage() {
   const today = ams()
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today])
 
+  // The quote prices couldn't be worked out: said on the page, and nothing is ticked by itself (audit, 22 Dec 2026: every
+  // quoted draft asked for a new sale price then)
+  const ratesUnread = !!quoteErr
+  const quotesUnread = ratesUnread && !jobs.some((j) => j.quote) // no quote at all was read, so "no quote yet" isn't known either
+  const step = useCallback((j: Job) => stepOf(j, ratesUnread), [ratesUnread])
   const stores = useMemo(() => STORES.map((store) => {
     const open = jobs.filter((j) => j.store === store && OPEN.includes(j.status))
     const count = Object.fromEntries(ORDER.map((s) => [s, 0])) as Record<Step, number>
-    for (const j of open) count[stepOf(j)]++
+    for (const j of open) count[step(j)]++
     const items = sched.filter((i) => i.store === store)
     const plannedOn = (d: string) => items.filter((i) => i.date === d).length
     // Ranked best first (Product Ideas × own sales of the type × season); out of season or priced far above what sells
@@ -189,11 +175,14 @@ export default function ProductLaunchPage() {
     const ranks = rankLaunch({ store, items: open.map((j) => ({ id: j.id, title: titleOf(j), price: priceNow(j), idea: j.idea })), catalog: rankData?.catalog ?? null, seasons: rankData?.seasons[store] ?? null, kinds: rankData?.kinds[store] ?? null, dates: scheduleFor(MARKET[store]), today })
     const sorted = open.slice().sort(byRank(ranks))
     // Ready: best first, mixed by type so the day's 10 aren't all one type (owner, 19 Dec 2026)
-    const ready = mixedByRank(sorted.filter((j) => stepOf(j) === "ready"), ranks)
+    const ready = mixedByRank(sorted.filter((j) => step(j) === "ready"), ranks)
     const good = ready.filter((j) => !ranks.get(j.id)?.hold)
-    // Ticks appear by themselves only when every check could run: this store's season data and its sales
-    const checked = !!rankData && !!rankData.catalog && !rankData.missing.includes(store) && !rankData.noSeason.includes(store)
-    const coming = ORDER.filter((st) => st !== "ready").map((st) => ({ step: st, jobs: sorted.filter((j) => stepOf(j) === st) })).filter((g) => g.jobs.length)
+    // Live before, a draft now: its own group, never ticked by itself (audit, 22 Dec 2026: a product the owner drafted by
+    // hand came back as ready to go live, ticked)
+    const back = sorted.filter((j) => step(j) === "was_live")
+    // Ticks appear by themselves only when every check could run: this store's season data, its sales and the quote prices
+    const checked = !ratesUnread && !!rankData && !!rankData.catalog && !rankData.missing.includes(store) && !rankData.noSeason.includes(store)
+    const coming = ORDER.filter((st) => st !== "ready" && st !== "was_live").map((st) => ({ step: st, jobs: sorted.filter((j) => step(j) === st) })).filter((g) => g.jobs.length)
     const lastPlanned = items.map((i) => i.date).filter((d) => d >= today).sort().pop() || null
     // A batch planned now can't be live today: the next batch is needed from the first empty day from tomorrow on
     const emptyDays = week.slice(1).filter((d) => plannedOn(d) === 0)
@@ -209,11 +198,11 @@ export default function ProductLaunchPage() {
     const room = feed[store] || null
     const left = Math.max(0, Math.min(limit - liveToday, room ? room.hardLeft : Infinity))
     return {
-      store, open, count, ranks, ready, good, checked, coming, recent, liveTotal, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
+      store, open, count, ranks, ready, back, good, checked, coming, recent, liveTotal, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
       feedCapped: !!room && room.hardLeft < limit - liveToday, unquoted: ready.filter(noQuote).length,
       waiting: (waiting[store] || []).length, gaps: short[store]?.items || [], currency: STORE_CURRENCY[store] || "USD",
     }
-  }), [jobs, sched, short, waiting, publishedToday, limit, today, week, rankData, feed])
+  }), [jobs, sched, short, waiting, publishedToday, limit, today, week, rankData, feed, step, ratesUnread])
 
   const totals = useMemo(() => ({
     ready: stores.reduce((n, s) => n + s.count.ready, 0),
@@ -253,8 +242,9 @@ export default function ProductLaunchPage() {
     type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; sizes?: string }
     for (let i = 0; i < list.length; i += 5) {
       const ids = list.slice(i, i + 5).map((j) => j.id)
+      const again = list.slice(i, i + 5).filter(wasLive).map((j) => j.id) // live before, ticked by hand: the server asks for this
       set(ids, () => ({ state: "going" }))
-      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "publish_batch", ids }) })
+      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "publish_batch", ids, again }) })
         .then((x) => x.json()).catch((e) => ({ error: `no answer from the server (${String(e).slice(0, 80)}). The list below is read again to show what went live.` }))
       if (!r || r.error || !Array.isArray(r.results)) {
         set(ids, () => ({ state: "failed", detail: String(r?.error || "no answer from the server") }))
@@ -401,17 +391,23 @@ export default function ProductLaunchPage() {
   // Ticks per store: the day's free places (10 a day) from the top of the ranking, never a held product, until the owner
   // changes them
   const [picks, setPicks] = useState<Record<string, number[]>>({})
+  const [againPicks, setAgainPicks] = useState<Record<string, number[]>>({}) // ticked by hand in "Was live before"
   type StoreView = (typeof stores)[number]
-  const pickedFor = (s: StoreView): number[] => {
-    const ids = new Set(s.ready.map((j) => j.id))
-    const own = picks[s.store]
-    return own ? own.filter((id) => ids.has(id)).slice(0, s.left) : s.checked ? s.good.slice(0, s.left).map((j) => j.id) : []
-  }
+  const idsOf = (list: Job[]) => list.map((j) => j.id)
+  const pickedFor = (s: StoreView): number[] =>
+    pickedIds({ ready: idsOf(s.ready), good: idsOf(s.good), back: idsOf(s.back.filter((j) => !backStop(j, ratesUnread))), left: s.left, checked: s.checked, own: picks[s.store], again: againPicks[s.store] })
   const toggle = (s: StoreView, id: number) => {
     const cur = pickedFor(s)
-    setPicks((p) => ({ ...p, [s.store]: cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < s.left ? [...cur, id] : cur }))
+    if (!cur.includes(id) && cur.length >= s.left) return
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+    const back = new Set(idsOf(s.back))
+    if (back.has(id)) setAgainPicks((p) => ({ ...p, [s.store]: next.filter((x) => back.has(x)) }))
+    else setPicks((p) => ({ ...p, [s.store]: next.filter((x) => !back.has(x)) }))
   }
-  const resetPicks = (store: string) => setPicks((p) => { const n = { ...p }; delete n[store]; return n })
+  const resetPicks = (store: string) => {
+    const without = (p: Record<string, number[]>) => { const n = { ...p }; delete n[store]; return n }
+    setPicks(without); setAgainPicks(without)
+  }
 
   // Change the price of a draft that isn't quoted yet (owner, 19 Dec 2026: "make me be able to change pricing"). Click the
   // price, type, Enter: the Shopify draft gets it at the nearest 4.95/9.95 (one price for every size, compare-at at the
@@ -452,9 +448,9 @@ export default function ProductLaunchPage() {
 
   // How many products a store has coming (being written, checked, drafted, priced or ready), in days of 10 a day
   // Not in stock at USAdrop never goes live (Becky, 17 Dec 2026: "if the product is out of stock, you can test other
-  // products instead"), so it doesn't count as coming
+  // products instead"), so it doesn't count as coming. Neither does a product that was live before.
   const supply = (s: StoreView) => {
-    const n = s.open.filter((j) => stepOf(j) !== "no_stock").length + s.waiting
+    const n = s.open.filter((j) => step(j) !== "no_stock" && step(j) !== "was_live").length + s.waiting
     return { n, days: Math.floor(n / limit), tone: n < limit ? "red" : n < 2 * limit ? "amber" : "green" } as const
   }
   const TONE = { red: "#ff6961", amber: "#ff9f0a", green: "#30d158" }
@@ -472,7 +468,7 @@ export default function ProductLaunchPage() {
         note={loaded ? `${totals.live7} in 7 days · ${totals.liveAll} live in all` : undefined}
         tiles={[
           { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price", tone: totals.ready ? "green" : undefined },
-          { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live, price follows later", title: "They can go live now. Check all quotes sets USAdrop's price later." },
+          { label: "Ready, not quoted yet", value: loaded && !quotesUnread ? String(totals.unquoted) : "…", sub: quotesUnread ? "USAdrop's quotes didn't load" : "can go live, price follows later", title: "They can go live now. Check all quotes sets USAdrop's price later." },
           { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, tone: needProducts ? "amber" : undefined },
         ]} />
       <ResearchFlow />
@@ -481,6 +477,7 @@ export default function ProductLaunchPage() {
       <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
+      {loaded && quoteErr && <Notice tone="warning">USAdrop&apos;s quote prices couldn&apos;t be checked ({quoteErr.slice(0, 120)}), so nothing is ticked by itself. The page tries again.</Notice>}
       {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "nothing is ticked by itself until they are complete")}</Notice>}
       {!!rankData?.noSeason.length && <Notice tone="warning">The season data of {rankData.noSeason.map(storeLabel).join(", ")} didn&apos;t load, so nothing is ticked by itself there. The page tries again.</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}
@@ -578,8 +575,8 @@ export default function ProductLaunchPage() {
       {/* One card per store: how much is coming, what each product still needs (with the page that fixes it), go live */}
       {loaded && shown.map((s) => {
         const picked = pickedFor(s)
-        const pub = s.ready.filter((j) => picked.includes(j.id))
-        const priceAll = s.open.filter((j) => stepOf(j) === "price")
+        const pub = [...s.ready, ...s.back].filter((j) => picked.includes(j.id))
+        const priceAll = s.open.filter((j) => step(j) === "price")
         const sup = supply(s)
         const top = s.checked ? Math.min(s.left, s.good.length) : 0
         const held = s.ready.length - s.good.length
@@ -599,7 +596,7 @@ export default function ProductLaunchPage() {
         const todo: { n: number; text: string; tip?: string; step: number; color: string; act: ReactNode }[] = []
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "var(--text)", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet", tip: "Open the Product Importer to see why.", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
-        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#ff9f0a", text: s.unquoted === s.ready.length ? "ready without a USAdrop quote (all of them)" : `of the ${s.ready.length} ready have no USAdrop quote`, tip: "They can still go live now; the price changes when USAdrop quotes.", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.unquoted && !quotesUnread) todo.push({ n: s.unquoted, step: 6, color: "#ff9f0a", text: s.unquoted === s.ready.length ? "ready without a USAdrop quote (all of them)" : `of the ${s.ready.length} ready have no USAdrop quote`, tip: "They can still go live now; the price changes when USAdrop quotes.", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         const unsorted = s.open.filter((j) => colMissing(j).length > 0)
         if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#ff6961", text: `draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its collections" : "their collections"}`, tip: "Not in the gender and category collection in Shopify. Sort into collections picks them and adds the tags.", act: (
           <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : "Sort into collections"}</Button>
@@ -680,7 +677,7 @@ export default function ProductLaunchPage() {
             )
           })()}
           {/* Go live today */}
-          {s.ready.length > 0 && (
+          {(s.ready.length > 0 || s.back.length > 0) && (
             <div>
               {(() => {
                 const head = (
@@ -715,7 +712,8 @@ export default function ProductLaunchPage() {
                         <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
                         {s.ranks.get(j.id)?.hold && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={s.ranks.get(j.id)?.hold || ""}>{s.ranks.get(j.id)?.why[0]?.tag}</span>}
-                        {noQuote(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange}>No quote yet</span>}
+                        {wasLive(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange} title="It was live before and was put back to draft">Was live before</span>}
+                        {noQuote(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange}>{quotesUnread ? "Quote not checked" : "No quote yet"}</span>}
                         <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       </div>
                     ))}
@@ -752,7 +750,9 @@ export default function ProductLaunchPage() {
                           ))}
                           {colMissing(j).length > 0 && <span className="px-2 py-px rounded-full text-[10.5px]" style={LABEL.red} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                           {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
-                          {noQuote(j) ? (
+                          {ratesUnread && (quotesUnread || j.quote?.status === "quoted") ? (
+                            <span className="px-2 py-px rounded-full text-[10.5px]" style={LABEL.orange} title={`USAdrop's quote price couldn't be read: ${quoteErr}. Put live checks it again before anything goes live.`}>Quote price not checked</span>
+                          ) : noQuote(j) ? (
                             <span className="px-2 py-px rounded-full text-[10.5px]" style={LABEL.orange}
                               title={`Not quoted by USAdrop yet: it goes live at the price it has now (competitor's price${j.shop_price ? `, ${money(j.shop_price.min, s.currency)} read from Shopify` : ""}). Once USAdrop answers, Check all quotes sets the quote price (28-32% COGS); on a live product that counts toward the feed %.`}>
                               No quote yet
@@ -809,7 +809,28 @@ export default function ProductLaunchPage() {
           )}
 
           {/* The products themselves, per step (folded away) */}
-          <div className={s.ready.length ? "mt-1" : ""}>
+          <div className={s.ready.length || s.back.length ? "mt-1" : ""}>
+          {/* Live before, a draft now (drafted by hand or by Product Actions): only a tick here puts one live again */}
+          {s.back.length > 0 && (
+            <FoldLine title="Was live before, now a draft: never ticked by itself" count={s.back.length} color={STEP.was_live.color}>
+              {s.back.map((j) => {
+                const on = picked.includes(j.id)
+                const stop = backStop(j, ratesUnread)
+                const full = !on && picked.length >= s.left
+                return (
+                  <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
+                    <PickBox on={on} disabled={!!busy || !!stop || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)} label={`Put "${titleOf(j)}" live again today`}
+                      title={stop || (full ? (s.left ? `${s.left} ticked: that's all for today. Untick one to pick this.` : "No places left today") : "It was live before. Tick it to put it live again today")} />
+                    <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-8 h-8 !rounded-lg" />
+                    <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                    {stop && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={stop}>{j.quote?.status === "no_stock" ? "Not in stock" : "New sale price first"}</span>}
+                    <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{money(priceNow(j), s.currency)}</span>
+                    {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
+                  </div>
+                )
+              })}
+            </FoldLine>
+          )}
           {comingN > 0 && (
             <FoldLine title="Not ready yet" count={comingN}>
               {s.coming.map((g) => (

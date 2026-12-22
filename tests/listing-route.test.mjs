@@ -1,0 +1,156 @@
+// The listing-workflow route and the put-live reminder with a fake database and a fake Shopify (audit, 22 Dec 2026).
+// Run: npm test
+import { test, beforeEach } from "node:test"
+import assert from "node:assert/strict"
+import { app, stub, load, fakeDb } from "./helpers/app.mjs"
+
+stub("@/lib/supabase", ["getServiceClient"])
+stub("next/cache", ["revalidateTag", "unstable_cache"])
+stub("@/lib/shopify-sessions", ["getShopifyToken"])
+stub("@/lib/gmc-health", ["shopifyGql", "feedRoom", "logFeedChange", "feedRoomToday", "isGoogleStore"])
+stub("@/lib/product-quotes", ["loadQuotes", "saveQuoteChanges", "quoteBase", "quoteKey", "fetchQuoteSource", "usdRates", "priceFromQuote", "competitorLaunch", "quoteCogsForListings"])
+stub("@/lib/usadrop-quote-sheet", ["importSheetQuotes"])
+stub("@/lib/pnl-refresh", ["kickPnl"])
+stub("@/lib/product-apply", ["setPrice"])
+stub("@/lib/product-settings", ["allPublications", "publishEverywhere"])
+stub("@/lib/apply-items", ["fixDraftSizes"])
+stub("@/lib/size-chart", ["addSizeChart"])
+stub("@/lib/source-sizes", ["sourceSizePlan"])
+stub("@/lib/variant-images", ["fetchSourceJson", "linkVariantImages"])
+stub("@/lib/upload-schedule", ["loadSchedule"])
+delete process.env.ANTHROPIC_API_KEY
+const route = await load("src/app/api/listing-workflow/route.ts")
+const { launchStatus } = await load("src/lib/launch-reminder.ts")
+
+const WF = "Walsh & Farley"
+const gid = (n) => `gid://shopify/Product/${n}`
+let db, shop, calls, loseAnswer
+const job = (id, o = {}) => ({ id, store: WF, source_url: `https://a.com/products/p${id}`, status: "in_shopify", before: { title: `P${id}`, url: "", description: "", productType: "", tags: [], images: [], options: [], variants: [], price: 40 }, after: { title: `P${id}`, description: "d", features: [], fileNames: [] }, price: 49.95, shopify_product_id: String(id), published_at: null, notes: null, error: null, created_at: "2026-12-01T10:00:00.000Z", updated_at: "2026-12-01T10:00:00.000Z", ...o })
+const product = (o = {}) => ({ status: "DRAFT", price: 49.95, compare: null, title: "x", createdAt: "2026-12-01T10:00:00Z", ...o })
+const first = (p) => (p ? { status: p.status, variants: { nodes: [{ price: String(p.price), compareAtPrice: p.compare }] } } : null)
+
+beforeEach(() => {
+  shop = new Map(); calls = { gql: 0, kick: 0, priced: [] }; loseAnswer = false
+  Object.assign(app, {
+    getServiceClient: () => db, revalidateTag() {}, getShopifyToken: async () => "fake", isGoogleStore: () => true, loadSchedule: async () => [],
+    feedRoomToday: async () => ({ [WF]: { hardLeft: 50 } }), feedRoom: async () => ({ ok: true }), logFeedChange: async () => {},
+    loadQuotes: async () => [], saveQuoteChanges: async () => {}, quoteBase: () => ({}), quoteKey: (s, u) => `${s}|${u}`, quoteCogsForListings: async () => 0,
+    fetchQuoteSource: async () => ({ src_price: 40, src_compare_at: null, src_currency: "EUR" }), usdRates: async () => ({ date: "2026-12-22", EUR: 1 }),
+    priceFromQuote: (q) => ({ sale: q.sale, compare_at: null, cogs: 15, currency: "EUR", cogs_pct: 30 }), competitorLaunch: () => null, importSheetQuotes: async () => ({ quoted: [], no_stock: [], problems: [], cogs: 0, live: [] }),
+    kickPnl: async () => { calls.kick++; return "started" }, setPrice: async (_s, pid, _o, price) => { calls.priced.push(pid); shop.get(gid(pid)).price = price },
+    allPublications: async () => ({ pubs: [] }), publishEverywhere: async (_s, id) => { shop.get(id).status = "ACTIVE"; return { on: ["Online Store"], missing: [] } },
+    fixDraftSizes: async () => ({ ok: true }), addSizeChart: async () => "chart", sourceSizePlan: async () => null, fetchSourceJson: async () => ({}), linkVariantImages: async () => ({}),
+    shopifyGql: async (_s, q, v) => { calls.gql++; return v.ids ? { nodes: v.ids.map((i) => first(shop.get(i))) } : { product: first(shop.get(v.id)) } },
+  })
+  // Shopify as lib/listing-workflow.ts asks it
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /myshopify\.com|a\.com/, `unexpected call to ${url}`)
+    if (!init?.body) return new Response("gone", { status: 404 })
+    const { query, variables: v } = JSON.parse(init.body)
+    let data = {}
+    if (query.includes("productSet")) {
+      const id = gid(1000 + shop.size)
+      shop.set(id, product({ title: v.input.title, createdAt: new Date().toISOString() }))
+      if (loseAnswer) throw new Error("fetch failed")
+      data = { productSet: { product: { id, handle: "h" }, userErrors: [] } }
+    } else if (query.includes("nodes(ids")) data = { nodes: v.ids.map((i) => { const p = shop.get(i); return p ? { id: i, status: p.status, tags: [], collections: { nodes: [] }, priceRangeV2: { minVariantPrice: { amount: p.price }, maxVariantPrice: { amount: p.price } } } : null }) }
+    else if (query.includes("sortKey: CREATED_AT")) data = { products: { nodes: Array.from(shop, ([id, p]) => ({ id, title: p.title, status: p.status, createdAt: p.createdAt })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), pageInfo: { hasNextPage: false, endCursor: null } } }
+    else if (query.includes("collections(")) data = { collections: { nodes: [] }, product: { collections: { nodes: [] } } }
+    else if (query.includes("media(")) data = { product: { media: { nodes: [] } } }
+    return Response.json({ data })
+  }
+})
+const req = (body, q = "") => { const r = new Request(`https://dash.test/api/listing-workflow${q}`, body ? { method: "POST", body: JSON.stringify(body) } : {}); r.nextUrl = new URL(r.url); return r }
+const patch = (body) => route.PATCH(req(body)).then((r) => r.json())
+const row = (id) => db.tables.listing_jobs.find((j) => j.id === id)
+
+test("LAUNCH-1: drafted after it was live keeps its date, and goes live again only with a tick by hand", async () => {
+  db = fakeDb({ listing_jobs: [job(1, { status: "published", published_at: "2026-12-10T09:00:00.000Z" }), job(2, { status: "published" }), job(3)] })
+  for (const n of [1, 2, 3]) shop.set(gid(n), product())
+  await route.GET(req(null, "?sync=1"))
+  assert.deepEqual([row(1).status, row(1).published_at], ["in_shopify", "2026-12-10T09:00:00.000Z"])
+  assert.equal(row(2).published_at, "2026-12-01T10:00:00.000Z") // not today: it would use one of the day's 10 places
+  const r = await patch({ action: "publish_batch", ids: [1, 2, 3], again: [2] })
+  assert.deepEqual(r.results.map((x) => x.ok), [false, true, true])
+  assert.equal(shop.get(gid(1)).status, "DRAFT")
+  assert.match((await patch({ id: 1, action: "publish" })).error, /live before/)
+  assert.equal(shop.get(gid(1)).status, "DRAFT")
+})
+
+test("LAUNCH-1 + 8: the reminder leaves those out and counts past 1,000 rows; a failed read is an error, not 0", async () => {
+  const list = [job(1, { published_at: "2026-12-10T09:00:00.000Z" }), job(2), ...Array.from({ length: 1200 }, (_, i) => job(10 + i, { status: "approved" }))]
+  db = fakeDb({ listing_jobs: list })
+  const s = (await launchStatus()).find((x) => x.store === WF)
+  assert.deepEqual([s.drafts, s.approved], [1, 1200])
+  let n = 0
+  db.fail = () => (n++ ? "busy" : null) // the first read works, the others don't
+  await assert.rejects(launchStatus())
+})
+
+test("LAUNCH-8: a product listed more than 1,000 listings ago isn't listed twice; a failed check adds nothing", async () => {
+  db = fakeDb({ listing_jobs: Array.from({ length: 1500 }, (_, i) => job(i + 1)) })
+  const r = await route.POST(req({ url: "https://www.a.com/products/p1?variant=2", store: WF })).then((x) => x.json())
+  assert.deepEqual([r.id, r.existing, r.after?.title], [1, true, "P1"]) // the whole listing, not only its link
+  assert.equal(db.tables.listing_jobs.length, 1500)
+  db.fail = (q) => (q.op === "select" ? "busy" : null)
+  const bad = await route.POST(req({ url: "https://a.com/products/new", store: WF }))
+  assert.equal(bad.status, 500)
+  assert.equal(db.tables.listing_jobs.length, 1500)
+})
+
+test("LAUNCH-10: Shopify made the draft but its answer got lost: the next try uses it", async () => {
+  db = fakeDb({ listing_jobs: [job(1, { status: "approved", shopify_product_id: null, notes: "Use UK words" })], usadrop_prices: [] })
+  loseAnswer = true
+  assert.ok((await patch({ id: 1, action: "draft" })).error)
+  assert.equal(shop.size, 1)
+  assert.match(row(1).notes, /^Use UK words \[making/)
+  loseAnswer = false
+  const r = await patch({ id: 1, action: "draft" })
+  assert.equal(shop.size, 1)
+  assert.deepEqual([r.status, r.shopify_product_id], ["in_shopify", gid(1000)])
+  assert.match(r.notes, /not made twice/)
+})
+
+test("LAUNCH-10: another listing's draft with the same title is never taken over", async () => {
+  const mark = (min) => { const t = new Date(Date.now() - min * 60_000).toISOString(); return `[making the Shopify draft since ${t}, last try ${t}]` }
+  db = fakeDb({ listing_jobs: [job(1, { status: "approved", shopify_product_id: null, notes: mark(60) }), job(2, { shopify_product_id: gid(7) })], usadrop_prices: [] })
+  shop.set(gid(7), product({ title: "P1", createdAt: new Date().toISOString() }))
+  const r = await patch({ id: 1, action: "draft" })
+  assert.equal(r.status, "in_shopify")
+  assert.notEqual(r.shopify_product_id, gid(7))
+  // no draft found, but the last try was a minute ago: wait
+  db.tables.listing_jobs.push(job(3, { status: "approved", shopify_product_id: null, notes: mark(1) }))
+  const n = shop.size
+  assert.match((await patch({ id: 3, action: "draft" })).error, /try again in 3 minutes/)
+  assert.equal(shop.size, n)
+})
+
+test("EXTRA LAUNCH-3 + PLATFORM-12: Check all quotes reads in groups of 100 and works out P&L once", async () => {
+  const list = Array.from({ length: 1150 }, (_, i) => job(i + 1))
+  db = fakeDb({ listing_jobs: list, usadrop_prices: [] })
+  for (const j of list) if (j.id !== 5) shop.set(gid(j.id), product())
+  app.loadQuotes = async () => list.map((j) => ({ id: `${WF}|${j.source_url}`, status: "quoted", in_stock: true, unit_usd: 15, sale: j.id === 2 ? 54.95 : 49.95 }))
+  app.quoteCogsForListings = async () => 3
+  app.importSheetQuotes = async () => ({ quoted: [1], no_stock: [], problems: [], cogs: 1, live: [] })
+  const r = await patch({ action: "quote_resync", sheet: true })
+  assert.equal(r.rows.length, 1150)
+  assert.equal(calls.gql, 12)
+  assert.equal(calls.kick, 1)
+  const st = (id) => r.rows.find((x) => x.id === id)
+  assert.deepEqual([st(1).status, st(1).now_price, st(1).title], ["matches the quote", 49.95, "P1"])
+  assert.deepEqual([st(2).status, st(2).new_price], ["change", 54.95])
+  assert.equal(st(5).status, "not in Shopify any more")
+  // one product changed: read by itself, before and after, and P&L isn't started again per product
+  calls.gql = 0
+  const one = await patch({ action: "quote_resync", apply: [2], only: [2] })
+  assert.deepEqual([one.rows.length, one.rows[0].status, one.rows[0].after_price], [1, "changed", 54.95])
+  assert.deepEqual([calls.gql, calls.kick, calls.priced], [2, 1, ["2"]])
+})
+
+test("EXTRA LAUNCH-3: a group Shopify couldn't read says so on its rows, never a price", async () => {
+  db = fakeDb({ listing_jobs: [job(1)] })
+  app.loadQuotes = async () => [{ id: `${WF}|${job(1).source_url}`, status: "quoted", in_stock: true, unit_usd: 15, sale: 54.95 }]
+  app.shopifyGql = async () => { throw new Error("Shopify 503") }
+  const r = await patch({ action: "quote_resync" })
+  assert.deepEqual([r.rows[0].error, r.rows[0].now_price, r.rows[0].status], ["Shopify 503", null, ""])
+})

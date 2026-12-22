@@ -95,3 +95,23 @@ test("price: held over 2x the highest price that sold, needs 30 sales", () => {
 })
 
 test("the same 30% line as the drafting rule", () => assert.equal(SEASON_FALL, DRAFT_FALL))
+
+test("a plural search term matches its product: dresses is a dress (audit, 22 Dec 2026)", () => {
+  assert.equal(mainNoun("Women's Midi Dresses").type, "Dresses")
+  const maxi = [k(["maxi dresses"], 40, "phase_out", -0.6, 0.6)]
+  assert.equal(kindFor("Women's Floral Maxi Dress", maxi)?.term, "maxi dresses")
+  assert.equal(seasonFit({ title: "Women's Floral Maxi Dress", kinds: maxi, dates: SEASON_SCHEDULE, today }).tag, "Season over")
+})
+
+test("booties and wedges are shoes, a sundress is a dress; a wedge sole is no wedge", () => {
+  assert.equal(mainNoun("Women's Suede Booties").type, "Shoes")
+  assert.equal(mainNoun("Women's Platform Wedges").type, "Shoes")
+  assert.equal(mainNoun("Floral Sundress").type, "Dresses")
+  assert.equal(mainNoun("Knitted Dress Wedge Print").type, "Dresses")
+})
+
+test("fur-free is not a winter word, fur is", () => {
+  assert.equal(seasonWord("Fur-Free Cotton Shirt"), null)
+  assert.equal(seasonWord("Fur Free Cotton Shirt"), null)
+  assert.equal(seasonWord("Women's Faux Fur Collar Coat"), "winter")
+})

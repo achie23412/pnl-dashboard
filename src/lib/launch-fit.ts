@@ -22,18 +22,23 @@ const NOUNS: Record<string, [type: string, same?: string]> = {
   overcoat: ["Coats & Jackets", "coat"], jacket: ["Coats & Jackets"], blazer: ["Coats & Jackets"], gilet: ["Coats & Jackets"], vest: ["Coats & Jackets"],
   cardigan: ["Knitwear"], sweater: ["Knitwear", "jumper"], jumper: ["Knitwear"], pullover: ["Knitwear", "jumper"], turtleneck: ["Knitwear", "jumper"],
   hoodie: ["Hoodies & Sweatshirts"], sweatshirt: ["Hoodies & Sweatshirts"],
-  dress: ["Dresses"], gown: ["Dresses", "dress"], jumpsuit: ["Jumpsuits"], romper: ["Jumpsuits"],
+  dress: ["Dresses"], gown: ["Dresses", "dress"], sundress: ["Dresses", "dress"], jumpsuit: ["Jumpsuits"], romper: ["Jumpsuits"],
   jean: ["Jeans"], trouser: ["Trousers"], pant: ["Trousers", "trouser"], chino: ["Trousers"], jogger: ["Trousers"], sweatpant: ["Trousers", "trouser"],
   slack: ["Trousers", "trouser"], legging: ["Activewear"], tracksuit: ["Activewear"], short: ["Shorts"], skirt: ["Skirts"],
   blouse: ["Tops"], shirt: ["Tops"], polo: ["Tops"], tee: ["Tops", "t-shirt"], "t-shirt": ["Tops"], top: ["Tops"], tank: ["Tops"],
-  boot: ["Shoes"], sneaker: ["Shoes", "trainer"], trainer: ["Shoes"], loafer: ["Shoes"], sandal: ["Shoes"], heel: ["Shoes"], shoe: ["Shoes"],
+  boot: ["Shoes"], bootie: ["Shoes", "boot"], wedge: ["Shoes"], sneaker: ["Shoes", "trainer"], trainer: ["Shoes"], loafer: ["Shoes"], sandal: ["Shoes"], heel: ["Shoes"], shoe: ["Shoes"],
   slipper: ["Shoes"], clog: ["Shoes"], mule: ["Shoes"], flat: ["Shoes"], pump: ["Shoes"], moccasin: ["Shoes"], espadrille: ["Shoes"], brogue: ["Shoes"],
   bag: ["Bags"], handbag: ["Bags", "bag"], scarf: ["Accessories"], hat: ["Accessories"], beanie: ["Accessories"], glove: ["Accessories"], belt: ["Accessories"],
   pajama: ["Loungewear"], pyjama: ["Loungewear", "pajama"], robe: ["Loungewear"],
 }
-const singular = (w: string) => (/(ss|us)$/.test(w) ? w : w.replace(/(sh|ch|x|ss)es$/, "$1").replace(/s$/, ""))
-// "Short sleeve", "flat front" and "heel tab" are no shorts, flats or heels: these are only a product as a plural
-const PLURAL_ONLY = new Set(["short", "flat", "pump", "heel", "slack", "mule"])
+// One ending comes off, never two: "dresses" became "dres" and then never matched a dress (audit, 22 Dec 2026)
+const singular = (w: string) => {
+  if (/(ss|us)$/.test(w)) return w
+  const r = w.replace(/(sh|ch|x|ss)es$/, "$1")
+  return r !== w ? r : w.replace(/s$/, "")
+}
+// "Short sleeve", "flat front", "wedge sole" and "heel tab" are no shorts, flats, wedges or heels: these are only a product as a plural
+const PLURAL_ONLY = new Set(["short", "flat", "pump", "heel", "slack", "mule", "wedge"])
 const canon = (w: string) => { const s = singular(w); return NOUNS[s]?.[1] || s }
 const wordsOf = (t: string) => t.toLowerCase().replace(/[’']/g, "").replace(/\bt shirts?\b/g, "t-shirt").replace(/[^a-z0-9-]+/g, " ").split(" ").map((w) => w.replace(/^-+|-+$/g, "")).filter(Boolean)
 
@@ -77,7 +82,8 @@ export function kindFor(title: string, kinds: SearchKind[] | null | undefined): 
 
 // ---- Season words that leave no doubt (linen = summer). "Coat", "knit" or "floral" are not here: their searches decide
 const SUMMER = /\b(linen|summer|swim\w*|bikinis?|sandals?|shorts|sundress(es)?|beach\w*)\b/i
-const WINTER = /\b(winter|puffers?|parkas?|fleece|sherpa|thermal|heated|teddy|fur|snow)\b/i
+// "Fur-free" says there is no fur (audit, 22 Dec 2026)
+const WINTER = /\b(winter|puffers?|parkas?|fleece|sherpa|thermal|heated|teddy|fur(?![\s-]*free\b)|snow)\b/i
 export function seasonWord(title: string): "summer" | "winter" | null {
   const s = SUMMER.test(title), w = WINTER.test(title)
   return s === w ? null : s ? "summer" : "winter"

@@ -10,8 +10,10 @@ import { safeHref } from "@/lib/safe-href"
 import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
-import { pickChecked, type PlannerOpp } from "@/components/UploadPlanner"
+import { pickChecked, normUrl, type PlannerOpp } from "@/components/UploadPlanner"
 import { Badge, Button, Notice } from "@/components/ui"
+import { wasLive } from "@/lib/launch-step"
+import { notAdded, notAddedText, type NotAdded } from "@/lib/not-added"
 
 export type Job = {
   id: number
@@ -123,7 +125,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
   const [syncMsg, setSyncMsg] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
-  const load = useCallback(async (forceSync = false) => {
+  const load = useCallback(async (forceSync = false): Promise<Job[] | null> => {
     try {
       const res = await fetch(`/api/listing-workflow${forceSync ? "?sync=1" : ""}`, { cache: "no-store" })
       const data = await res.json()
@@ -134,8 +136,10 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       setPublishedToday(data.publishedToday)
       setLimit(data.limit)
       setLoadError(null)
+      return (data.jobs || []) as Job[]
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
+      return null
     }
   }, [])
   useEffect(() => { load() }, [load])
@@ -163,6 +167,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     if (!list.length) return
     setRunning({ done: 0, total: list.length })
     setStage("review")
+    if (!over) setRefillMsg(null)
+    const before = new Set(jobs.map((j) => String(j.id)))
+    const failed: NotAdded[] = []
     // One at a time so each product gets the full time budget
     for (let i = 0; i < list.length; i++) {
       try {
@@ -173,13 +180,21 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         })
         const job = await res.json()
         if (res.ok && job?.id) setJobs((xs) => uniqJobs([job, ...xs.filter((x) => String(x.id) !== String(job.id))]))
-      } catch { /* the job row shows the error */ }
+        else failed.push({ url: list[i], why: String(job?.error || `the server answered ${res.status}`) })
+      } catch { failed.push({ url: list[i], why: "no answer from the server" }) }
       setRunning({ done: i + 1, total: list.length })
     }
     setRunning(null)
     setUrls("")
-    load()
+    const reload = load()
     loadWaiting()
+    if (!failed.length) return
+    // Links without a listing are said, and pasted ones go back in the box (audit, 22 Dec 2026). Refill's own links are
+    // still offered under "From Product Ideas".
+    const missing = notAdded(failed, loaded ? await reload : null, { store: forStore, before, norm: normUrl })
+    if (!missing.length) return
+    if (!over) { setStore(forStore); setUrls((u) => [...missing.map((f) => f.url), ...(u.trim() ? [u] : [])].join("\n")) }
+    setRefillMsg((m) => ({ store: forStore, text: [over && m?.store === forStore ? m.text : "", notAddedText(missing)].filter(Boolean).join(" "), error: true }))
   }
 
   // Refill (owner, 17 Dec 2026: "2 products failed so add a refill button that adds the rest till we have enough for
@@ -839,7 +854,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         )}
         {err && <span className="text-[12px]" style={{ color: "var(--red)" }}>{err}</span>}
         {job.status === "in_shopify" && (
-          <Button size="sm" variant="primary" onClick={() => act("publish")} disabled={!!busy || job.quote?.status === "waiting" || job.quote?.status === "no_stock"} title={job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}>
+          <Button size="sm" variant="primary" onClick={() => act("publish")} disabled={!!busy || wasLive(job) || job.quote?.status === "waiting" || job.quote?.status === "no_stock"} title={wasLive(job) ? "It was live before: tick it by hand on Product Launch to put it live again" : job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}>
             {busy === "publish" ? "Publishing…" : job.quote?.status === "waiting" ? "Publish once quoted" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Publish (put live)"}
           </Button>
         )}

@@ -12,6 +12,7 @@ import { publishEverywhere } from "@/lib/product-settings"
 import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
 import { sourceSizePlan } from "@/lib/source-sizes"
 import { onePerKind, GENDER_TAG, CATEGORY_TAG } from "@/lib/collection-pick"
+import { lostDraft, MARGIN_MS, type ShopDraft } from "@/lib/draft-mark"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -224,7 +225,10 @@ async function shopify(store: string, query: string, variables: Record<string, u
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
     body: JSON.stringify({ query, variables }),
-  })
+    // Without a limit a lost answer held the run until it was cut off. Safe for making drafts because the next try first
+    // looks for the draft Shopify may still have made (findLostDraft; audit, 22 Dec 2026)
+    signal: AbortSignal.timeout(45_000),
+  }).catch((e) => { throw e instanceof Error && e.name === "TimeoutError" ? new Error("Shopify didn't answer within 45 s") : e })
   const json = await res.json()
   if (!res.ok || json.errors) throw new Error(`Shopify ${res.status}: ${JSON.stringify(json.errors || json).slice(0, 300)}`)
   return json.data
@@ -243,6 +247,42 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export const listingHtml = (after: Pick<GeneratedListing, "description" | "features">) =>
   `<p>${esc(after.description)}</p>` +
   (after.features.length ? `<ul>${after.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : "")
+
+// Shopify answered that it did not make the product, so there is no lost draft to look for
+export class DraftRefused extends Error {}
+
+// Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the draft.
+export async function linkSourcePhotos(store: string, productGid: string, url: string) {
+  await fetchSourceJson(url).then((src) => linkVariantImages(store, productGid, src)).catch(() => null)
+}
+
+// The draft an earlier try made in Shopify without the dashboard knowing (its answer got lost). Reads the store's newest
+// products back to that try: the plain list, because Shopify's search can lag behind. Throws when Shopify or the
+// dashboard's own list can't be read: then no draft is made at all, rather than maybe a second one.
+export async function findLostDraft(store: string, title: string, since: string): Promise<ShopDraft | null> {
+  const until = Date.parse(since) - MARGIN_MS
+  const found: ShopDraft[] = []
+  let after: string | null = null
+  for (let page = 0; ; page++) {
+    if (page >= 20) throw new Error(`Couldn't check if Shopify already has this draft: look for "${title}" in Shopify first`)
+    const d: { products: { nodes: ShopDraft[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await shopify(store,
+      `query($after: String) { products(first: 100, after: $after, sortKey: CREATED_AT, reverse: true) { nodes { id title status createdAt } pageInfo { hasNextPage endCursor } } }`, { after })
+    const nodes = d.products.nodes
+    found.push(...nodes)
+    if (!d.products.pageInfo.hasNextPage || !nodes.length || Date.parse(nodes[nodes.length - 1].createdAt) < until) break
+    after = d.products.pageInfo.endCursor
+  }
+  const taken: string[] = []
+  // Again after each one that turns out to be another listing's draft with the same title
+  for (;;) {
+    const hit = lostDraft(found, { title, since, taken })
+    if (!hit) return null
+    const { data, error } = await getServiceClient().from("listing_jobs").select("id").in("shopify_product_id", [hit.id, hit.id.split("/").pop()!]).limit(1)
+    if (error) throw new Error(`Couldn't check if Shopify already has this draft (${error.message})`)
+    if (!data?.length) return hit
+    taken.push(hit.id)
+  }
+}
 
 export async function createDraftInShopify(job: {
   store: string
@@ -321,13 +361,8 @@ export async function createDraftInShopify(job: {
     else throw e
   }
   const r = data.productSet
-  if (r.userErrors?.length) throw new Error(r.userErrors.map((e: { message: string }) => e.message).join("; "))
-  // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the draft.
-  if (before.url) {
-    await fetchSourceJson(before.url)
-      .then((src) => linkVariantImages(job.store, r.product.id, src))
-      .catch(() => null)
-  }
+  if (r.userErrors?.length) throw new DraftRefused(r.userErrors.map((e: { message: string }) => e.message).join("; "))
+  if (before.url) await linkSourcePhotos(job.store, r.product.id, before.url)
   return { id: r.product.id, handle: r.product.handle }
 }
 

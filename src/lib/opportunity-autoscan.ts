@@ -6,6 +6,7 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { currencyForMarkets } from "@/lib/opportunity-engine"
 import { recomputeOpportunities, selectAll, type Db } from "@/lib/opportunity-db"
+import { readCatalogue, ownIsDue } from "@/lib/own-catalogue"
 import { ingestScan, type ScanCompetitor, type OwnScan, type ScanProduct } from "@/lib/opportunity-ingest"
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
@@ -156,11 +157,9 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
 
   await flush() // the last few stores
 
-  // Own catalogues once a day.
+  // Own catalogues once a day, checked per store (audit, 22 Dec 2026: one fresh store kept a failed one waiting a day)
   const own: string[] = []
-  const { data: lastOwn } = await db.from("own_products").select("scanned_at").order("scanned_at", { ascending: false }).limit(1)
-  const ownAge = lastOwn?.[0]?.scanned_at ? Date.now() - new Date(lastOwn[0].scanned_at).getTime() : Infinity
-  if (ownAge > 20 * 3600 * 1000 && Date.now() - started < budget + 5000) {
+  if (Date.now() - started < budget + 5000) {
     const scans: OwnScan[] = []
     // Every product, not only the first 1,000 per store (audit, 20 Dec 2026: products after #1,000 never counted as
     // "already in the store", so they came back as ideas). The first 4 pages always, as before; more while time allows.
@@ -168,16 +167,16 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
     for (const store of OWN_STORES) {
       const cfg = SHOPIFY_STORES[store]
       if (!cfg) continue
-      const products: OwnScan["products"] = []
-      for (let page = 1; page <= 40; page++) {
-        if (page > 4 && Date.now() > ownUntil) break
+      const { data: last, error } = await db.from("own_products").select("scanned_at").eq("store", store).order("scanned_at", { ascending: false }).limit(1)
+      if (error) { own.push(`${store}: not read (${error.message})`); continue }
+      if (!ownIsDue(last?.[0]?.scanned_at, Date.now())) continue
+      const { products, complete } = await readCatalogue<OwnScan["products"][number]>(async (page) => {
         const r = await getJson<{ products: FeedProduct[] }>(`https://${cfg.domain}/products.json?limit=250&page=${page}`)
-        if (!r.data?.products?.length) break
-        products.push(...r.data.products.map((p) => ({ id: p.id, handle: p.handle, title: p.title, product_type: p.product_type || null })))
-        if (r.data.products.length < 250) break
-      }
-      if (products.length) scans.push({ store, products })
-      own.push(`${store}: ${products.length}`)
+        return Array.isArray(r.data?.products) ? r.data.products.map((p) => ({ id: p.id, handle: p.handle, title: p.title, product_type: p.product_type || null })) : null
+      }, (page) => page <= 4 || Date.now() <= ownUntil)
+      // A half list never replaces the full one: the old list stays and the next round tries again
+      if (complete) scans.push({ store, products })
+      own.push(complete ? `${store}: ${products.length}` : `${store}: only ${products.length} read, the list from before stays`)
     }
     if (scans.length) await ingestScan(db, { own: scans })
   }

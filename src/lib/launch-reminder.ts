@@ -7,6 +7,8 @@ import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { loadQuotes, quoteKey } from "@/lib/product-quotes"
 import { feedRoomToday, isGoogleStore } from "@/lib/gmc-health"
+import { selectAll } from "@/lib/opportunity-db"
+import { wasLive } from "@/lib/launch-step"
 
 export const PUT_LIVE_PER_DAY = 10
 export const REMIND_FROM_HOUR = 12
@@ -23,23 +25,25 @@ function amsDayStart(): string {
   return new Date(`${d}T00:00:00${m ? m[1] : "+"}${m ? m[2].padStart(2, "0") : "01"}:00`).toISOString()
 }
 
+type Row = { id: number; store: string; source_url: string }
 export async function launchStatus(): Promise<LaunchStatus[]> {
   const db = getServiceClient()
   const [drafts, approved, live, quotes, rooms] = await Promise.all([
-    db.from("listing_jobs").select("store,source_url").eq("status", "in_shopify").limit(5000),
-    db.from("listing_jobs").select("store,source_url").eq("status", "approved").limit(5000),
-    db.from("listing_jobs").select("store").gte("published_at", amsDayStart()).limit(5000),
+    // Every row, page by page: a plain select stops at 1,000. A failed read throws, never a count of 0 (audit, 22 Dec 2026)
+    selectAll<Row & { status: string; published_at: string | null; notes: string | null }>(db, "listing_jobs", "id,store,source_url,status,published_at,notes", (q) => q.eq("status", "in_shopify"), "id"),
+    selectAll<Row>(db, "listing_jobs", "id,store,source_url", (q) => q.eq("status", "approved"), "id"),
+    selectAll<Row>(db, "listing_jobs", "id,store,source_url", (q) => q.gte("published_at", amsDayStart()), "id"),
     loadQuotes().catch(() => []),
     feedRoomToday().catch(() => null),
   ])
-  if (drafts.error) throw new Error(`listing_jobs: ${drafts.error.message}`)
   const noStock = new Set(quotes.filter((q) => q.status === "no_stock" || q.in_stock === false).map((q) => q.id))
   const after = amsHour() >= REMIND_FROM_HOUR
   return WORKFLOW_STORES.map((store) => {
-    const count = (rows: unknown) => ((rows || []) as { store: string; source_url: string }[]).filter((j) => j.store === store && !noStock.has(quoteKey(j.store, j.source_url))).length
-    const n = count(drafts.data)
-    const a = count(approved.data)
-    const liveToday = ((live.data || []) as { store: string }[]).filter((j) => j.store === store).length
+    const count = (rows: Row[]) => rows.filter((j) => j.store === store && !noStock.has(quoteKey(j.store, j.source_url))).length
+    // Live before and drafted since = not waiting to go live: no reminder for those (audit, 22 Dec 2026)
+    const n = count(drafts.filter((j) => !wasLive(j)))
+    const a = count(approved)
+    const liveToday = live.filter((j) => j.store === store).length
     const feedLeft = isGoogleStore(store) ? rooms?.[store]?.hardLeft ?? null : null
     return { store, liveToday, drafts: n, approved: a, feedLeft, due: after && n + a > 0 && liveToday < PUT_LIVE_PER_DAY && (feedLeft === null || feedLeft > 0) }
   })

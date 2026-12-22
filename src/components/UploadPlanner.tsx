@@ -21,6 +21,7 @@ import { scheduleFor } from "@/lib/season-schedule"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
 import { completeSales } from "@/lib/sales-complete"
+import { alreadyListed } from "@/lib/already-listed"
 
 export type PlannerOpp = {
   id: number
@@ -37,6 +38,8 @@ export type PlannerOpp = {
   markets: string[]
   target_store: string | null
   catalogue_match: string | null
+  source_url?: string | null
+  first_source_url?: string | null
 }
 
 export const PLANNER_STORES: Record<string, string[]> = {
@@ -292,7 +295,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
 type JobBrief = { store: string; source_url: string; status: string; title: string | null }
-const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+export const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 
 // The planner's picks for one store, every pick's product page checked live (owner, 17 Dec 2026: "why did you choose
 // these two if they're unavailable"). A product no competitor sells any more is set to Rejected on the server and the
@@ -383,6 +386,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     ...a.live.filter((l) => l.store === store).map((l) => ({ store, shopify_product_id: "", title: l.title, product_type: l.productType || null })),
     ...storeJobs.filter((j) => j.title).map((j) => ({ store, shopify_product_id: "", title: j.title!, product_type: null })),
   ]
+  const listed = { links: jobLinks, norm: normUrl, similar: (title: string, category: string | null) => !!catalogueMatch(signature(title), category, inStore, store) }
   const isShared = (o: PlannerOpp) => !!a.shared?.has(o.id)
   const sharedIn = opps.filter((o) => isShared(o) && !!o.category && isFashion(o.category) && !jobLinks.has(normUrl(a.shared!.get(o.id))) && !catalogueMatch(signature(o.title), o.category, inStore, store))
   const fits = [...sharedIn, ...opps.filter((o) =>
@@ -391,7 +395,9 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     (o.target_store === store || (!o.target_store && o.markets.some((m) => markets.includes(m)))) &&
     !o.catalogue_match &&
     !!o.category && isFashion(o.category) &&
-    (o.priority === "high" || o.priority === "medium"),
+    (o.priority === "high" || o.priority === "medium") &&
+    // Not one the store already has as a draft or listing (audit, 22 Dec 2026). Last: it compares with every product.
+    !alreadyListed(o, listed),
   )]
   // Each product on its own season, not only its type's (lib/launch-fit.ts, owner, 22 Dec 2026: linen summer trousers were
   // picked in December because trousers sell all year). Judged on the last publishing day; the type comes from the product

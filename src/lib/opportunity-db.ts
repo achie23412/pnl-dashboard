@@ -10,6 +10,7 @@ import {
   type EventLite,
   type OppStatus,
 } from "@/lib/opportunity-engine"
+import { resurfaceIdeas, fillStores, removeStaleIdeas } from "@/lib/idea-rebuild"
 
 export type Db = ReturnType<typeof getServiceClient>
 
@@ -119,7 +120,8 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   await savePatternSummary(db, products).catch(() => {})
   const drafts = buildOpportunities({ products, own, events })
   await mark(`built ${drafts.length} ideas`)
-  let resurfaced = 0
+  const comeBack = new Map<number, string>() // rejected ideas that come back, with the line for their history
+  const stores: { id: number; store: string }[] = []
   const claimed = new Set<number>()
   const usedKeys = new Set(existing.map((e) => e.cluster_key))
   const now = new Date().toISOString()
@@ -187,19 +189,13 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
     }
     if (match) {
       claimed.add(match.id)
-      // Every update row carries the same columns (saved in bulk below): id, its own cluster key, status and store
-      // as they are now, unless the rules below change them
-      const patch: Record<string, unknown> = {
-        ...fields,
-        cluster_key: match.cluster_key,
-        status: match.status,
-        target_store: !match.target_store && d.target_store ? d.target_store : match.target_store,
-      }
+      // Every update row carries the same columns (saved in bulk below): id and its own cluster key. Not its status and
+      // store: those were read minutes ago, and writing them back undid what was decided meanwhile (audit, 22 Dec 2026)
+      const patch: Record<string, unknown> = { ...fields, cluster_key: match.cluster_key }
+      if (!match.target_store && d.target_store) stores.push({ id: match.id, store: d.target_store })
       // Rejected items stay hidden unless at least 2 more competitors now list it.
       if (match.status === "rejected" && shouldResurface(match.competitor_count_at_decision, d.competitor_count)) {
-        patch.status = "new"
-        resurfaced++
-        history.push({ opportunity_id: match.id, from_status: "rejected", to_status: "new", note: `Resurfaced: now ${d.competitor_count} competitors (was ${match.competitor_count_at_decision} when rejected).` })
+        comeBack.set(match.id, `Resurfaced: now ${d.competitor_count} competitors (was ${match.competitor_count_at_decision} when rejected).`)
       }
       updates.push({ id: match.id, patch })
     } else {
@@ -223,6 +219,9 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
     const failed = res.find((r) => r.error)
     if (failed?.error) throw new Error(failed.error.message)
   }
+  await fillStores(db, stores)
+  const resurfaced = await resurfaceIdeas(db, Array.from(comeBack.keys()), now)
+  for (const id of resurfaced) history.push({ opportunity_id: id, from_status: "rejected", to_status: "new", note: comeBack.get(id) || "" })
   await mark(`updated ${updates.length}`)
   // Inserts: batches of 200, 4 batches at a time, then one history row each (also 4 at a time)
   const insertBatches: Record<string, unknown>[][] = []
@@ -247,11 +246,8 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   // Untouched "new" items that no longer qualify (product gone, pattern faded)
   // are removed so the list stays current. Anything you acted on stays.
   const stale = existing.filter((e) => !claimed.has(e.id) && e.status === "new" && !(e.notes || "").trim()).map((e) => e.id)
-  for (let i = 0; i < stale.length; i += 200) {
-    const { error } = await db.from("opportunities").delete().in("id", stale.slice(i, i + 200))
-    if (error) throw new Error(error.message)
-  }
-  return { created: inserts.length, updated: updates.length, resurfaced, removed: stale.length, total: drafts.length }
+  const removed = await removeStaleIdeas(db, stale)
+  return { created: inserts.length, updated: updates.length, resurfaced: resurfaced.length, removed: removed.length, total: drafts.length }
 }
 
 export const PATTERN_KEY = "opportunity-patterns"
