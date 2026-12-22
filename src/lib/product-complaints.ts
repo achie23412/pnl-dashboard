@@ -28,7 +28,7 @@ export type ComplaintEvent = {
 }
 
 type RefundRow = { store: string; refund_date: string; order_number: string; reason: string; reason_note: string | null; conversation_url: string | null; items: { title: string; qty: number }[] }
-type TicketRow = { store: string | null; product_title: string | null; updated_at: string; order_number: string | null; scenario: string | null; note: string | null; account_id: number; display_id: number | null; complaint: boolean }
+export type TicketRow = { store: string | null; product_title: string | null; updated_at: string; order_number: string | null; scenario: string | null; note: string | null; account_id: number; display_id: number | null; complaint: boolean }
 
 export const productKey = (store: string, title: string) => `${store}|${title.trim().toLowerCase()}`
 

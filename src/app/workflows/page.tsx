@@ -14,6 +14,7 @@ import { loadTodoCounts, sendTodoCounts } from "@/lib/todo-pages"
 
 type Run = { id: number; started_at: string; completed_at: string | null; status: string; revenue_rows: number | null; spend_rows: number | null; cogs_rows: number | null; error: string | null }
 type Data = {
+  unread?: string[] // reads that failed: those counts are not shown as 0
   refreshRuns: Run[]
   refreshError: string | null
   risky: { now: number; notTold: number }
@@ -587,15 +588,15 @@ export default function WorkflowsPage() {
       name: "Risky product alert",
       what: "Marks a product with 2 or more complaints in 7 days (Refunds page + Inbox Queue complaints). It stays on the to-do list until the supplier is told.",
       when: "Right away, every time a refund or complaint is written down",
-      status: [data.risky.now ? `${data.risky.now} risky` : "None", data.risky.notTold ? "red" : data.risky.now ? "amber" : "green"],
-      result: data.risky.now ? `${data.risky.notTold} not told to the supplier yet` : "No product has too many complaints",
+      status: data.unread?.length ? ["Not read", "amber"] : [data.risky.now ? `${data.risky.now} risky` : "None", data.risky.notTold ? "red" : data.risky.now ? "amber" : "green"],
+      result: data.unread?.length ? `Could not read: ${data.unread!.join(", ")}` : data.risky.now ? `${data.risky.notTold} not told to the supplier yet` : "No product has too many complaints",
       href: "/risky-products",
     },
     {
       name: "Quality alert",
       what: "Marks a product when 10% or more of its refunds are for quality, with 20+ sold in 90 days. Then we order a test item or check with the supplier.",
       when: "Always up to date, on Quality Checks",
-      status: [data.qualityOpen ? `${data.qualityOpen} in follow-up` : "Nothing open", data.qualityOpen ? "amber" : "green"],
+      status: data.unread?.includes("follow-ups") ? ["Not read", "amber"] : [data.qualityOpen ? `${data.qualityOpen} in follow-up` : "Nothing open", data.qualityOpen ? "amber" : "green"],
       result: data.qualityOpen ? `${data.qualityOpen} product${data.qualityOpen === 1 ? "" : "s"} being checked` : "",
       href: "/quality-checks",
     },

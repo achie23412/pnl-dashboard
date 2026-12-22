@@ -5,6 +5,7 @@ import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { evaluateRules, noSalesIn30Days, type DraftingCandidate } from "@/lib/drafting-rules"
 import { scoreChange } from "@/lib/change-priority"
 import { cronLogged } from "@/lib/cron-health"
+import { reasonOf } from "@/lib/reason-of"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -12,7 +13,9 @@ export const maxDuration = 60
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
 async function run() {
-  const m = await googleProductMetrics()
+  let m: Awaited<ReturnType<typeof googleProductMetrics>>
+  // The page showed only "500" when Google or Windsor didn't answer (audit, 22 Dec 2026)
+  try { m = await googleProductMetrics() } catch (e) { return NextResponse.json({ error: `Google's numbers per product were not read: ${reasonOf(e)}` }, { status: 500 }) }
   const rows = m.rows
   const errors = [...m.errors]
   const from30 = day(29)

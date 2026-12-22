@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
 import { fetchEurRates } from "@/lib/currency"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
 import type { FeeSettings } from "@/lib/fee-settings"
@@ -8,7 +9,7 @@ import { cachedKeywords } from "@/lib/competitor-finder-cache"
 import { researchScore, wanted } from "@/lib/keyword-coverage"
 import type { MarketCode } from "@/lib/competitor-finder"
 import { usadropOrderCosts, usadropSheetUrl } from "@/lib/usadrop-cogs"
-import { complaintEvents, riskyProducts, daysAgo } from "@/lib/product-complaints"
+import { complaintEvents, riskyProducts, daysAgo, type TicketRow } from "@/lib/product-complaints"
 import { dropStopped } from "@/lib/constants"
 import { coachParts, readLog } from "@/lib/coach-report-send"
 import { cronHealth } from "@/lib/cron-health"
@@ -91,7 +92,8 @@ export async function GET() {
   // Risky products (2+ complaints in 7 days) not told to the supplier yet
   const [rref, rtix, rflags] = await Promise.all([
     db.from("cs_refunds").select("store,refund_date,order_number,reason,reason_note,conversation_url,items").gte("refund_date", daysAgo(7)),
-    db.from("cs_tickets").select("*").eq("complaint", true),
+    // All pages: a plain select stops at 1,000 rows (audit, 22 Dec 2026)
+    selectAll<TicketRow>(db, "cs_tickets", "*", (q) => q.eq("complaint", true), "id").then((data) => ({ data, error: null }), (error: unknown) => ({ data: [], error })),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "risky"),
   ])
   const handled = new Set((rflags.data || []).filter((f) => ["supplier_told", "cleared"].includes(f.status)).map((f) => `${f.store}|${String(f.product_title).trim().toLowerCase()}`))

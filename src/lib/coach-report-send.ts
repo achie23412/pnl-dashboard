@@ -114,11 +114,12 @@ export async function sendNextPart(run = 1): Promise<Record<string, unknown>> {
   // Already claimed in todos today (sent before the log table existed): never post it twice
   const { data: claims } = await db.from("todos").select("auto_key").like("auto_key", `coach-report:${date}:%`)
   const claimed = new Set((claims || []).map((c) => String(c.auto_key).slice(`coach-report:${date}:`.length)))
+  const gaveUp: string[] = []
   for (const part of parts) {
     const row = byPart.get(part)
     if (row?.status === "sent" || claimed.has(part)) continue
     if (row?.status === "sending" && Date.now() - Date.parse(row.started_at) < BUSY_MS) return { busy: part }
-    if (row && row.attempts >= MAX_ATTEMPTS) continue // gave up on this one today; go on with the next
+    if (row && row.attempts >= MAX_ATTEMPTS) { gaveUp.push(`${part} (${row.error || "no reason saved"})`); continue } // gave up on this one today; go on with the next
     // Claim it so two runs at the same moment don't both post it
     const now = new Date().toISOString()
     if (!row) {
@@ -136,9 +137,14 @@ export async function sendNextPart(run = 1): Promise<Record<string, unknown>> {
       return { sent: part }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      await writeLog(date, part, { status: "error", finished_at: new Date().toISOString(), error: msg.slice(0, 500) })
+      // Exchange rates or fee settings not readable: all 10 morning runs may try, so an outage of 20 minutes doesn't cost
+      // Kevin's picture of the day (audit, 22 Dec 2026)
+      const waiting = e instanceof Error && e.name === "NotReadyError" ? { attempts: row?.attempts || 0 } : {}
+      await writeLog(date, part, { status: "error", finished_at: new Date().toISOString(), error: msg.slice(0, 500), ...waiting })
       return { failed: part, error: msg }
     }
   }
+  // Never "done" when a picture didn't go out: the Automations line stays red with the reason
+  if (gaveUp.length) return { error: `Not sent today: ${gaveUp.join("; ")}` }
   return { done: true }
 }

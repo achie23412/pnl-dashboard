@@ -31,13 +31,16 @@ export interface EurRates {
   fallback: boolean
 }
 
+// A rate service that hangs never keeps a page on "Loading" (audit, 22 Dec 2026)
+const WAIT = () => ({ signal: AbortSignal.timeout(10_000) })
+
 export const FALLBACK_RATES: EurRates = { dates: [], byDate: {}, fallback: true }
 
 export async function fetchEurRates(from: string, to: string): Promise<EurRates> {
   // Start a week earlier so weekends/holidays at the start have a previous rate
   const start = new Date(new Date(from).getTime() - 7 * 86400000).toISOString().slice(0, 10)
   try {
-    const res = await fetch(`https://api.frankfurter.dev/v1/${start}..${to}?base=EUR&symbols=USD,GBP,AUD`)
+    const res = await fetch(`https://api.frankfurter.dev/v1/${start}..${to}?base=EUR&symbols=USD,GBP,AUD`, WAIT())
     if (!res.ok) throw new Error(String(res.status))
     const json = await res.json()
     const byDate = json.rates as EurRates["byDate"]
@@ -51,7 +54,7 @@ export async function fetchEurRates(from: string, to: string): Promise<EurRates>
 
 export async function fetchLatestEurRates(): Promise<{ USD: number; GBP: number; AUD: number }> {
   try {
-    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD")
+    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD", WAIT())
     if (!res.ok) throw new Error(String(res.status))
     const json = await res.json()
     return { USD: json.rates.USD, GBP: json.rates.GBP, AUD: json.rates.AUD || FALLBACK.AUD }
@@ -66,7 +69,7 @@ export async function fetchLatestEurRates(): Promise<{ USD: number; GBP: number;
 export async function fetchLatestEurRatesStrict(): Promise<{ USD: number; GBP: number; AUD: number }> {
   let json: { rates?: Record<string, number> } | null = null
   try {
-    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD")
+    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD", WAIT())
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     json = await res.json()
   } catch (e) {

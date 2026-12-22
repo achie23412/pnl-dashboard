@@ -11,6 +11,7 @@ import { checkLadder, clockStart, daysOnStep, LADDER_MIN_DAYS, type LadderCheck 
 import { outsidePriceChanges } from "@/lib/product-apply"
 import { isGoogleStore } from "@/lib/gmc-health"
 import { selectAll } from "@/lib/opportunity-db"
+import { reasonOf } from "@/lib/reason-of"
 import { allIds, liveOf } from "@/lib/product-match"
 import { idsByName, laddersOf } from "@/lib/product-match-server"
 import { soldListPrice } from "@/lib/list-price"
@@ -252,7 +253,7 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 })
+    return NextResponse.json({ error: reasonOf(err) }, { status: 500 })
   }
 }
 

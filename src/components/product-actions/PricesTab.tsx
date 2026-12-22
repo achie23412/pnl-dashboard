@@ -117,7 +117,7 @@ export function PricesTab() {
   }, [])
 
   useEffect(() => { fetchSuggestions() }, [fetchSuggestions])
-  useLiveReload(() => fetchSuggestions(true))
+  useLiveReload((reason) => (reason === "tick" ? undefined : fetchSuggestions(true)))
 
   const handleApply = async (s: Suggestion) => {
     const key = `${s.product_name}::${s.store}`

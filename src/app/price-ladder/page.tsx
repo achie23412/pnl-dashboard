@@ -113,7 +113,7 @@ export default function PriceLadderPage() {
   }, [])
 
   useEffect(() => { fetchLadders() }, [fetchLadders])
-  useLiveReload(() => fetchLadders(true))
+  useLiveReload((reason) => (reason === "tick" ? undefined : fetchLadders(true)))
 
   const fetchCatalog = useCallback(async () => {
     setCatalogLoading(true)

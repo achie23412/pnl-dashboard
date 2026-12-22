@@ -233,7 +233,7 @@ export function DraftingTab() {
     if (!silent) { setLoading(true); setError(null) }
     try {
       const res = await fetch("/api/drafting-products")
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `${res.status} ${res.statusText}`)
       const next = (await res.json()) as DraftingResponse
       setData((old) => (silent && old && !old.errors.length && next.errors.length ? old : next))
       setError(null)

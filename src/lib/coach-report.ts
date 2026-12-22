@@ -17,6 +17,8 @@ export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Alle
 export const HUB_KEY = "Main Hub"
 // The one Profit & Loss summary image (yesterday, all Google stores) that replaces the separate images
 export const PNL_KEY = "Profit & Loss"
+// Rates or fee settings not readable right now: the picture waits, it is not a failed try (audit, 22 Dec 2026)
+export class NotReadyError extends Error { constructor(m: string) { super(m); this.name = "NotReadyError" } }
 const TXN_RATE = 0.06 // Google stores: transaction fee 6% of gross revenue (sheet Setup tab)
 
 export type PnlLine = {
@@ -72,10 +74,13 @@ export async function buildCoachReport(): Promise<CoachReport> {
   ])
   const err = rev.error || sp.error || cg.error || ref.error
   if (err) throw new Error(err.message)
-  const [rates, fees] = await Promise.all([fetchEurRates(from, lastDay), loadFeeSettings()])
+  const [rates, fees] = await Promise.all([
+    fetchEurRates(from, lastDay),
+    loadFeeSettings().catch((e) => { throw new NotReadyError(`Media buyer fee settings not read (${e instanceof Error ? e.message : String(e)})`) }),
+  ])
   // No picture on the backup rates: Kevin and OAK would get other amounts than Home shows. The run counts as failed and
   // the next one tries again (audit, 22 Dec 2026)
-  if (rates.fallback) throw new Error("Exchange rates not available (ECB rates not read)")
+  if (rates.fallback) throw new NotReadyError("Exchange rates not available (ECB rates not read)")
 
   const m = new Map<string, Acc>()
   const get = (s: string, d: string) => {

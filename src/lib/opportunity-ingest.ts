@@ -85,8 +85,6 @@ export async function ingestScan(db: Db, body: { competitors?: ScanCompetitor[];
   let ownRows = 0
   for (const o of body.own || []) {
     if (!o.store || !o.products?.length) continue
-    const { error: delErr } = await db.from("own_products").delete().eq("store", o.store)
-    if (delErr) throw new Error(`own_products: ${delErr.message}`)
     // One row per product: the store feed can list a product on two pages (it shifted while being read), and a
     // batch with the same id twice fails ("ON CONFLICT DO UPDATE command cannot affect row a second time", 16 Dec 2026)
     const list = Array.from(new Map(o.products.map((p) => [String(p.id), {
@@ -95,11 +93,16 @@ export async function ingestScan(db: Db, body: { competitors?: ScanCompetitor[];
       handle: p.handle || null,
       title: String(p.title).slice(0, 500),
       product_type: p.product_type || null,
+      scanned_at: now,
     }])).values())
     for (let i = 0; i < list.length; i += 500) {
       const { error } = await db.from("own_products").upsert(list.slice(i, i + 500), { onConflict: "store,shopify_product_id" })
       if (error) throw new Error(`own_products: ${error.message}`)
     }
+    // The new list is in: only now remove what the store no longer has. Deleting first and then failing halfway left part
+    // of a store's products missing for a day, and products we already sell came back as new ideas (audit, 22 Dec 2026)
+    const { error: delErr } = await db.from("own_products").delete().eq("store", o.store).lt("scanned_at", now)
+    if (delErr) throw new Error(`own_products: ${delErr.message}`)
     ownRows += list.length
   }
   return { competitor_products: unique.length, own_products: ownRows }

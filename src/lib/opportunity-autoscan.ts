@@ -167,7 +167,7 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
     for (const store of OWN_STORES) {
       const cfg = SHOPIFY_STORES[store]
       if (!cfg) continue
-      const { data: last, error } = await db.from("own_products").select("scanned_at").eq("store", store).order("scanned_at", { ascending: false }).limit(1)
+      const { data: last, error } = await db.from("own_products").select("scanned_at").eq("store", store).order("scanned_at", { ascending: true }).limit(1) // the oldest row: a save that stopped halfway is read again
       if (error) { own.push(`${store}: not read (${error.message})`); continue }
       if (!ownIsDue(last?.[0]?.scanned_at, Date.now())) continue
       const { products, complete } = await readCatalogue<OwnScan["products"][number]>(async (page) => {

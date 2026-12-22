@@ -148,7 +148,8 @@ export default function QualityChecksPage() {
       if (silent && tix.error) return // keep the old complaints
       setCatalog(cat.products || [])
       setEvents(complaintEvents(ref.rows || [], tix.rows || []))
-      if (silent) setError(null)
+      if (tix.error) setError(`customer complaints: ${tix.error}. Below are refunds only`)
+      else if (silent) setError(null)
     }).catch((e) => { if (!silent) setError(e instanceof Error ? e.message : String(e)) })
   }, [])
   useEffect(() => {
