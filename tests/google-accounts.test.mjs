@@ -73,8 +73,15 @@ const adResults = async (q = "") => {
   const { GET } = await load("app/api/ad-performance/route.ts")
   return (await GET(new Request(`https://dash.test/api/ad-performance?from=${day(1)}&to=${day(1)}${q}`))).json()
 }
+// Runs fn with the clock at this many minutes past the hour (`at(min)` moves it); each test takes its own hour
+let hour = Math.floor(Date.now() / 3_600_000)
+const withClock = async (fn) => {
+  const real = Date.now, base = ++hour * 3_600_000
+  const at = (min) => { Date.now = () => base + min * 60_000 }
+  try { at(5); await fn(at) } finally { Date.now = real }
+}
 
-test("ad results: a channel that couldn't be read is named and read again later, not stored as 'no ads'", async () => {
+test("ad results: a channel that couldn't be read is named and read again later, not stored as 'no ads'", () => withClock(async (at) => {
   let down = true
   const seen = []
   setup(Object.fromEntries(Object.values(NAMES).map((id) => [id, 403])), () => (down ? "down" : [{ date: day(1), account_name: "Carter & Collins", spend: 7, clicks: 2, impressions: 50 }]), seen)
@@ -82,21 +89,73 @@ test("ad results: a channel that couldn't be read is named and read again later,
   assert.deepEqual(first.errors.sort(), ["Google", "Meta", "TikTok"])
   assert.deepEqual(first.rows, [])
   const reads = seen.length
-  await adResults()
-  assert.equal(seen.length, reads, "a failure is remembered for some minutes: no new Google reads")
   down = false
-  // 5 minutes later: only the short memory of the failure is gone
-  for (const k of [...globalThis.__cache.keys()]) if (k.startsWith("ad-perf-try")) globalThis.__cache.delete(k)
+  at(9)
+  assert.deepEqual((await adResults()).errors.sort(), ["Google", "Meta", "TikTok"])
+  assert.equal(seen.length, reads, "a failure is remembered for 5 minutes: no new Google reads")
+  at(11)
   const later = await adResults()
   assert.deepEqual(later.errors, [])
   assert.equal(later.rows[0].spend, 7)
-})
+}))
 
-test("ad results: one refused store is named, the others show", async () => {
+test("ad results: Google is asked once an hour, also with new refreshes in between", () => withClock(async (at) => {
+  const seen = []
+  setup({}, [], seen)
+  assert.equal((await adResults("&r=1")).rows.length, 4)
+  const reads = seen.length
+  assert.equal(reads, 4)
+  for (const min of [12, 25, 38, 51]) { at(min); assert.equal((await adResults(`&r=${min}`)).rows.length, 4) }
+  assert.equal(seen.length, reads, "Google has a daily limit on reads (owner, 18 Dec 2026)")
+}))
+
+test("ad results: one refused store is named, the others show", () => withClock(async () => {
   setup({ [HD]: 403 })
   const j = await adResults()
   assert.deepEqual(j.errors, ["Google (Helen Downey)"])
   assert.equal(j.rows.length, 3)
+}))
+
+// A Meta ad account in dollars: Windsor has the same dollars, so it is never asked instead
+const meta = async (currency, fn) => {
+  const { WINDSOR_ACCOUNT_MAP } = await load("lib/constants.ts")
+  const name = Object.keys(WINDSOR_ACCOUNT_MAP).find((n) => WINDSOR_ACCOUNT_MAP[n].channel === "Meta")
+  testEnv({ META_ACCESS_TOKEN: "x", META_AD_ACCOUNTS: `act_1=${name}` })
+  globalThis.__cache?.clear()
+  const w = fakeWorld({
+    keys: { daily_revenue: ["date", "store"], daily_spend: ["date", "channel", "account"], sync_status: ["key"] },
+    hosts: {
+      "graph.facebook.com": (url) => currency === "down" ? json({ error: { message: "try later" } }, 500) : json(url.pathname.endsWith("insights") ? { data: [] } : { timezone_name: "Europe/Amsterdam", currency }),
+      "windsor.ai": (url) => json({ data: url.searchParams.get("connector") === "facebook" ? [{ date: day(1), hour: "12:00:00 - 12:59:59", hourly_stats_aggregated_by_advertiser_time_zone: "12:00:00 - 12:59:59", account_name: name, account_currency: "USD", timezone_name: "Europe/Amsterdam", account_timezone_name: "Europe/Amsterdam", spend: 99, clicks: 1, impressions: 9 }] : [] }),
+    },
+  })
+  try { await fn(w) } finally { delete process.env.META_ACCESS_TOKEN; delete process.env.META_AD_ACCOUNTS }
+}
+
+test("Meta account not in euros: named as not read, never Windsor's same dollars; Meta down: Windsor as before", async () => {
+  await withClock(() => meta("USD", async () => {
+    const j = await adResults()
+    assert.deepEqual(j.errors, ["Meta"])
+    assert.deepEqual(j.rows, [])
+  }))
+  await withClock(() => meta("down", async () => {
+    const j = await adResults()
+    assert.deepEqual(j.errors, [])
+    assert.equal(j.rows[0].spend, 99)
+  }))
+})
+
+test("data refresh: Meta account not in euros is an error and nothing is saved for it; Meta down: Windsor as before", async () => {
+  const { GET } = await load("app/api/cron/refresh/route.ts")
+  const run = async () => (await GET(new NextRequest("https://dash.test/api/cron/refresh", { headers: { authorization: "Bearer test-cron" } }))).json()
+  await meta("USD", async (w) => {
+    assert.match((await run()).errors.join("; "), /Meta: .*runs in USD, not in euros/)
+    assert.deepEqual((w.tables.daily_spend || []).filter((r) => r.channel === "Meta"), [])
+  })
+  await meta("down", async (w) => {
+    assert.match((await run()).errors.join("; "), /Meta direct failed, Windsor used/)
+    assert.equal(w.tables.daily_spend.filter((r) => r.channel === "Meta")[0].spend, 99)
+  })
 })
 
 test("Windsor is never asked the same question again within 69 hours", async () => {

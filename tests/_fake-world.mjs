@@ -9,10 +9,12 @@ import path from "node:path"
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src")
 const asFile = (p) => [p, `${p}.ts`, `${p}.tsx`, path.join(p, "index.ts")].find((x) => /\.[cm]?[jt]sx?$/.test(x) && existsSync(x))
 const js = (code) => `data:text/javascript,${encodeURIComponent(code)}`
-// next/cache and next/headers only work inside Next. The cache keeps an answer by key and never keeps an error, like Next's.
+// next/cache and next/headers only work inside Next. The cache keeps an answer by key and never keeps an error, and inside
+// another cached read the saved answer is never used, like Next's.
 const STUBS = {
-  "next/cache": js(`export const store = (globalThis.__cache ||= new Map());
-    export const unstable_cache = (fn, key) => async () => { const k = key.join("|"); if (!store.has(k)) store.set(k, structuredClone(await fn())); return structuredClone(store.get(k)) };
+  "next/cache": js(`import { AsyncLocalStorage } from "node:async_hooks"; const inside = new AsyncLocalStorage();
+    export const store = (globalThis.__cache ||= new Map());
+    export const unstable_cache = (fn, key) => async () => { const k = key.join("|"); if (inside.getStore() || !store.has(k)) store.set(k, structuredClone(await inside.run(true, fn))); return structuredClone(store.get(k)) };
     export const revalidateTag = () => {}; export const revalidatePath = () => {}`),
   "next/headers": js(`export const cookies = async () => ({ get: (n) => (globalThis.__cookies?.[n] ? { value: globalThis.__cookies[n] } : undefined), set() {}, delete() {} })`),
 }
@@ -68,7 +70,11 @@ export function fakeWorld({ tables = {}, keys = {}, hosts = {}, fail = () => nul
       log.push({ table, method, rows: gone })
       return json(null, 204)
     }
-    if (method === "PATCH") { for (const r of rows.filter(hit)) Object.assign(r, body); return json(null, 204) }
+    if (method === "PATCH") {
+      const changed = rows.filter(hit)
+      for (const r of changed) Object.assign(r, body)
+      return (headers.get("prefer") || "").includes("return=representation") ? answer(changed) : json(null, 204)
+    }
     const list = Array.isArray(body) ? body : [body]
     const on = (url.searchParams.get("on_conflict") || (keys[table] || []).join(",")).split(",").filter(Boolean)
     const same = (a) => on.length && rows.find((r) => on.every((c) => r[c] === a[c]))

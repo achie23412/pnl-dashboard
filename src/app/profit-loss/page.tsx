@@ -11,6 +11,7 @@ import { RangeButtons } from "@/components/RangeButtons"
 import { getDateRange } from "@/lib/date-range"
 import { comparePeriod } from "@/lib/compare-period"
 import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
+import { withTimeLimit } from "@/lib/time-limit"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
@@ -120,7 +121,9 @@ export default function ProfitLossPage() {
       // Rates first, then rows and rates together: the amounts were drawn with the backup rates for a moment on every
       // open, and a failed rate download replaced good rates without a word (audit, 22 Dec 2026)
       const day = localDay()
-      const rt = keepGoodRates(goodRates.current, `2026-09-01|${day}`, await fetchEurRates("2026-09-01", day))
+      // At most 10 s: a rate service that hangs gives the backup rates and their line, not "Loading" for minutes
+      const read = withTimeLimit(fetchEurRates("2026-09-01", day), 10_000).catch(() => FALLBACK_RATES)
+      const rt = keepGoodRates(goodRates.current, `2026-09-01|${day}`, await read)
       goodRates.current = rt.last
       setRates(rt.rates)
       // Stopped stores (Blinky) count until their stop date, then drop out

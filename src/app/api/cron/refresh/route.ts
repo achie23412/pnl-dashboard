@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { resumeStalledScan } from "@/lib/scan-watchdog"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyRevenueAndRefunds, fetchMetaSpend, fetchTikTokSpend, fetchGoogleAdsSpend } from "@/lib/windsor"
-import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
+import { metaDirectConfigured, fetchMetaSpendDirect, isNotEur } from "@/lib/meta-direct"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-sessions"
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
@@ -102,6 +102,7 @@ async function run(req: NextRequest) {
       // Meta straight from the Marketing API when META_ACCESS_TOKEN is set; Windsor if that fails
       withTimeLimit(metaDirectConfigured()
         ? fetchMetaSpendDirect(from, today).catch((e) => {
+            if (isNotEur(e)) throw e // Windsor gives the same amounts, not in euros either (audit, 22 Dec 2026)
             errors.push(`Meta direct failed, Windsor used: ${e instanceof Error ? e.message : String(e)}`)
             return fetchMetaSpend(from, today)
           })

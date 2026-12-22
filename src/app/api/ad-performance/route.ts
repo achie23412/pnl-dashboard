@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { fetchWindsor } from "@/lib/windsor"
-import { metaDirectConfigured, fetchMetaPerformanceDirect } from "@/lib/meta-direct"
+import { metaDirectConfigured, fetchMetaPerformanceDirect, isNotEur } from "@/lib/meta-direct"
 import { googleAdsDirectConfigured, fetchGooglePerformanceDirect, fetchGoogleProductRowsDirect, googleFailText, type GoogleAccountFail } from "@/lib/google-ads-direct"
 import { tiktokDirectConfigured, fetchTikTokPerformanceDirect } from "@/lib/tiktok-direct"
 import { WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "@/lib/constants"
@@ -34,9 +34,10 @@ async function readGoogle(from: string, to: string): Promise<ChannelRead> {
   const fill = ask.length ? (await windsor("google_ads", from, to).catch(() => [] as Rows)).filter((r) => ask.includes(r.account_name)) : []
   return { rows: [...rows, ...fill], errors: failed.filter((f) => !fill.some((r) => r.account_name === f.account)).map((f) => `Google (${f.store})`) }
 }
-// Meta from the Marketing API when configured (Windsor if that fails)
+// Meta from the Marketing API when configured (Windsor if that fails, but not for an account that isn't in euros: Windsor
+// gives the same amounts; audit, 22 Dec 2026)
 const readMeta = async (from: string, to: string): Promise<ChannelRead> => ({
-  rows: metaDirectConfigured() ? await fetchMetaPerformanceDirect(from, to).then((r) => r as unknown as Rows).catch(() => windsor("facebook", from, to)) : await windsor("facebook", from, to),
+  rows: metaDirectConfigured() ? await fetchMetaPerformanceDirect(from, to).then((r) => r as unknown as Rows).catch((e) => { if (isNotEur(e)) throw e; return windsor("facebook", from, to) }) : await windsor("facebook", from, to),
   errors: [],
 })
 const readTikTok = async (from: string, to: string): Promise<ChannelRead> => ({
@@ -44,17 +45,23 @@ const readTikTok = async (from: string, to: string): Promise<ChannelRead> => ({
   errors: [],
 })
 
-// A good read is kept for an hour (with the names of the stores Google refused, if any). A channel that couldn't be read at all is an error, not "no ads" (audit, 22 Dec 2026: the
-// empty list was kept for up to an hour and nothing said so). It throws in the inner cache, so it is never stored there;
-// the outer one remembers it for 5 minutes, so open tabs don't use up Google's daily reads by asking again and again.
-const readChannel = (channel: string, key: string, read: () => Promise<ChannelRead>) =>
-  unstable_cache(async (): Promise<ChannelRead> => {
-    try { return await unstable_cache(read, [`ad-perf-read-v1-${channel}-${key}`], { revalidate: 3600 })() }
-    catch (e) {
-      console.error(`Ad results ${channel}:`, e instanceof Error ? e.message : String(e))
-      return { rows: [], errors: [channel] }
-    }
-  }, [`ad-perf-try-v1-${channel}-${key}-${Math.floor(Date.now() / 300_000)}`], { revalidate: 300 })()
+// A good read is kept for an hour (with the names of the stores Google refused, if any). A channel that couldn't be read
+// at all is an error, not "no ads" (audit, 22 Dec 2026: the empty list was kept for up to an hour and nothing said so).
+// The error is never stored; it is remembered here for 5 minutes, so open tabs don't use up Google's daily reads. Not a
+// second unstable_cache around the first: inside another one Next never reads the saved answer, so it asked every time.
+const failedAt = new Map<string, number>()
+const FAIL_MS = 5 * 60_000
+async function readChannel(channel: string, key: string, read: () => Promise<ChannelRead>): Promise<ChannelRead> {
+  const k = `${channel}-${key}`, now = Date.now()
+  for (const [old, at] of Array.from(failedAt)) if (now - at >= FAIL_MS) failedAt.delete(old)
+  if (failedAt.has(k)) return { rows: [], errors: [channel] }
+  try { return await unstable_cache(read, [`ad-perf-read-v1-${k}`], { revalidate: 3600 })() }
+  catch (e) {
+    console.error(`Ad results ${channel}:`, e instanceof Error ? e.message : String(e))
+    failedAt.set(k, Date.now())
+    return { rows: [], errors: [channel] }
+  }
+}
 
 // Google's rows once an hour (18 Dec 2026: Google's daily limit on reads); Meta and TikTok with every refresh as before
 // (review, 18 Dec 2026: the hourly key had frozen their numbers for up to an hour too)

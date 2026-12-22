@@ -128,7 +128,8 @@ test("a finished range, one day and the first of the month compare as before", (
 test("Profit & Loss: rates before rows, good rates kept, backup rates named, old error cleared, open COGS reloaded", () => {
   const s = src("app/profit-loss/page.tsx")
   const load = s.slice(s.indexOf("const load = async"), s.indexOf("useEffect(() => {\n    load()"))
-  assert.ok(load.indexOf("await fetchEurRates(") > 0 && load.indexOf("await fetchEurRates(") < load.indexOf("setRaw("))
+  assert.ok(load.indexOf("await read") > 0 && load.indexOf("await read") < load.indexOf("setRaw("))
+  assert.match(load, /withTimeLimit\(fetchEurRates\([^\n]+, 10_000\)\.catch\(\(\) => FALLBACK_RATES\)/) // a hanging rate service never keeps the page on Loading
   assert.match(load, /keepGoodRates\(goodRates\.current, `2026-09-01\|\$\{day\}`/)
   assert.ok(load.indexOf("setError(null)") > load.indexOf("setRaw("))
   assert.match(s, /raw && rates\.fallback && <Notice tone="warning">/)
