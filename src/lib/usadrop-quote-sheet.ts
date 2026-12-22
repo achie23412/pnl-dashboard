@@ -108,6 +108,65 @@ export async function addToQuoteSheet(items: { link: string; country: string }[]
   }
 }
 
+// Rows of deleted products leave the sheet (lib/deleted-quotes.ts; owner, 22 Dec 2026). isDeleted(store, link): that store
+// doesn't want the product any more. waiting(link): the countries of the stores that still wait for its quote: the row then
+// goes to the first of them instead of being removed. A row USAdrop wrote anything in is never touched. Read back after.
+export type SheetClean = { removed: number; moved: number; answered: string[] } // answered: deleted, but USAdrop answered it (quote ids)
+export async function cleanQuoteSheet(isDeleted: (store: string, link: string) => boolean, waiting: (link: string) => string[]): Promise<SheetClean> {
+  // The open link shows if there is anything to do, without a Google login
+  const plan = (rows: { link: string; country: string; rest: string[] }[]) => {
+    const out = { remove: [] as number[], move: [] as { i: number; country: string }[], answered: [] as string[] }
+    rows.forEach((r, i) => {
+      const store = COUNTRY_STORE[r.country.toUpperCase()]
+      if (!r.link || !store || !isDeleted(store, r.link)) return
+      if (r.rest.some(Boolean)) { out.answered.push(quoteKey(store, r.link)); return }
+      const otherRow = rows.some((x) => x !== r && normLink(x.link) === normLink(r.link))
+      const to = otherRow ? undefined : waiting(r.link)[0]
+      if (to) out.move.push({ i, country: to })
+      else out.remove.push(i)
+    })
+    return out
+  }
+  const open = plan((await readQuoteSheet()).map((r) => ({ link: r.link, country: r.country, rest: [r.price, r.note, ...Object.values(r.prices || {})] })))
+  if (!open.remove.length && !open.move.length) return { removed: 0, moved: 0, answered: open.answered }
+
+  const api = async (path: string, body?: unknown) => {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${QUOTE_SHEET_ID}${path}`, {
+      headers: { Authorization: `Bearer ${await googleToken("https://www.googleapis.com/auth/spreadsheets")}`, "Content-Type": "application/json" },
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}), cache: "no-store", signal: AbortSignal.timeout(20000),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(`USAdrop's sheet couldn't be changed: ${j?.error?.message || res.status}`)
+    return j
+  }
+  const tab = ((await api("?fields=sheets.properties(sheetId,title)")).sheets || []).find((s: { properties: { sheetId: number } }) => s.properties.sheetId === 0)
+  if (!tab) throw new Error("USAdrop's sheet couldn't be changed: its first tab is gone")
+  const range = encodeURIComponent(`'${String(tab.properties.title).replace(/'/g, "''")}'!A2:Z`)
+  const read = async () => (((await api(`/values/${range}`)).values || []) as unknown[][]).map((v) => {
+    const c = Array.from({ length: 26 }, (_, i) => String(v[i] ?? "").trim())
+    return { link: c[1], country: c[2], rest: c.slice(3) }
+  })
+  // Read again right before the change: the row numbers must be the ones of this moment
+  const rows = await read()
+  const p = plan(rows)
+  if (p.remove.length || p.move.length) {
+    await api(":batchUpdate", { requests: [
+      ...p.move.map((m) => ({ updateCells: { start: { sheetId: 0, rowIndex: m.i + 1, columnIndex: 2 }, rows: [{ values: [{ userEnteredValue: { stringValue: m.country } }] }], fields: "userEnteredValue" } })),
+      // From the bottom up, so the rows above keep their number
+      ...p.remove.slice().reverse().map((i) => ({ deleteDimension: { range: { sheetId: 0, dimension: "ROWS", startIndex: i + 1, endIndex: i + 2 } } })),
+    ] })
+    const key = (r: { link: string; country: string }) => `${normLink(r.link)}|${r.country.toUpperCase()}`
+    const after = new Set((await read()).map(key))
+    const moved = new Map(p.move.map((m) => [m.i, m.country]))
+    const cut = new Set(p.remove)
+    const missing = rows.filter((r, i) => r.link && !cut.has(i) && !after.has(key({ link: r.link, country: moved.get(i) ?? r.country })))
+    if (missing.length) throw new Error(`USAdrop's sheet, read back: ${missing.length} row${missing.length === 1 ? " that should stay is" : "s that should stay are"} gone (${missing.slice(0, 3).map((r) => r.link).join(", ")}). Restore in the sheet: File → Version history`)
+    const still = p.remove.filter((i) => after.has(key(rows[i])) && !rows.some((r, x) => !cut.has(x) && key(r) === key(rows[i])))
+    if (still.length) throw new Error(`USAdrop's sheet, read back: ${still.length} deleted product${still.length === 1 ? " is" : "s are"} still in it`)
+  }
+  return { removed: p.remove.length, moved: p.move.length, answered: p.answered }
+}
+
 export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries: string[]; cogs: number; cogs_error?: string; problems: string[]; unchanged: number; empty: number }
 
 // USAdrop's answers in the sheet → quotes (the 2-hourly run and the owner's "Read USAdrop's sheet")

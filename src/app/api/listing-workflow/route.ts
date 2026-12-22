@@ -18,6 +18,7 @@ import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
 import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
+import { dropDeletedQuotes } from "@/lib/deleted-quotes"
 import { readFirstPrices, type FirstPrice } from "@/lib/first-prices"
 import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
@@ -323,19 +324,21 @@ type QuoteSource = Awaited<ReturnType<typeof fetchQuoteSource>>
 async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[], read?: Map<number, QuoteSource>): Promise<number> {
   const quotes = await loadQuotes()
   const base = quoteBase(quotes)
-  const have = new Set(quotes.map((q) => q.id))
+  const have = new Map(quotes.map((q) => [q.id, q]))
   const now = new Date().toISOString()
-  let added = 0
+  let added = 0, back = false
   for (const j of jobs) {
     const qk = quoteKey(j.store, j.source_url)
-    if (have.has(qk)) continue
+    const old = have.get(qk)
+    if (old?.deleted_at) { delete old.deleted_at; back = true } // deleted before, listed again: USAdrop's answer counts again
+    if (old) continue
     try {
       const src = read?.get(j.id) ?? await fetchQuoteSource(j.source_url)
-      quotes.push({ id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" })
-      have.add(qk); added++
+      const q: ProductQuote = { id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" }
+      quotes.push(q); have.set(qk, q); added++
     } catch { /* the draft step asks again */ }
   }
-  if (added) await saveQuoteChanges(base, quotes)
+  if (added || back) await saveQuoteChanges(base, quotes)
   return added
 }
 
@@ -447,6 +450,9 @@ export async function PATCH(req: NextRequest) {
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
     return askQuotes((js || []) as Job[]).then((added) => NextResponse.json({ ok: true, added }), readError)
   }
+  // { action: "drop_quotes" }: after deleting or rejecting listings, their products leave Ready for Quotation and USAdrop's
+  // sheet (lib/deleted-quotes.ts). Once per click, not per product: the sheet is read and changed one time.
+  if (body.action === "drop_quotes") return dropDeletedQuotes().then((r) => NextResponse.json({ ok: true, ...r }), readError)
   // { action: "publish_batch", ids } (owner, 17 Dec 2026: "make putting live flawless"): a store's ticked products in one
   // server job, instead of one browser call per product (~7 s each, and a page reload half-way stopped the run). The same
   // checks as "publish" below (Shopify draft, in stock, quote price 28-32% COGS, 10 a day, the feed's 20% max), the store's
@@ -811,7 +817,7 @@ export async function PATCH(req: NextRequest) {
       quote = { id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" }
       quotes.push(quote)
       await saveQuoteChanges(base, quotes)
-    }
+    } else if (quote.deleted_at) await askQuotes([j]).catch(() => 0) // deleted before, listed again: back on the page
     if (quote.status === "no_stock" || quote.in_stock === false) throw new Error("USAdrop says this product is not in stock: don't list it")
     const fromQuote = quote.status === "quoted" ? priceFromQuote(quote, await usdRates()) : null
     if (quote.status === "quoted" && !fromQuote) throw new Error("The quote has no price per item")
@@ -906,8 +912,11 @@ export async function PATCH(req: NextRequest) {
       }
       case "reject":
         return NextResponse.json(await update({ status: "rejected" }))
-      case "reopen":
-        return NextResponse.json(await update({ status: "review" }))
+      case "reopen": {
+        const open = await update({ status: "review" })
+        await askQuotes([j]).catch(() => 0) // its quote left the list when it was rejected; not read = the draft step asks
+        return NextResponse.json(open)
+      }
       case "draft": {
         if (j.status !== "approved") throw new Error("Approve the listing first")
         return NextResponse.json(await makeDraft(j))

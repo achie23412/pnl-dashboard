@@ -664,7 +664,8 @@ export default function QuotationsPage() {
                       <td className={TD}>
                         <button type="button" className="row-icon" data-danger title="Take it off the quotation list" aria-label="Remove" disabled={!!busy} onClick={async () => {
                           if (!window.confirm(`Take "${it.title}" off the quotation list?`)) return
-                          if (await post({ action: "remove", id: it.id }, "remove")) load()
+                          const j = await post({ action: "remove", id: it.id }, "remove")
+                          if (j) { if (j.sheet_error) setMsg({ tone: "error", text: j.sheet_error }); load() }
                         }}><LineIcon name="trash" /></button>
                       </td>
                     )}

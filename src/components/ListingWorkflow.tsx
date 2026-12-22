@@ -5,6 +5,7 @@ import { SlidingTabs, PickBox } from "@/components/motion"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
+import { dropQuotes } from "@/lib/drop-quotes"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
@@ -299,9 +300,10 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       } catch { /* counted below */ }
       setBulk({ label: "Deleting", done: Math.min(i + 200, ids.length), total: ids.length })
     }
+    const q = deleted ? await dropQuotes(deleted) : { text: "" }
     setBulk(null)
     setSelected(new Set())
-    setBulkMsg(deleted === ids.length ? `Deleted ${deleted}.` : `Deleted ${deleted} of ${ids.length}. Reload the page to see what is left.`)
+    setBulkMsg((deleted === ids.length ? `Deleted ${deleted}.` : `Deleted ${deleted} of ${ids.length}. Reload the page to see what is left.`) + (q.text ? ` ${q.text}.` : ""))
     load()
   }
 
@@ -331,11 +333,12 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       } catch (e) { fails.push(`${name(list[i])}: ${e instanceof Error ? e.message : String(e)}`) }
       setBulk({ label, done: i + 1, total: list.length })
     }
+    const q = action === "reject" && ok ? await dropQuotes(ok) : { text: "" }
     setBulk(null)
     setSelected(new Set())
     setBulkMsg(action === "approve"
       ? `Approved ${ok} of ${list.length}, ${drafted} in Shopify as draft${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${drafted ? " They are on Product Launch now." : ""}${fails.length ? ` No draft yet: ${fails.join(" · ")}` : ""}`
-      : `${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${action === "draft" && ok ? " They are on Product Launch now." : ""}${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
+      : `${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${action === "draft" && ok ? " They are on Product Launch now." : ""}${q.text ? ` ${q.text}.` : ""}${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
     load()
   }
   const pickedReady = picked.filter(gmcReady).length
@@ -702,6 +705,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       onChange(data)
+      if (action === "reject") dropQuotes(1).then((q) => { if (q.error) setErr(q.text) })
       if (data.status === "error" || (data.status === "approved" && data.error)) setErr(data.error)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -716,6 +720,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   const remove = async () => {
     if (!confirm("Delete this product from the list? Nothing changes in Shopify.")) return
     await fetch(`/api/listing-workflow?id=${job.id}`, { method: "DELETE" })
+    dropQuotes(1).then((q) => { if (q.error) setErr(q.text) })
     onReload()
   }
 

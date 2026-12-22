@@ -13,6 +13,7 @@ fake("@/lib/slack-cases", { openCase: none, patchCase: none, getCase: none, open
 fake("@/lib/usadrop-cogs", { usadropProductUnits: none, fetchUsadropQuotes: none, usadropQuoteForHandle: none })
 fake("@/lib/product-quotes", { LIVE_STORES: {}, fetchLiveProducts: none, usdRates: none, loadQuotes: async () => [{ id: "1", store: "Walsh & Farley", status: "waiting", source_url: null }], saveQuoteChanges: none, quoteBase: (x) => x })
 fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_URL: "x", STORE_COUNTRY: {}, addToQuoteSheet: none, importSheetQuotes: none })
+fake("@/lib/deleted-quotes", { dropDeletedQuotes: async () => ({ removed: [], hidden: 0, sheet: { removed: 0, moved: 0, answered: [] } }) })
 fake("@/lib/live-quote-rows", { liveQuoteRows: async () => ({ rows: [] }), soldNeedingQuote: () => [] })
 fake("@/lib/shipgoods-old-quotes", { oldQuoteFor: none, oldTotalUsd: none, oldQuoteText: none })
 fake("@/lib/pnl-refresh", { kickPnl: none })

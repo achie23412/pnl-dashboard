@@ -25,6 +25,7 @@
 // to live in one row (Product Importer → Shopify draft → USAdrop's price → new sale price → ready), each with its count
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
 import { storeLabel } from "@/lib/constants"
+import { dropQuotes } from "@/lib/drop-quotes"
 import { completeSales, missingSalesText } from "@/lib/sales-complete"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -441,13 +442,16 @@ export default function ProductLaunchPage() {
     setRemoving(null)
     if (error) { setMsg({ text: `Not deleted: ${error}`, error: true }); return }
     setRowOpen(null)
-    setMsg({ text: `Deleted: ${titleOf(j)} (archived in Shopify; restore it there if needed)` })
+    const text = `Deleted: ${titleOf(j)} (archived in Shopify; restore it there if needed)`
+    setMsg({ text })
+    dropQuotes(1).then((q) => { if (q.text) setMsg({ text: `${text} · ${q.text}`, error: q.error }) })
     window.dispatchEvent(new Event("pnl-launch-changed"))
   }
   // Delete N: every ticked product (owner, 22 Dec 2026: "make a delete all button for what i select"), after a confirm that
   // names each one. One at a time, the same step as the bin; what couldn't be deleted stays ticked, nothing new gets ticked.
   const [deleteFor, setDeleteFor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<{ store: string; done: number; total: number } | null>(null)
+  const deletingText = (d: { done: number; total: number }) => (d.done < d.total ? `Deleting ${d.done + 1} of ${d.total}…` : "Updating USAdrop's list…")
   const removeTicked = async (s: StoreView, list: Job[]) => {
     if (!list.length || busy || running) return
     setBusy(`delete:${s.store}`)
@@ -461,7 +465,10 @@ export default function ProductLaunchPage() {
       if (error) fails.push(`${titleOf(list[i]).slice(0, 40)}: ${error}`)
     }
     const ok = list.length - fails.length
-    setMsg({ text: `${ok} deleted${ok ? ` (archived in Shopify; restore ${ok === 1 ? "it" : "them"} there if needed)` : ""}${fails.length ? `. Not deleted: ${fails.join(" · ")}` : ""}`, error: fails.length > 0 })
+    // USAdrop doesn't have to quote them any more (owner, 22 Dec 2026)
+    if (ok) setDeleting({ store: s.store, done: list.length, total: list.length })
+    const q = ok ? await dropQuotes(ok) : { text: "", error: false }
+    setMsg({ text: `${ok} deleted${ok ? ` (archived in Shopify; restore ${ok === 1 ? "it" : "them"} there if needed)` : ""}${q.text ? ` · ${q.text}` : ""}${fails.length ? `. Not deleted: ${fails.join(" · ")}` : ""}`, error: fails.length > 0 || q.error })
     setDeleting(null)
     setDeleteFor(null)
     setBusy(null)
@@ -745,14 +752,14 @@ export default function ProductLaunchPage() {
                     </Button>}
                     <Button size="sm" variant="danger" onClick={() => { setConfirmFor(null); setDeleteFor(s.store) }} disabled={!!busy || running || !sel.length || deleteFor === s.store}
                       title={!sel.length ? "Tick the products to delete" : "Asks first. The Shopify drafts are archived, so you can restore them there"}>
-                      {deleting?.store === s.store ? `Deleting ${deleting.done + 1} of ${deleting.total}…` : `Delete ${sel.length}`}
+                      {deleting?.store === s.store ? deletingText(deleting) : `Delete ${sel.length}`}
                     </Button>
                   </SelectionBar>
                 )
               })()}
               {deleteFor === s.store && (sel.length > 0 || deleting?.store === s.store) && (
                 <div className="mt-2 callout">
-                  <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>{deleting ? `Deleting ${deleting.done + 1} of ${deleting.total}…` : `Delete ${sel.length === 1 ? "this product" : `these ${sel.length} products`} from ${storeLabel(s.store)}?`}</div>
+                  <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>{deleting ? deletingText(deleting) : `Delete ${sel.length === 1 ? "this product" : `these ${sel.length} products`} from ${storeLabel(s.store)}?`}</div>
                   {sel.map((j, i) => (
                     <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
                       <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
@@ -761,7 +768,7 @@ export default function ProductLaunchPage() {
                       <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                     </div>
                   ))}
-                  <div className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>They leave this list and the Shopify drafts are archived (you can restore them in Shopify). Not a feed change.</div>
+                  <div className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>They leave this list and Ready for Quotation (USAdrop doesn&apos;t have to quote them), and the Shopify drafts are archived (you can restore them in Shopify). Not a feed change.</div>
                   <div className="mt-2 flex items-center gap-2">
                     <Button size="sm" variant="danger" onClick={() => removeTicked(s, sel)} disabled={!!busy || running}>{deleting ? "Deleting…" : `Yes, delete ${sel.length}`}</Button>
                     {!deleting && <button onClick={() => setDeleteFor(null)} className="text-[12px]" style={link}>Cancel</button>}
@@ -865,7 +872,7 @@ export default function ProductLaunchPage() {
                     )}
                     {rowOpen?.id === j.id && rowOpen.mode === "delete" && (
                       <div className="mb-2 md:ml-[46px] callout text-[12.5px] flex flex-wrap items-center gap-2">
-                        <span style={{ color: "var(--text)" }}>Delete this product? The Shopify draft is archived (you can restore it in Shopify) and it leaves this list.</span>
+                        <span style={{ color: "var(--text)" }}>Delete this product? The Shopify draft is archived (you can restore it in Shopify) and it leaves this list and Ready for Quotation.</span>
                         <Button size="sm" onClick={() => removeDraft(j)} disabled={removing === j.id}>{removing === j.id ? "Deleting…" : "Yes, delete"}</Button>
                         <button onClick={() => setRowOpen(null)} disabled={removing === j.id} className="text-[12px]" style={link}>Cancel</button>
                       </div>

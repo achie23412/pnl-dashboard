@@ -10,6 +10,7 @@ stub("@/lib/shopify-sessions", ["getShopifyToken"])
 stub("@/lib/gmc-health", ["shopifyGql", "feedRoom", "logFeedChange", "feedRoomToday", "isGoogleStore"])
 stub("@/lib/product-quotes", ["loadQuotes", "saveQuoteChanges", "quoteBase", "quoteKey", "fetchQuoteSource", "usdRates", "priceFromQuote", "competitorLaunch", "quoteCogsForListings"])
 stub("@/lib/usadrop-quote-sheet", ["importSheetQuotes"])
+stub("@/lib/deleted-quotes", ["dropDeletedQuotes"])
 stub("@/lib/pnl-refresh", ["kickPnl"])
 stub("@/lib/product-apply", ["setPrice"])
 stub("@/lib/product-settings", ["allPublications", "publishEverywhere"])
@@ -249,4 +250,25 @@ test("Delete on Product Launch: a deleted draft is not answered as an error; a l
   // The pencil: saved is saved, also when an older problem is still noted on the product
   const saved = await patch({ action: "edit_draft", id: 4, after: { title: "Wool Coat for Women", description: "A warm coat.", features: ["Warm"] } })
   assert.deepEqual([saved.error, saved.after?.title], [null, "Wool Coat for Women"])
+})
+
+// ---- Deleted products and Ready for Quotation (owner, 22 Dec 2026); the clean-up itself: tests/deleted-quotes.test.mjs
+test("drop_quotes: one call after a delete, with what was taken off; a failed read is an error", async () => {
+  db = fakeDb({ listing_jobs: [] })
+  app.dropDeletedQuotes = async () => ({ removed: ["x"], hidden: 1, sheet: { removed: 1, moved: 0, answered: [] } })
+  const r = await patch({ action: "drop_quotes" })
+  assert.deepEqual([r.ok, r.removed.length, r.hidden, r.sheet.removed], [true, 1, 1, 1])
+  app.dropDeletedQuotes = async () => { throw new Error("busy") }
+  assert.equal((await patch({ action: "drop_quotes" })).error, "busy")
+})
+
+test("a reopened listing gets its quote asked again; one USAdrop answered before counts again", async () => {
+  db = fakeDb({ listing_jobs: [job(1, { status: "rejected" }), job(2, { status: "rejected" })] })
+  const saved = []
+  app.loadQuotes = async () => [{ id: `${WF}|https://a.com/products/p2`, store: WF, status: "quoted", unit_usd: 12, deleted_at: "2026-12-22T10:00:00Z" }]
+  app.saveQuoteChanges = async (_b, items) => { saved.push(structuredClone(items)) }
+  assert.equal((await patch({ id: 1, action: "reopen" })).status, "review")
+  assert.deepEqual(saved[0].map((q) => q.status), ["quoted", "waiting"])
+  await patch({ id: 2, action: "reopen" })
+  assert.deepEqual(saved[1], [{ id: `${WF}|https://a.com/products/p2`, store: WF, status: "quoted", unit_usd: 12 }])
 })

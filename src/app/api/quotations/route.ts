@@ -8,12 +8,13 @@ import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
 import { kickPnl } from "@/lib/pnl-refresh"
-import { cleanPrices, STORE_MARKET, loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { cleanPrices, STORE_MARKET, loadQuotes, saveQuoteChanges, quoteBase, quoteKey, linkKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { ourPricesNow } from "@/lib/our-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
-import { importSheetQuotes, applyQuoteAnswers, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
+import { importSheetQuotes, applyQuoteAnswers, checkSheetAccess, cleanQuoteSheet, QUOTE_SHEET_URL, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
+import { dropDeletedQuotes } from "@/lib/deleted-quotes"
 import { syncUsadropOrders, lastUsadropOrderSync, usadropLoginSet } from "@/lib/usadrop-api"
 import { liveQuoteRows } from "@/lib/live-quote-rows"
 
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("live") === "1") return liveQuoteRows(role).then((r) => NextResponse.json({ role, ...r }), readError)
   if (req.nextUrl.searchParams.get("sheet_check") === "1" && role === "owner") return NextResponse.json(await checkSheetAccess())
   let items: ProductQuote[]
-  try { items = await loadQuotes() } catch (e) { return readError(e) }
+  try { items = (await loadQuotes()).filter((q) => !q.deleted_at) } catch (e) { return readError(e) } // not the deleted ones (lib/deleted-quotes.ts)
   // Our price now of every product on the list, from Shopify (owner, 22 Dec 2026). On its own, so the list itself never
   // waits for Shopify. Never for USAdrop's login: it doesn't see our prices.
   if (req.nextUrl.searchParams.get("our_prices") === "1") {
@@ -190,13 +191,18 @@ export async function POST(req: NextRequest) {
     const left = items.filter((q) => q.id !== body.id)
     if (left.length === items.length) return NextResponse.json({ error: "Product not found" }, { status: 404 })
     await saveQuoteChanges(base, left)
-    return NextResponse.json({ ok: true })
+    // …and out of USAdrop's sheet (22 Dec 2026), unless another store still waits for it
+    const sheet_error = await cleanQuoteSheet((s, l) => quoteKey(s, l) === body.id,
+      (l) => left.filter((q) => q.status === "waiting" && linkKey(q.source_url) === linkKey(l)).map((q) => STORE_COUNTRY[q.store]).filter(Boolean),
+    ).then(() => undefined, (e) => (e instanceof Error ? e.message : String(e)))
+    return NextResponse.json({ ok: true, ...(sheet_error ? { sheet_error } : {}) })
   }
 
   if (action === "alert") {
     // Owner's click: the same alert as the automatic one, now (17 Dec 2026: USAdrop quotes in their Google Sheet). New
     // listings waiting for a quote and the latest best sellers without a price go into the sheet; Slack links to the sheet.
     try {
+      await dropDeletedQuotes() // deleted products aren't sent to USAdrop
       const r = await quotationAlert(req.nextUrl.origin, await latestUrgent(), true)
       if (!r.posted) return NextResponse.json({ error: r.why === "no SLACK_BOT_TOKEN" ? "SLACK_BOT_TOKEN not set in Vercel" : `Not posted: ${r.why}` }, { status: 400 })
       return NextResponse.json({ ok: true, posted: r.total || 0, sheet: r.sheet })

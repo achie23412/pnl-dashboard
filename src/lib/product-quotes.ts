@@ -43,6 +43,7 @@ export type ProductQuote = {
   quoted_at?: string
   quoted_by?: string
   alerted_at?: string // when the Slack alert listed it
+  deleted_at?: string // answered, but its listing was deleted: not on the page, the price is kept (lib/deleted-quotes.ts)
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100

@@ -22,6 +22,7 @@ import { revalidateTag } from "next/cache"
 import { NextRequest } from "next/server"
 import { kickPnl } from "./pnl-refresh"
 import { isNewQuote } from "./sale-cap"
+import { dropDeletedQuotes } from "./deleted-quotes"
 import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
@@ -48,6 +49,9 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   const sheetIn = await importSheetQuotes().catch((e) => { errors.push(`USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}`); return null })
   if (sheetIn?.problems.length) errors.push(...sheetIn.problems.slice(0, 20).map((p) => `USAdrop's sheet ${p}`))
   if (sheetIn?.cogs_error) errors.push(`USAdrop's sheet: quotes saved, listing costs not updated: ${sheetIn.cogs_error}`)
+  // Deleted products leave Ready for Quotation and the sheet before new rows go in (owner, 22 Dec 2026)
+  const dropped = await dropDeletedQuotes({ answersRead: !!sheetIn }).catch((e) => { errors.push(`Deleted products on Ready for Quotation: ${e instanceof Error ? e.message : String(e)}`); return null })
+  if (dropped?.sheet_error) errors.push(dropped.sheet_error)
   // New quotes reach COGS, price rules and Product Actions now, the same as the "Import sheet" button (quotations route).
   // Audit, 20 Dec 2026: the 2-hourly import left them waiting for the caches to run out, and the price list read just
   // below could still be its 60-second copy from before the import.
