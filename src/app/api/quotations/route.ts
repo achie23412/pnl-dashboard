@@ -10,6 +10,7 @@ import { revalidateTag } from "next/cache"
 import { kickPnl } from "@/lib/pnl-refresh"
 import { cleanPrices, STORE_MARKET, loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
+import { ourPricesNow } from "@/lib/our-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
 import { importSheetQuotes, applyQuoteAnswers, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
@@ -59,6 +60,12 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("sheet_check") === "1" && role === "owner") return NextResponse.json(await checkSheetAccess())
   let items: ProductQuote[]
   try { items = await loadQuotes() } catch (e) { return readError(e) }
+  // Our price now of every product on the list, from Shopify (owner, 22 Dec 2026). On its own, so the list itself never
+  // waits for Shopify. Never for USAdrop's login: it doesn't see our prices.
+  if (req.nextUrl.searchParams.get("our_prices") === "1") {
+    if (role === "supplier") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
+    return ourPricesNow(items).then((r) => NextResponse.json(r), readError)
+  }
   let rates: Awaited<ReturnType<typeof usdRates>> | null = null
   let rateError: string | null = null
   if (role !== "supplier") rates = await usdRates().catch((e) => { rateError = e instanceof Error ? e.message : String(e); return null })

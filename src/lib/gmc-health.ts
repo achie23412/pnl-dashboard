@@ -372,7 +372,8 @@ export async function shopifyGql<T>(store: string, query: string, variables: Rec
       })
       return { res, j: (await res.json().catch(() => ({}))) as { data?: T; errors?: { message?: string; extensions?: { code?: string } }[] } }
     })
-    const throttled = res.status === 429 || (j.errors || []).some((e) => e.extensions?.code === "THROTTLED")
+    // Refused as a whole (no access, shop closed) = `errors` is a plain text, not a list (22 Dec 2026)
+    const throttled = res.status === 429 || (Array.isArray(j.errors) && j.errors.some((e) => e.extensions?.code === "THROTTLED"))
     if ((throttled || res.status >= 500) && attempt < 6) { await sleep(throttled ? 2000 : 1500 * (attempt + 1)); continue }
     if (!res.ok || j.errors?.length) throw new Error(`Shopify ${res.status}: ${JSON.stringify(j.errors || j).slice(0, 200)}`)
     return j.data as T

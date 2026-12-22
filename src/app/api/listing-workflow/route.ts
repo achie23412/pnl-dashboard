@@ -18,6 +18,7 @@ import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
 import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
+import { readFirstPrices, type FirstPrice } from "@/lib/first-prices"
 import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { kickPnl } from "@/lib/pnl-refresh"
@@ -258,23 +259,6 @@ async function pagedJobs(db: ReturnType<typeof getServiceClient>, cols: string, 
     out.push(...((data || []) as Job[]))
     if (!data || data.length < 1000) break
   }
-  return out
-}
-// Status, price and compare-at (first variant) of many products in Shopify, 100 per call. Key = store|product id;
-// null = not in Shopify any more; an Error = that group couldn't be read (its rows say so, the others go on).
-type FirstPrice = { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
-async function readFirstPrices(list: { store: string; shopify_product_id: string | null }[]): Promise<Map<string, FirstPrice | null | Error>> {
-  const out = new Map<string, FirstPrice | null | Error>()
-  await Promise.all(Array.from(new Set(list.map((j) => j.store))).map(async (store) => {
-    const pids = Array.from(new Set(list.filter((j) => j.store === store).map((j) => String(j.shopify_product_id).split("/").pop()!)))
-    for (let i = 0; i < pids.length; i += 100) {
-      const part = pids.slice(i, i + 100)
-      try {
-        const d = await shopifyGql<{ nodes: (FirstPrice | null)[] }>(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { status variants(first: 1) { nodes { price compareAtPrice } } } } }`, { ids: part.map((p) => `gid://shopify/Product/${p}`) })
-        part.forEach((p, k) => out.set(`${store}|${p}`, d.nodes[k] ?? null))
-      } catch (e) { for (const p of part) out.set(`${store}|${p}`, e instanceof Error ? e : new Error(String(e))) }
-    }
-  }))
   return out
 }
 // A light row: only its title is shown (counts and titles), never its source text or photos
