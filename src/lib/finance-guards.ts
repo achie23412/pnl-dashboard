@@ -1,5 +1,10 @@
 // Small pure rules behind the money pages (audit, 20 Dec 2026). No imports, so tests/finance-guards.test.mjs can load it.
 
+// ROAS = sales ÷ ad spend, on every page and every report. Refunds are never taken off it: they are their own line and
+// come off profit (owner, 22 Dec 2026: "never deduct it from the roas roas is roas and refunds is refunds"). The Profit &
+// Loss page, the P&L picture for Kevin / OAK and Insights used (sales − refunds) ÷ ad spend, copied from the Ascend sheet.
+export const roasOf = (sales: number, adSpend: number): number | null => (adSpend > 0 ? sales / adSpend : null)
+
 export type CogsDay = { date: string; store: string; cogs: number }
 
 // Daily COGS save (P&L, Cashflow, Real Results read daily_cogs). A store whose USAdrop orders couldn't be read has

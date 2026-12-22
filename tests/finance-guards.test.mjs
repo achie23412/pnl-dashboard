@@ -2,7 +2,8 @@
 // (audit, 20 Dec 2026). Run: npm test
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cogsSavePlan, billedSummary, shopDay } from "../src/lib/finance-guards.ts"
+import { readFileSync } from "node:fs"
+import { cogsSavePlan, billedSummary, roasOf, shopDay } from "../src/lib/finance-guards.ts"
 
 const SG = ["LUMEGLASSES", "Blinky", "Walsh & Farley", "Carter & Collins", "Susan & Allen"]
 const SWITCHED = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -55,4 +56,20 @@ test("a refund is dated on the shop's own day, not the UTC day", () => {
   // Sydney is ahead of UTC
   assert.equal(shopDay("2026-12-11T20:00:00Z", "Australia/Sydney"), "2026-12-12")
   assert.equal(shopDay("2026-12-11T20:00:00Z", ""), "2026-12-11")
+})
+
+// Owner, 22 Dec 2026: "never deduct it from the roas roas is roas and refunds is refunds"
+test("ROAS is sales ÷ ad spend; no ad spend = no ROAS", () => {
+  assert.equal(roasOf(300, 100), 3)
+  assert.equal(roasOf(0, 100), 0)
+  assert.equal(roasOf(300, 0), null)
+})
+
+test("the pages and reports that show refunds next to ROAS take them from sales only", () => {
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
+  assert.match(src("lib/coach-report.ts"), /roas: roasOf\(a\.gross, a\.ad\)/) // P&L picture for Kevin and OAK
+  assert.match(src("app/profit-loss/page.tsx"), /roas: roasOf\(r\.gross, r\.ad\)/)
+  assert.match(src("app/insights/page.tsx"), /roas: roasOf\(p\.sales_revenue, spend\)/)
+  for (const f of ["lib/coach-report.ts", "lib/coach-report-image.tsx", "lib/coach-hub.ts", "app/profit-loss/page.tsx", "app/insights/page.tsx", "app/daily-report/page.tsx", "app/page.tsx", "lib/page-guides.ts"])
+    assert.doesNotMatch(src(f), /net \/ [ar]\.ad|[rR]efunds?\) ?[\/÷] ?(tot\.)?(ad )?spend|ROAS = net/, f)
 })

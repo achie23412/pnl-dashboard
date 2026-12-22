@@ -1,6 +1,7 @@
 // Daily coach report: per Google store, the Profit & Loss "Day by day" table for the month up to
 // and including yesterday, as an image, posted to the coach's Slack channel as
-// "27 November | Walsh & Farley". Same formulas as the Profit & Loss page (Ascend profit sheet).
+// "27 November | Walsh & Farley". Same formulas as the Profit & Loss page (Ascend profit sheet,
+// except ROAS: sales ÷ ad spend, refunds never taken off).
 // Server only (service client).
 import { getServiceClient } from "@/lib/supabase"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
@@ -8,6 +9,7 @@ import { mediaBuyerRate } from "@/lib/fee-settings"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur } from "@/lib/currency"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
+import { roasOf } from "@/lib/finance-guards"
 
 // Order of the posts in the channel (as posted by hand)
 export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -20,7 +22,7 @@ const TXN_RATE = 0.06 // Google stores: transaction fee 6% of gross revenue (she
 export type PnlLine = {
   gross: number; refunds: number; net: number; cogs: number; cogsEst: number; ad: number; orders: number
   mb: number; txn: number; profitBefore: number; profit: number
-  roas: number | null; grossRoas: number | null; profitPct: number | null; cogPct: number | null
+  roas: number | null; profitPct: number | null; cogPct: number | null
 }
 export type StoreReport = { store: string; days: { date: string; line: PnlLine }[]; total: PnlLine; last: PnlLine; prev: PnlLine }
 // cogsOpen: per store, the report day's USAdrop orders without a quote yet (their unpriced items count $0, so COGS isn't final)
@@ -35,8 +37,7 @@ function finish(a: Acc): PnlLine {
   const profit = profitBefore - a.refunds
   return {
     ...a, net, profitBefore, profit,
-    roas: a.ad > 0 ? net / a.ad : null,
-    grossRoas: a.ad > 0 ? a.gross / a.ad : null,
+    roas: roasOf(a.gross, a.ad), // never minus refunds
     profitPct: a.gross > 0 ? (profit / a.gross) * 100 : null,
     cogPct: a.gross > 0 ? (a.cogs / a.gross) * 100 : null,
   }

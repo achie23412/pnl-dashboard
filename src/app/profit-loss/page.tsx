@@ -14,6 +14,7 @@ import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/comp
 import { More } from "@/components/Section"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
+import { roasOf } from "@/lib/finance-guards"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
@@ -32,7 +33,7 @@ const FEES: Record<string, { txn: number }> = Object.fromEntries(
 const YEAR_MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 8 + i, 1)).toISOString().slice(0, 7))
 
 type Row = { gross: number; refunds: number; refPending: number; cogs: number; cogsEst: number; ad: number; orders: number }
-type Line = Row & { net: number; mb: number; txn: number; profitBefore: number; profit: number; roas: number | null; grossRoas: number | null; profitPct: number | null; cogPct: number | null }
+type Line = Row & { net: number; mb: number; txn: number; profitBefore: number; profit: number; roas: number | null; profitPct: number | null; cogPct: number | null }
 type Raw = {
   rev: { date: string; store: string; revenue: number; orders: number }[]
   sp: { date: string; store: string; spend: number }[]
@@ -49,8 +50,7 @@ function finish(r: Row, fees: { mb: number; txn: number }): Line {
   const profit = profitBefore - r.refunds
   return {
     ...r, net, mb: fees.mb, txn: fees.txn, profitBefore, profit,
-    roas: r.ad > 0 ? net / r.ad : null,
-    grossRoas: r.ad > 0 ? r.gross / r.ad : null,
+    roas: roasOf(r.gross, r.ad), // never minus refunds
     profitPct: r.gross > 0 ? (profit / r.gross) * 100 : null,
     cogPct: r.gross > 0 ? (r.cogs / r.gross) * 100 : null,
   }
@@ -246,7 +246,6 @@ export default function ProfitLossPage() {
     { key: "pb", label: "Profit before refunds", fmt: (l) => eur(l.profitBefore) },
     { key: "profit", label: "Profit", fmt: (l) => eur(l.profit), color: (l) => (l.profit > 0.005 ? "var(--green)" : l.profit < -0.005 ? "var(--red)" : undefined) },
     { key: "roas", label: "ROAS", fmt: (l) => xr(l.roas) },
-    { key: "groas", label: "Gross ROAS", fmt: (l) => xr(l.grossRoas) },
     { key: "ppct", label: "Profit %", fmt: (l) => pct(l.profitPct), color: (l) => (l.profitPct === null ? undefined : l.profitPct >= 0 ? "var(--green)" : "var(--red)") },
     { key: "cpct", label: "COGS %", fmt: (l) => pct(l.cogPct) },
   ]
@@ -444,7 +443,7 @@ export default function ProfitLossPage() {
                 </div>
                 {/* Owner, 17 Dec 2026 ("to many text"): the legend opens on a click */}
                 <More label="What ! means, and how profit is worked out" className="mt-4">
-                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · ! = COGS not final: some orders have no USAdrop price yet and count $0
+                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = revenue ÷ ad spend (refunds never come off ROAS) · ! = COGS not final: some orders have no USAdrop price yet and count $0
                 </More>
               </div>
             )
@@ -498,7 +497,7 @@ export default function ProfitLossPage() {
 
           {/* Owner, 17 Dec 2026 ("to many text"): how it's worked out opens on a click */}
           <More label="How we calculate">
-            <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
+            <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = gross revenue ÷ ad spend (refunds never come off ROAS, only off profit).</div>
             <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. Lumé (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
             <div>Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop invoice or price × quantity. Never an estimate: an item without a USAdrop price counts $0 and is marked with !. The sheet uses a flat 30% for now.</div>

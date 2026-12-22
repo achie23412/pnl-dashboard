@@ -861,7 +861,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Cost of goods: from the supplier costs. An orange ! means some orders have no USAdrop price yet and count $0.",
           "Media buyer fee: a % of ad spend, only from the start date set in Store Settings. Transaction fee: 6% of gross revenue for Google stores, 2.9% for LUMEGLASSES.",
           "Profit before refunds, then Profit: profit before refunds minus refunds.",
-          "ROAS = net revenue ÷ ad spend. Gross ROAS = gross revenue ÷ ad spend. Profit % and COGS % are shares of gross revenue.",
+          "ROAS = gross revenue ÷ ad spend. Refunds never come off ROAS, only off profit. Profit % and COGS % are shares of gross revenue.",
         ],
       },
     ],

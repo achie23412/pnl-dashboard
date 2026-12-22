@@ -17,7 +17,6 @@ const COLS: { label: string; fmt: (l: PnlLine) => string; color?: (l: PnlLine) =
   { label: "Profit before refunds", fmt: (l) => eur(l.profitBefore) },
   { label: "Profit", fmt: (l) => eur(l.profit), color: (l) => (l.profit > 0.005 ? C.green : l.profit < -0.005 ? C.red : undefined) },
   { label: "ROAS", fmt: (l) => xr(l.roas) },
-  { label: "Gross ROAS", fmt: (l) => xr(l.grossRoas) },
   { label: "Profit %", fmt: (l) => pct(l.profitPct), color: (l) => (l.profitPct === null ? undefined : l.profitPct >= 0 ? C.green : C.red) },
   { label: "COG %", fmt: (l) => pct(l.cogPct) },
 ]
@@ -64,7 +63,7 @@ export function renderStoreImage(r: CoachReport, s: StoreReport): ImageResponse 
           <Row label="Month to date" line={s.total} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 12 }}>
-          Profit = gross − cost of goods − ad spend − media buyer fee − transaction fee (6%) − refunds · ROAS = net ÷ ad spend
+          Profit = gross − cost of goods − ad spend − media buyer fee − transaction fee (6%) − refunds · ROAS = gross revenue ÷ ad spend
         </div>
       </div>
     ),
@@ -326,7 +325,7 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
           <PnlRow name="Month to date" sub={`1 – ${new Date(r.lastDay + "T00:00:00Z").getUTCDate()} ${new Date(r.lastDay + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`} line={mtd} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 14 }}>
-          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · COGS % = COGS ÷ revenue
+          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = revenue ÷ ad spend · COGS % = COGS ÷ revenue
         </div>
       </div>
     ),

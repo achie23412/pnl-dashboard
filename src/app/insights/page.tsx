@@ -13,6 +13,7 @@ import { storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
 import { sizeOut, SIZE_OUT_ROAS, SIZE_OUT_SPEND_EUR, type InsightVariant } from "@/lib/insights"
+import { roasOf } from "@/lib/finance-guards"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
@@ -40,10 +41,12 @@ function statusOf(r: Omit<Row, "status">, threshold: number, sign: string): Stat
     ? { label: "No sales", tone: "red", why: `${sign}${r.spend.toFixed(2)} ad spend without a sale (store threshold ${sign}${threshold})` }
     : { label: "No sales yet", tone: "grey", why: `Under the store's ${sign}${threshold} spend threshold` }
   const roas = r.roas ?? 0
+  // ROAS never has refunds taken off (owner, 22 Dec 2026), so they are named next to it
+  const refunded = r.refunds ? `. Refunds ${sign}${r.refunds.toFixed(2)} are not in ROAS` : ""
   if (r.be == null) return { label: "No COGS", tone: "grey", why: "No break-even ROAS: no COGS for this product yet" }
-  if (roas >= r.be) return { label: "Profitable", tone: "green", why: `ROAS ${roas.toFixed(2)} after refunds, break-even ${r.be.toFixed(2)}` }
-  if (roas >= 1) return { label: "Under break-even", tone: "amber", why: `ROAS ${roas.toFixed(2)} after refunds, break-even ${r.be.toFixed(2)}` }
-  return { label: "Losing money", tone: "red", why: `ROAS ${roas.toFixed(2)} after refunds: less back than the ad spend` }
+  if (roas >= r.be) return { label: "Above break-even", tone: "green", why: `ROAS ${roas.toFixed(2)}, break-even ${r.be.toFixed(2)}${refunded}` }
+  if (roas >= 1) return { label: "Under break-even", tone: "amber", why: `ROAS ${roas.toFixed(2)}, break-even ${r.be.toFixed(2)}${refunded}` }
+  return { label: "Losing money", tone: "red", why: `ROAS ${roas.toFixed(2)}: sales are less than the ad spend${refunded}` }
 }
 
 export default function InsightsPage() {
@@ -94,7 +97,7 @@ export default function InsightsPage() {
       const spendEur = v.reduce((n, x) => n + x.spend_eur, 0), conv = v.reduce((n, x) => n + x.conv_value, 0)
       const base = {
         name: p.product_name, id: p.product_ids?.[0], spend, clicks: p.ad_clicks || 0, units: p.units_sold, sales: p.sales_revenue, refunds,
-        roas: spend > 0 ? (p.sales_revenue - refunds) / spend : null, be: p.be_roas,
+        roas: roasOf(p.sales_revenue, spend), be: p.be_roas,
         conversions: Math.round(v.reduce((n, x) => n + x.conversions, 0) * 10) / 10, googleRoas: spendEur > 0 ? conv / spendEur : null, variants: v,
       }
       return { ...base, status: statusOf(base, threshold, sign) }
@@ -131,12 +134,12 @@ export default function InsightsPage() {
     <PageShell
       title="Insights"
       breadcrumb="Front End → Insights"
-      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales from Shopify, refunds from the dashboard's refund log. ROAS = (sales − refunds) ÷ ad spend, in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
+      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales from Shopify, refunds from the dashboard's refund log. ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
       stats={[
         { label: "Ad spend", value: ready ? money(tot.spend) : "—" },
         { label: "Sales", value: ready ? money(tot.sales) : "—", sub: ready ? `${tot.units} units` : undefined },
         { label: "Refunds", value: ready ? money(tot.refunds) : "—" },
-        { label: "ROAS", value: ready && tot.spend ? ((tot.sales - tot.refunds) / tot.spend).toFixed(2) : "—", sub: "After refunds" },
+        { label: "ROAS", value: ready && tot.spend ? (tot.sales / tot.spend).toFixed(2) : "—", sub: "Sales ÷ ad spend" },
         { label: "Google ROAS", value: ready && gv.eur ? (gv.conv / gv.eur).toFixed(2) : "—", sub: "Google's own count" },
       ]}
     >
@@ -165,7 +168,7 @@ export default function InsightsPage() {
                   <th className={`${TH} text-right`}>Units</th>
                   <th className={`${TH} text-right`}>Sales</th>
                   <th className={`${TH} text-right`}>Refunds</th>
-                  <th className={`${TH} text-right`} title="(sales − refunds) ÷ ad spend">ROAS</th>
+                  <th className={`${TH} text-right`} title="Sales ÷ ad spend. Refunds are their own column">ROAS</th>
                   <th className={`${TH} text-right`} title="Break-even ROAS">BE</th>
                   <th className={`${TH} text-left`}>Status</th>
                 </tr>
@@ -184,7 +187,7 @@ export default function InsightsPage() {
                         <td className={`${TD} text-right`}>{r.units}</td>
                         <td className={`${TD} text-right`}>{`${sign}${r.sales.toFixed(2)}`}</td>
                         <td className={`${TD} text-right`} style={{ color: r.refunds ? "var(--red)" : "var(--text-dim)" }}>{r.refunds ? `${sign}${r.refunds.toFixed(2)}` : "—"}</td>
-                        <td className={`${TD} text-right`} style={{ color: roasColor(r.roas, r.be) }} title={r.roas != null ? `Before refunds ${(r.sales / r.spend).toFixed(2)}` : undefined}>{cell(r.roas)}</td>
+                        <td className={`${TD} text-right`} style={{ color: roasColor(r.roas, r.be) }}>{cell(r.roas)}</td>
                         <td className={`${TD} text-right`} style={{ color: "var(--text-muted)" }}>{cell(r.be)}</td>
                         <td className={TD}><Badge tone={r.status.tone} title={r.status.why}>{r.status.label}</Badge></td>
                       </tr>
@@ -207,7 +210,7 @@ export default function InsightsPage() {
                                     <th className={`${TH} text-right`}>Google conv.</th>
                                     <th className={`${TH} text-right`}>Units</th>
                                     <th className={`${TH} text-right`}>Sales</th>
-                                    <th className={`${TH} text-right`} title="Sales ÷ ad spend (refunds are counted per product)">ROAS</th>
+                                    <th className={`${TH} text-right`} title="Sales ÷ ad spend">ROAS</th>
                                     <th className={`${TH} text-left`}></th>
                                   </tr>
                                 </thead>
