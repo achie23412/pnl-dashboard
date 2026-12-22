@@ -34,17 +34,20 @@ export async function GET(req: NextRequest) {
       (async () => {
         const to = new Date().toISOString().slice(0, 10)
         const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
-        const { orders: ud } = await usadropOrderCosts(from, to)
-        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted, quote_order: !!o.quote_order, shipped: !!o.shipped, fulfillment: o.fulfillment || null }))
+        const { orders: ud, errors, failed } = await usadropOrderCosts(from, to)
+        const list = ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted, quote_order: !!o.quote_order, shipped: !!o.shipped, fulfillment: o.fulfillment || null }))
           .sort((a, b) => (a.date < b.date ? 1 : -1))
-      })().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+        return { list, error: errors.length ? errors.join("; ") : null, failed: failed as string[] | null }
+      })().catch((e) => ({ list: [], error: e instanceof Error ? e.message : String(e), failed: null })),
     ])
     const sorted = [...orders].sort((a, b) => (a.uploaded_at < b.uploaded_at ? 1 : a.uploaded_at > b.uploaded_at ? -1 : String(b.order_date).localeCompare(String(a.order_date))))
     const last = sorted[0]
     return NextResponse.json({
       last_upload: last ? { at: last.uploaded_at, file: last.file } : null,
       orders: sorted.slice(0, 300), billed_count: orders.length, billed_usd: Math.round(orders.reduce((s, o) => s + o.billed_usd, 0) * 100) / 100, storage: store,
-      open: Array.isArray(open) ? open : [], open_error: Array.isArray(open) ? null : open.error,
+      // open_failed: the stores missing from this list (their orders couldn't be read); null = nothing could be read. The
+      // money we owe USAdrop left them out without a word (audit, 22 Dec 2026)
+      open: open.list, open_error: open.error, open_failed: open.failed,
     })
   } catch (e) {
     return NextResponse.json({ orders: [], open: [], error: e instanceof Error ? e.message : String(e) })
@@ -78,11 +81,13 @@ export async function POST(req: NextRequest) {
     const problems = parsed.problems
     if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems, duplicates, credits: parsed.credits })
     await saveInvoiceOrders(orders)
-    // Discounts / credit rows on this invoice: the credit check (case-sources.ts) compares them with what we asked back
-    await saveInvoiceCredits(file.name || "invoice.xlsx", parsed.credits)
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
+    // Discounts / credit rows on this invoice: the credit check (case-sources.ts) compares them with what we asked back.
+    // The orders are in by now, so a failure says what is left to do (audit, 22 Dec 2026)
+    await saveInvoiceCredits(file.name || "invoice.xlsx", parsed.credits)
+      .catch((e) => { throw new Error(`The orders are saved, but the credits on this invoice aren't (${e instanceof Error ? e.message : String(e)}). Upload the same file again`) })
     // 15 Dec 2026 (HTTP 504 on invoice-9): the billed item prices → USAdrop prices and the supplier credit check took
     // over a minute after the save. The page now runs them as a second call (?sync_prices=1&credits=1), so the save
     // answers as soon as the orders are in.

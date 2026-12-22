@@ -16,6 +16,7 @@ import { parseCsvRow } from "@/lib/launch-sheet-cogs"
 import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 import { fetchEurRates, toEur } from "@/lib/currency"
 import { STORE_MARKET } from "@/lib/constants"
+import { creditSaved, groupInvoiceRows } from "@/lib/supplier-guards"
 
 export type InvoiceOrder = {
   store: string; order_key: string; order_name: string; order_date: string | null; paid_date: string | null
@@ -76,30 +77,32 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
 
   // Group the product rows per order
   type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; disc: number; products: string[]; priceSum: number; raw: { title: string; qty: number; unit: number }[] }
-  const groups = new Map<string, G>()
-  for (const r of rows.slice(1)) {
-    const name = (r[c.order] || "").trim()
-    const key = digits(name)
-    if (!key) continue // the "Total amount" row and empty rows
-    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, disc: 0, products: [], priceSum: 0, raw: [] }
-    // Order-level values repeat on each product row: keep the first filled one
-    if (!g.usd && c.usd >= 0) g.usd = num(r[c.usd])
-    if (!g.eur && c.eur >= 0) g.eur = num(r[c.eur])
-    if (!g.vat && c.vat >= 0) g.vat = num(r[c.vat])
-    if (!g.disc && c.disc >= 0) g.disc = num(r[c.disc])
-    if (c.product >= 0 && r[c.product]) g.products.push(`${r[c.product]}${c.qty >= 0 && num(r[c.qty]) > 1 ? ` ×${num(r[c.qty])}` : ""}`)
-    if (c.price >= 0) g.priceSum += num(r[c.price]) * (c.qty >= 0 ? num(r[c.qty]) || 1 : 1)
-    if (c.product >= 0 && c.price >= 0 && r[c.product] && num(r[c.price]) > 0) g.raw.push({ title: String(r[c.product]).trim(), qty: (c.qty >= 0 ? num(r[c.qty]) : 1) || 1, unit: num(r[c.price]) })
-    groups.set(key, g)
-  }
+  // Per order number AND ship-to country: two stores can have the same number on one invoice, and the second store's bill
+  // disappeared (audit, 22 Dec 2026)
+  const body = rows.slice(1)
+  const groups = groupInvoiceRows(body.map((r) => ({ order: digits(r[c.order] || ""), address: r[c.address] || "", market: marketOf(r[c.address] || "") }))).map(({ order: key, rows: list }): [string, G] => {
+    const first = body[list[0]], name = (first[c.order] || "").trim()
+    const g: G = { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(first[c.date]), paid: excelDate(first[c.paid]), address: list.map((i) => body[i][c.address] || "").find((a) => a.trim()) || "", usd: 0, eur: 0, vat: 0, disc: 0, products: [], priceSum: 0, raw: [] }
+    for (const r of list.map((i) => body[i])) {
+      // Order-level values repeat on each product row: keep the first filled one
+      if (!g.usd && c.usd >= 0) g.usd = num(r[c.usd])
+      if (!g.eur && c.eur >= 0) g.eur = num(r[c.eur])
+      if (!g.vat && c.vat >= 0) g.vat = num(r[c.vat])
+      if (!g.disc && c.disc >= 0) g.disc = num(r[c.disc])
+      if (c.product >= 0 && r[c.product]) g.products.push(`${r[c.product]}${c.qty >= 0 && num(r[c.qty]) > 1 ? ` ×${num(r[c.qty])}` : ""}`)
+      if (c.price >= 0) g.priceSum += num(r[c.price]) * (c.qty >= 0 ? num(r[c.qty]) || 1 : 1)
+      if (c.product >= 0 && c.price >= 0 && r[c.product] && num(r[c.price]) > 0) g.raw.push({ title: String(r[c.product]).trim(), qty: (c.qty >= 0 ? num(r[c.qty]) : 1) || 1, unit: num(r[c.price]) })
+    }
+    return [key, g]
+  })
 
   const sw = await loadUsadropSwitch()
-  const days = Array.from(groups.values()).map((g) => g.paid || g.date).filter(Boolean).sort() as string[]
+  const days = groups.map(([, g]) => g.paid || g.date).filter(Boolean).sort() as string[]
   const rates = days.length ? await fetchEurRates(days[0], days[days.length - 1]) : null
   const orders: InvoiceOrder[] = []
   const problems: InvoiceProblem[] = []
   const credits: InvoiceCredit[] = []
-  for (const [key, g] of Array.from(groups)) {
+  for (const [key, g] of groups) {
     // Which store: the order number must be a USAdrop order of that store; the shipping country decides a tie
     const day = g.date || g.paid || new Date().toISOString().slice(0, 10)
     const fits = Object.keys(sw).filter((s) => isUsadropOrder(sw, s, day, g.name))
@@ -117,6 +120,8 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
       problems.push({ order: g.name, reason: fits.length ? `can't tell the store (${fits.join(" or ")}; shipping country ${market || "unknown"})` : "not a USAdrop order of any store (before every store's switch order)" })
       continue
     }
+    // Same store and number twice (two addresses without a known country): say so, only one can be saved
+    if (orders.some((o) => o.store === store && o.order_key === key)) { problems.push({ order: g.name, reason: `twice on this invoice for ${store}; only the first is saved` }); continue }
     // Amount: USD column first; EUR converted at the ECB rate of the paid day; last resort the product prices
     let currency: "USD" | "EUR" = "USD", usd = g.usd, eur: number | null = null
     if (!(usd > 0)) {
@@ -143,14 +148,15 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
 const CREDITS_KEY = "usadrop-invoice-credits"
 export type SavedCredit = InvoiceCredit & { file: string; at: string }
 export async function readInvoiceCredits(): Promise<SavedCredit[]> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", CREDITS_KEY).maybeSingle()
+  // A failed read is an error, never an empty list: saving after one dropped every earlier credit (audit, 22 Dec 2026)
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", CREDITS_KEY).maybeSingle()
+  if (error) throw new Error(`Invoice credits couldn't be read: ${error.message}`)
   return ((data?.result as { credits?: SavedCredit[] } | null)?.credits || []) as SavedCredit[]
 }
 export async function saveInvoiceCredits(file: string, credits: InvoiceCredit[]): Promise<void> {
   const prev = await readInvoiceCredits()
-  const seen = new Set(prev.map((c) => `${c.file}|${c.order}|${c.kind}`))
   const at = new Date().toISOString()
-  const add = credits.filter((c) => !seen.has(`${file}|${c.order}|${c.kind}`)).map((c) => ({ ...c, file: file.slice(0, 200), at }))
+  const add = credits.filter((c) => !creditSaved(prev, file, c)).map((c) => ({ ...c, file: file.slice(0, 200), at }))
   if (!add.length) return
   const { error } = await getServiceClient().from("sync_status").upsert({ key: CREDITS_KEY, ran_at: at, ok: true, result: { credits: [...prev, ...add] } }, { onConflict: "key" })
   if (error) throw new Error(error.message)

@@ -32,7 +32,7 @@ interface Invoice {
   store: string
   order_number: string
   order_id_in_shop: string
-  amount: number
+  amount: number // below 0 = a credit: ShipGoods gave money back
   product_total: number
   discount: number
   items: LineItem[]
@@ -40,7 +40,7 @@ interface Invoice {
   quoted_total?: number | null
   quoted_lines?: number
   charged_quoted_lines?: number
-  quote_status?: "over" | "under" | "ok" | "partial" | "no_quote" | "no_sheet"
+  quote_status?: "over" | "under" | "ok" | "partial" | "no_quote" | "no_sheet" | "credit"
 }
 
 // What each status means (shown as the badge and its tooltip).
@@ -50,6 +50,7 @@ const QUOTE_STATUS: Record<string, { label: string; tone: "red" | "green" | "amb
   ok: { label: "As quoted", tone: "green", why: "The charge is the same as the quote sheet." },
   partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet). We only compare the items that have a quote." },
   no_quote: { label: "No ShipGoods quote", tone: "grey", why: "An older ShipGoods order: this product had no price in the ShipGoods quotation sheet or launch sheet, so there is nothing to compare. The P&L uses what ShipGoods billed. New Google store orders are USAdrop and are checked against the USAdrop quote above." },
+  credit: { label: "Credit", tone: "green", why: "Money ShipGoods gave back. It is taken off the total charged." },
   no_sheet: { label: "No quote sheet", tone: "grey", why: "This store has no launch sheet (for example LUMEGLASSES). So there is nothing to compare with." },
 }
 
@@ -83,17 +84,19 @@ export default function CogsInvoicesPage() {
     if (show === "mismatch") { setShowDiscrepancies(true); setSgOpen(true) }
   }, [])
 
-  const fetchData = useCallback(async (silent = false) => {
+  // fresh = the Refresh button: reads ShipGoods now (20-30 s). Every other load takes the saved copy.
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
-      const res = await fetch("/api/supplier-data")
+      const res = await fetch(fresh ? "/api/supplier-data?fresh=1" : "/api/supplier-data")
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       setInvoices(data.invoices || [])
       setSummary(data.summary || null)
+      if (data.stale && !silent) setError(`ShipGoods didn't answer just now (${data.stale_error || "error"}), these are the last good numbers`)
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -116,7 +119,8 @@ export default function CogsInvoicesPage() {
   })
 
 
-  const usd = (n: number) => `$${n.toFixed(2)}`
+  const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`
+  const credits = filtered.filter((inv) => inv.amount < 0).length // shown in the list, not counted as invoices
   // Tiles: USAdrop + ShipGoods together (30 days by paid date for USAdrop). The USAdrop part is counted by the API over
   // every billed order of the last 30 days, also "above quote" (audit, 20 Dec 2026: counted from the 400-order list, and
   // above quote over every upload ever). No count from the API (read failed) = "—".
@@ -155,7 +159,7 @@ export default function CogsInvoicesPage() {
         },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading} title="Reads ShipGoods now, about 30 seconds">
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -187,7 +191,7 @@ export default function CogsInvoicesPage() {
 
       {/* ShipGoods: Lumé, and Google store orders from before the USAdrop switch. Folded away: USAdrop is the supplier now. */}
       <FoldPanel id="shipgoods-invoices" open={sgOpen} onToggle={setSgOpen} title="ShipGoods invoices"
-        sub={`Lumé, and Google store orders from before USAdrop · ${loading ? "…" : `${filtered.length} invoices`} · ${summary ? `${summary.discrepancies} above quote` : "…"}`}>
+        sub={`Lumé, and Google store orders from before USAdrop · ${loading ? "…" : `${filtered.length - credits} invoices${credits ? `, ${credits} credit${credits > 1 ? "s" : ""}` : ""}`} · ${summary ? `${summary.discrepancies} above quote` : "…"}`}>
         <div>
 
       <div id="invoice-table" />
@@ -196,8 +200,8 @@ export default function CogsInvoicesPage() {
 
       {loading && invoices.length === 0 && <Loading>Loading ShipGoods invoices…</Loading>}
 
-      {/* Invoice table */}
-      {!loading && filtered.length > 0 && (
+      {/* Invoice table (stays on screen while Refresh reads, about 30 s) */}
+      {filtered.length > 0 && (
         <Panel pad={false}>
           <table className="w-full text-[12.5px]">
             <thead>
@@ -348,13 +352,13 @@ export default function CogsInvoicesPage() {
                       className={`${TD} tabular-nums text-[11.5px]`}
                       style={{ color: "var(--text-muted)" }}
                     >
-                      #{inv.order_id_in_shop}
+                      {inv.order_id_in_shop ? `#${inv.order_id_in_shop}` : "—"}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
                       style={{ color: "var(--text)" }}
                     >
-                      {usd(inv.product_total)}
+                      {inv.amount < 0 && !inv.product_total ? "—" : usd(inv.product_total || 0)}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -366,7 +370,7 @@ export default function CogsInvoicesPage() {
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums font-medium`}
-                      style={{ color: "var(--text)" }}
+                      style={{ color: inv.amount < 0 ? "var(--green)" : "var(--text)" }}
                     >
                       {inv.charged_quoted_lines != null && inv.quoted_total != null ? (
                         <>

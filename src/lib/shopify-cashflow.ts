@@ -6,16 +6,70 @@
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { gql } from "./shopify-direct"
+import { paidForOrder } from "./finance-guards"
 
 const API = "2025-07"
 type Row = Record<string, unknown>
 export type ShopifyCashflowKind = "orders" | "payouts" | "balance"
 
+// Shopify's "too many requests" (429) is a wait, not a failure: up to 5 tries. Without it one busy moment dropped a
+// store's money from Cashflow (audit, 22 Dec 2026)
+async function shopGet(url: string, token: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+    if (res.status !== 429 || attempt >= 4) return res
+    await new Promise((r) => setTimeout(r, (Number(res.headers.get("retry-after")) || 1.5 * (attempt + 1)) * 1000))
+  }
+}
+
+// Orders with what the customer really paid (paidForOrder, the same rule as the P&L), on the shop's own day. REST only has
+// the order total: W&F #1274 counted €128.06 here and €64.35 on the P&L (audit, 22 Dec 2026)
+const ORDERS_Q = `query($q: String!, $after: String) {
+  orders(first: 100, query: $q, after: $after, sortKey: CREATED_AT) {
+    nodes { legacyResourceId createdAt test displayFinancialStatus paymentGatewayNames totalPriceSet { shopMoney { amount } } totalReceivedSet { shopMoney { amount } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`
+type OrderNode = {
+  legacyResourceId: string; createdAt: string; test: boolean; displayFinancialStatus: string | null; paymentGatewayNames: string[]
+  totalPriceSet: { shopMoney: { amount: string } }; totalReceivedSet: { shopMoney: { amount: string } } | null
+}
+type OrderPage = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
+const shiftDay = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+
+async function orderRows(domain: string, token: string, from: string, to: string): Promise<Row[]> {
+  const { shop } = await gql<{ shop: { ianaTimezone: string } }>(domain, token, "query { shop { ianaTimezone } }", {})
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: shop.ianaTimezone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
+  const q = `created_at:>=${shiftDay(from, -1)} created_at:<=${shiftDay(to, 2)}` // a day of margin for the time zone, checked below
+  const out: Row[] = []
+  let after: string | null = null
+  for (let page = 0; page < 100; page++) {
+    const data: OrderPage = await gql<OrderPage>(domain, token, ORDERS_Q, { q, after })
+    for (const o of data.orders.nodes) {
+      const date = local.format(new Date(o.createdAt))
+      if (date < from || date > to) continue
+      out.push({
+        date,
+        account_name: domain,
+        order_id: o.legacyResourceId,
+        order_total_price: paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0),
+        order_payment_gateways: (o.paymentGatewayNames || []).join(","),
+        order_refund_id: null,
+        order_financial_status: String(o.displayFinancialStatus || "").toLowerCase(),
+        order_test: o.test ? "1" : "",
+      })
+    }
+    if (!data.orders.pageInfo.hasNextPage) break
+    after = data.orders.pageInfo.endCursor
+  }
+  return out
+}
+
 async function getAll(domain: string, token: string, path: string, key: string, stop?: (item: Row) => boolean): Promise<Row[]> {
   const out: Row[] = []
   let url: string | null = `https://${domain}/admin/api/${API}/${path}`
   for (let page = 0; url && page < 40; page++) {
-    const res: Response = await fetch(url, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+    const res: Response = await shopGet(url, token)
     if (!res.ok) throw new Error(`${path.split("?")[0]} ${res.status}`)
     const items = (((await res.json()) as Record<string, Row[]>)[key] || []) as Row[]
     out.push(...items)
@@ -38,19 +92,7 @@ export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: strin
         const token = await getShopifyToken(domain, envKey)
         if (!token) throw new Error("no token")
         if (kind === "orders") {
-          const list = await getAll(domain, token, `orders.json?status=any&created_at_min=${from}T00:00:00&created_at_max=${to}T23:59:59&fields=id,created_at,total_price,payment_gateway_names,financial_status,test&limit=250`, "orders")
-          for (const o of list) {
-            rows.push({
-              date: String(o.created_at || "").slice(0, 10), // store's own day (created_at carries the shop's offset)
-              account_name: domain,
-              order_id: o.id,
-              order_total_price: o.total_price,
-              order_payment_gateways: ((o.payment_gateway_names as string[]) || []).join(","),
-              order_refund_id: null,
-              order_financial_status: String(o.financial_status || ""),
-              order_test: o.test ? "1" : "",
-            })
-          }
+          rows.push(...(await orderRows(domain, token, from, to)))
         } else if (kind === "payouts") {
           const list = await getAll(domain, token, `shopify_payments/payouts.json?date_min=${from}&date_max=${to}&limit=250`, "payouts")
           for (const p of list) {
@@ -96,7 +138,7 @@ export interface PaymentsNow {
 }
 
 async function getJson(domain: string, token: string, path: string): Promise<Row> {
-  const res = await fetch(`https://${domain}/admin/api/${API}/${path}`, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+  const res = await shopGet(`https://${domain}/admin/api/${API}/${path}`, token)
   if (!res.ok) throw new Error(`${path.split("?")[0]} ${res.status}`)
   return (await res.json()) as Row
 }

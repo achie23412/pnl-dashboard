@@ -108,7 +108,7 @@ export async function addToQuoteSheet(items: { link: string; country: string }[]
   }
 }
 
-export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries: string[]; cogs: number; problems: string[]; unchanged: number; empty: number }
+export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries: string[]; cogs: number; cogs_error?: string; problems: string[]; unchanged: number; empty: number }
 
 // USAdrop's answers in the sheet → quotes (the 2-hourly run and the owner's "Read USAdrop's sheet")
 export async function importSheetQuotes(): Promise<SheetImport> {
@@ -277,7 +277,9 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   if (shared.length) { changed = true; out.quoted.push(...shared) }
   if (changed && !dry) await saveQuoteChanges(base, items)
   if (!dry) await saveLiveAnswers(liveSave)
-  if (!dry && (changed || out.live.length)) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
+  // The answers are saved by now; a cost that couldn't be saved is reported, not hidden (audit, 22 Dec 2026)
+  if (!dry && (changed || out.live.length)) out.cogs = await quoteCogsForListings(changed ? items : undefined)
+    .catch((e) => { out.cogs_error = e instanceof Error ? e.message : String(e); return 0 })
   return out
 }
 

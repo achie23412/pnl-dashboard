@@ -6,7 +6,7 @@ import { fetchOrderCostItems } from "@/lib/shipgoods"
 import { fetchShipgoodsSheet, isOverQuote, isUnderQuote, type Quote } from "@/lib/quote-sheet"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
-import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "@/lib/usadrop-switch"
+import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
 import { selectAll } from "@/lib/opportunity-db"
 
 export interface QuotedLineCost {
@@ -73,10 +73,16 @@ export async function fetchQuotedDailyCogs(dateFrom: string, dateTo: string): Pr
   const by = new Map<string, number>()
   // A store switched to USAdrop: ShipGoods bills count only for orders below its switch order (by order number,
   // not by bill date: C&C #1059-#1062 were billed on its switch day 8 Dec and are real ShipGoods costs)
-  const sw = await loadUsadropSwitch().catch(() => ({} as UsadropSwitch))
+  // Switch unreadable: this throws, so the refresh saves nothing. Guessing "nothing switched" counted old ShipGoods bills
+  // of USAdrop orders and wiped the USAdrop days (audit, 22 Dec 2026)
+  const sw = await loadUsadropSwitch()
   for (const l of await quotedLineCosts(dateFrom, dateTo)) {
     if (isUsadropOrderNo(sw, l.store, l.order_no)) continue
-    const key = `${l.bill_date.slice(0, 10)}|${l.store}`
+    const day = l.bill_date.slice(0, 10)
+    // A row also comes in when only its ledger date is in the window. Its bill day is then before the window, and saving
+    // that day with only this row made it too low for good (audit, 22 Dec 2026)
+    if (day < dateFrom) continue
+    const key = `${day}|${l.store}`
     by.set(key, (by.get(key) || 0) + l.cogs)
   }
   return Array.from(by.entries()).map(([k, cogs]) => {

@@ -166,6 +166,7 @@ export async function syncPriceSlack(): Promise<{ checked: number; offers: numbe
   if (error) return { checked: 0, offers: 0, agreed: 0, error: error.message }
   const flags = new Map(((data || []) as FlagRow[]).map((r) => [`${r.store}|${r.product_title}`, r]))
   let checked = 0, offers = 0, agreed = 0
+  const notSaved: string[] = []
   const cases = [...(await openCases(["price"])), ...((await db.from("slack_cases").select("*").eq("kind", "price").gte("closed_at", new Date(Date.now() - 3 * 86400000).toISOString())).data || []) as Case[]]
   for (const c of cases) {
     const f = flags.get(c.key)
@@ -179,17 +180,28 @@ export async function syncPriceSlack(): Promise<{ checked: number; offers: numbe
         .eq("kind", "price").eq("store", f.store).eq("product_title", f.product_title)
     }
     if (f.status === "agreed" && !c.closed_at) {
-      agreed++
       const p = Number(d.agreed_price)
       // Kevin 13 Dec 2026: from now on every invoice is checked against the new price. USAdrop: the agreed price list
       // (usadrop-agreed.ts, weekly credits). ShipGoods: the agreed price on this flag (case-sources.ts syncCreditCases).
-      const link = c.fields.find((x) => x.k === "Product")?.v || ""
-      if (p && c.supplier === "usadrop" && c.store && /\/products\//.test(link)) await saveAgreed([{ store: c.store, handle: handleFromLink(link), title: c.product || f.product_title, price_usd: p }]).catch(() => null)
+      // Only "Agreed" once the price is really on that list: without it no invoice is checked against it. Not saved = the
+      // case stays open and the next run tries again (audit, 22 Dec 2026)
+      if (p && c.supplier === "usadrop") {
+        try {
+          let link = c.fields.find((x) => x.k === "Product")?.v || ""
+          const pid = String(c.data.product_id || d.product_id || "")
+          if (!handleFromLink(link) && c.store && pid) link = (await productInfo(c.store, pid)).url || ""
+          if (!(await saveAgreed([{ store: c.store || "", handle: handleFromLink(link), title: c.product || f.product_title, price_usd: p }]))) throw new Error("no product link")
+        } catch (e) {
+          notSaved.push(`${c.product || f.product_title}: the agreed price ${usd(p)} isn't saved (${e instanceof Error ? e.message : String(e)}), so the case stays open`)
+          continue
+        }
+      }
+      agreed++
       const ask = c.supplier === "usadrop" ? "Please change it in your quotation sheet and use it on every invoice from now on." : "Please use it on every invoice from now on."
       await patchCase(c, { status: "resolved", note: p ? `agreed ${usd(p)}` : "agreed", line: `Agreed: ${p ? usd(p) : "your price"}${d.valid_from ? ` from ${d.valid_from}` : " from today"}. ${ask}`, set: p ? { "New price": usd(p) } : {} })
     }
   }
-  return { checked, offers, agreed }
+  return { checked, offers, agreed, ...(notSaved.length ? { error: notSaved.join("; ") } : {}) }
 }
 
 // Cron: read replies (and remind), then post the next products

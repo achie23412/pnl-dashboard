@@ -49,12 +49,16 @@ function extras(body: Record<string, unknown>) {
   }
 }
 
+// A failed read of the quotes is told on the page, never shown as "no quotes" (audit, 22 Dec 2026)
+const readError = (e: unknown) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+
 export async function GET(req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "supplier" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
-  if (req.nextUrl.searchParams.get("live") === "1") return NextResponse.json({ role, ...(await liveQuoteRows(role)) })
+  if (req.nextUrl.searchParams.get("live") === "1") return liveQuoteRows(role).then((r) => NextResponse.json({ role, ...r }), readError)
   if (req.nextUrl.searchParams.get("sheet_check") === "1" && role === "owner") return NextResponse.json(await checkSheetAccess())
-  const items = await loadQuotes()
+  let items: ProductQuote[]
+  try { items = await loadQuotes() } catch (e) { return readError(e) }
   let rates: Awaited<ReturnType<typeof usdRates>> | null = null
   let rateError: string | null = null
   if (role !== "supplier") rates = await usdRates().catch((e) => { rateError = e instanceof Error ? e.message : String(e); return null })
@@ -71,7 +75,8 @@ export async function POST(req: NextRequest) {
   const role = await getRole()
   const body = await req.json().catch(() => ({}))
   const action = String(body.action || "")
-  const items = await loadQuotes()
+  let items: ProductQuote[]
+  try { items = await loadQuotes() } catch (e) { return readError(e) }
   // What was read, so each save below writes only this request's own changes (a sheet import or the Product Importer
   // saving meanwhile stays; audit, 20 Dec 2026)
   const base = quoteBase(items)
@@ -116,9 +121,10 @@ export async function POST(req: NextRequest) {
     q.quoted_by = role === "supplier" ? "USAdrop" : "owner"
     await saveQuoteChanges(base, items)
     // Already a Shopify draft or live (made before the quote): the quote is its COGS from now on
-    const cogs = await quoteCogsForListings(items).catch(() => 0)
+    let cogsError: string | undefined
+    const cogs = await quoteCogsForListings(items).catch((e) => { cogsError = e instanceof Error ? e.message : String(e); return 0 })
     if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
-    return NextResponse.json({ ok: true, cogs })
+    return NextResponse.json({ ok: true, cogs, ...(cogsError ? { cogs_error: cogsError } : {}) })
   }
 
   if (action === "file_import") {

@@ -80,7 +80,7 @@ function ImageDrop({ label, kind, paths, onChange, onError }: { label: string; k
 // but no price": the import had saved $20.90 but the box still showed the empty value it had before).
 // Prices per country (owner, 17 Dec 2026: "make it so they can quote the price for US/UK/IRLAND/AUS"): the first box is
 // the ship-to country's price (the quote), the other three are optional and kept for listing it in another store.
-function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved, country, prices0 = {} }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void; country?: string; prices0?: Partial<Record<QuoteCountry, number>> }) {
+function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved, country, prices0 = {} }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean, warn?: boolean) => void; country?: string; prices0?: Partial<Record<QuoteCountry, number>> }) {
   const others = QUOTE_COUNTRIES.filter((c) => c !== country)
   const px0 = Object.fromEntries(others.map((c) => [c, prices0[c] != null ? String(prices0[c]) : ""])) as Record<string, string>
   const [px, setPx] = useState<Record<string, string>>(px0)
@@ -101,7 +101,8 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
       const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note, size_chart: chart, photos, chart_images: charts, prices: px }) })
       const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
-      onSaved(`Saved: ${title}`)
+      if (j.cogs_error) onSaved(`${title}: quote saved, cost not updated (${j.cogs_error}). "Check all quotes" on Product Launch tries again.`, false, true)
+      else onSaved(`Saved: ${title}`)
     } catch (e) { onSaved(e instanceof Error ? e.message : String(e), true) }
     setBusy(false)
   }
@@ -206,7 +207,7 @@ const DL_TIP = "Download these products as an Excel file (the filters you set): 
 // would happen (nothing saved), then Save saves it. Columns are found by their header, so either tab's file works,
 // and a CSV or a sheet with only "Product link", "Store" and a price column works too.
 type ImportRow = { row: number; link: string; country: string; price: string; note: string; in_stock: string; size_chart: string; prices?: Partial<Record<QuoteCountry, string>> }
-type ImportResult = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries?: string[]; problems: string[]; unchanged: number; empty: number; cogs?: number }
+type ImportResult = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries?: string[]; problems: string[]; unchanged: number; empty: number; cogs?: number; cogs_error?: string }
 const COUNTRY_CODE: Record<string, string> = { ireland: "IE", ie: "IE", "united kingdom": "UK", uk: "UK", gb: "UK", "great britain": "UK", "united states": "US", usa: "US", us: "US", australia: "AU", au: "AU" }
 function importRows(sheet: SheetRows): { rows: ImportRow[]; error?: string } {
   const isLink = (c: string) => /^(product )?link$|product link/i.test(c)
@@ -260,7 +261,7 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
     try {
       const r = await send(file.rows, false)
       const saved = r.quoted.length + r.no_stock.length + r.live.length + (r.countries?.length || 0)
-      setMsg({ tone: r.problems.length ? "info" : "success", text: `Imported ${file.name}: ${saved} answer${saved === 1 ? "" : "s"} saved${r.quoted.length ? `, ${r.quoted.length} new listing quote${r.quoted.length === 1 ? "" : "s"}` : ""}${r.no_stock.length ? `, ${r.no_stock.length} not in stock` : ""}${r.live.length ? `, ${r.live.length} live product${r.live.length === 1 ? "" : "s"}` : ""}.${r.problems.length ? ` Not saved: ${r.problems.length} row${r.problems.length === 1 ? "" : "s"} (${r.problems.slice(0, 3).join(" · ")}${r.problems.length > 3 ? " …" : ""})` : ""}` })
+      setMsg({ tone: r.problems.length || r.cogs_error ? "info" : "success", text: `Imported ${file.name}: ${saved} answer${saved === 1 ? "" : "s"} saved${r.quoted.length ? `, ${r.quoted.length} new listing quote${r.quoted.length === 1 ? "" : "s"}` : ""}${r.no_stock.length ? `, ${r.no_stock.length} not in stock` : ""}${r.live.length ? `, ${r.live.length} live product${r.live.length === 1 ? "" : "s"}` : ""}.${r.problems.length ? ` Not saved: ${r.problems.length} row${r.problems.length === 1 ? "" : "s"} (${r.problems.slice(0, 3).join(" · ")}${r.problems.length > 3 ? " …" : ""})` : ""}${r.cogs_error ? ` Cost not updated: ${r.cogs_error}.` : ""}` })
       setFile(null); setRes(null); onSaved()
     } catch (e) { setMsg({ tone: "error", text: `Not saved: ${e instanceof Error ? e.message : String(e)}` }) }
     setBusy("")
@@ -438,7 +439,10 @@ export default function QuotationsPage() {
   const onLiveRows = useCallback((rs: Live[]) => setLiveAll(rs), [])
   useEffect(() => {
     if (tab !== "new") return
-    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (Array.isArray(j.rows)) setLiveAll(j.rows) }).catch(() => {})
+    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (Array.isArray(j.rows)) setLiveAll(j.rows)
+      else if (j.error) setMsg({ tone: "error", text: `Live products that sold aren't loaded: ${j.error}` }) // never a silent empty list (audit, 22 Dec 2026)
+    }).catch(() => {})
   }, [tab, ver])
   const sold = useMemo(() => (liveAll || []).filter((r) => r.status === "needs_quote" && r.priority === "high").sort((a, b) => a.rank - b.rank), [liveAll])
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
@@ -500,7 +504,7 @@ export default function QuotationsPage() {
             const j = await post({ action: "sheet_import" }, "sheet")
             if (j) {
               const n = (j.quoted?.length || 0) + (j.no_stock?.length || 0) + (j.live?.length || 0) + (j.countries?.length || 0)
-              setMsg({ tone: j.problems?.length ? "info" : "success", text: `USAdrop's sheet: ${j.rows} rows read, ${n} new answer${n === 1 ? "" : "s"}${j.quoted?.length ? ` · quoted: ${j.quoted.join(", ")}` : ""}${j.countries?.length ? ` · prices to other countries: ${j.countries.join(", ")}` : ""}${j.no_stock?.length ? ` · not in stock: ${j.no_stock.join(", ")}` : ""}${j.live?.length ? ` · live products: ${j.live.join(", ")}` : ""}${j.cogs ? ` · ${j.cogs} product${j.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS` : ""}.${j.problems?.length ? ` Not read: ${j.problems.join(" · ")}` : ""}` })
+              setMsg({ tone: j.problems?.length || j.cogs_error ? "info" : "success", text: `USAdrop's sheet: ${j.rows} rows read, ${n} new answer${n === 1 ? "" : "s"}${j.quoted?.length ? ` · quoted: ${j.quoted.join(", ")}` : ""}${j.countries?.length ? ` · prices to other countries: ${j.countries.join(", ")}` : ""}${j.no_stock?.length ? ` · not in stock: ${j.no_stock.join(", ")}` : ""}${j.live?.length ? ` · live products: ${j.live.join(", ")}` : ""}${j.cogs ? ` · ${j.cogs} product${j.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS` : ""}.${j.problems?.length ? ` Not read: ${j.problems.join(" · ")}` : ""}${j.cogs_error ? ` Cost not updated: ${j.cogs_error}.` : ""}` })
               load()
             }
           }}>{busy === "sheet" ? "Reading…" : "Read USAdrop's sheet"}</Button>
@@ -595,7 +599,7 @@ export default function QuotationsPage() {
                       {owner && it.status === "waiting" && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.alerted_at ? `Sent to USAdrop ${day(it.alerted_at)}` : "Not sent to USAdrop yet"}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}|${JSON.stringify(it.prices || {})}`} country={SHIP_TO[it.store]} prices0={it.prices} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}|${JSON.stringify(it.prices || {})}`} country={SHIP_TO[it.store]} prices0={it.prices} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err, warn) => { setMsg({ tone: err ? "error" : warn ? "info" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && (
                       <td className={TD + " text-right whitespace-nowrap"}>

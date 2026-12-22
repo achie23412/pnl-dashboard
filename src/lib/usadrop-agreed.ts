@@ -17,6 +17,7 @@ import { tagSupplier } from "./slack-cases"
 import { readInvoiceOrders } from "./usadrop-invoices"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { loadOrderQuotes } from "./usadrop-order-quotes"
+import { afterAgreed } from "./supplier-guards"
 
 export type AgreedPrice = { store: string; handle: string; title: string; price_usd: number; added_at?: string }
 const KV_KEY = "usadrop-agreed-prices"
@@ -48,7 +49,9 @@ export async function saveAgreed(rows: AgreedPrice[]): Promise<number> {
   let n = 0
   for (const r of rows) {
     if (!r.store || !r.handle || !(r.price_usd > 0)) continue
-    m.set(`${r.store}|${r.handle}`, { ...r, price_usd: r2(r.price_usd), added_at: now })
+    // Same price saved again: it was agreed on the first day, not today (findAboveAgreed counts from added_at)
+    const old = m.get(`${r.store}|${r.handle}`)
+    m.set(`${r.store}|${r.handle}`, { ...r, price_usd: r2(r.price_usd), added_at: old?.added_at && r2(old.price_usd) === r2(r.price_usd) ? old.added_at : now })
     n++
   }
   const { error } = await getServiceClient().from("sync_status").upsert({ key: KV_KEY, ran_at: now, ok: true, result: { prices: Array.from(m.values()) } }, { onConflict: "key" })
@@ -79,10 +82,12 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
     return null
   }
   const out: AgreedFinding[] = []
+  // An agreed price counts from the day it was agreed: what was billed or quoted before that was the price of that time,
+  // so it's never asked back (audit, 22 Dec 2026; ShipGoods' agreed prices already work this way in case-sources.ts)
   for (const o of inv.orders) {
     for (const l of o.lines || []) {
       const a = find(o.store, l.title)
-      if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:billed:${o.store}:${o.order_key}:${titleKey(l.title).slice(0, 60)}`, store: o.store, title: a.title, agreed: a.price_usd, charged: l.unit_usd, kind: "billed", order: o.order_name, date: o.order_date, qty: l.qty })
+      if (a && afterAgreed(a.added_at, o.paid_date || o.order_date) && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:billed:${o.store}:${o.order_key}:${titleKey(l.title).slice(0, 60)}`, store: o.store, title: a.title, agreed: a.price_usd, charged: l.unit_usd, kind: "billed", order: o.order_name, date: o.order_date, qty: l.qty })
     }
   }
   // Billed above USAdrop's own quote for that same order (whole order, same rule: over $0.50).
@@ -98,15 +103,15 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
     if (billedOrders.has(`${q.store}|${q.order_key}`)) continue // on an invoice: the billed lines above are what counts, posted once
     for (const l of q.lines || []) {
       const a = find(q.store, l.title)
-      if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:qorder:${q.store}:${q.order_key}:${titleKey(l.title).slice(0, 60)}`, store: q.store, title: `${a.title}${l.variant ? ` (${l.variant})` : ""}`, agreed: a.price_usd, charged: l.unit_usd, kind: "quoted", order: q.order, date: q.date, qty: l.qty })
+      if (a && afterAgreed(a.added_at, q.date) && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:qorder:${q.store}:${q.order_key}:${titleKey(l.title).slice(0, 60)}`, store: q.store, title: `${a.title}${l.variant ? ` (${l.variant})` : ""}`, agreed: a.price_usd, charged: l.unit_usd, kind: "quoted", order: q.order, date: q.date, qty: l.qty })
     }
   }
-  for (const p of own.rows as { store: string; title: string | null; price_usd: number; updated_by?: string | null }[]) {
+  for (const p of own.rows as { store: string; title: string | null; price_usd: number; updated_by?: string | null; updated_at?: string }[]) {
     if (p.updated_by === "invoice" || p.updated_by === "agreed") continue // billed (checked per invoice line above) or the agreed price itself: not a quote
     if (p.updated_by === "quote-list") continue // from the pasted order list: checked per order above
     const a = find(p.store, p.title || "")
     // The quoted price, posted once per price level (a new, different quote is posted again)
-    if (a && isOver(p.price_usd, a.price_usd)) out.push({ key: `slack:agreed:quoted:${p.store}:${titleKey(a.title).slice(0, 60)}:${p.price_usd.toFixed(2)}`, store: p.store, title: a.title, agreed: a.price_usd, charged: p.price_usd, kind: "quoted" })
+    if (a && afterAgreed(a.added_at, p.updated_at) && isOver(p.price_usd, a.price_usd)) out.push({ key: `slack:agreed:quoted:${p.store}:${titleKey(a.title).slice(0, 60)}:${p.price_usd.toFixed(2)}`, store: p.store, title: a.title, agreed: a.price_usd, charged: p.price_usd, kind: "quoted" })
   }
   return out
 }

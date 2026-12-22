@@ -8,15 +8,16 @@ import { shopifyCashflowRows, shopifyPaymentsNow, type ShopifyCashflowKind, type
 
 // Straight from each store's Shopify app; only stores Shopify couldn't answer for come from Windsor.
 type WRow = Awaited<ReturnType<typeof fetchWindsor>>[number]
-async function shopifyRows(kind: ShopifyCashflowKind, from: string, to: string, windsorFields: string[]): Promise<WRow[]> {
-  const direct = await shopifyCashflowRows(kind, from, to).catch(() => null)
-  if (direct && direct.failed.length === 0) return direct.rows as unknown as WRow[]
-  const w = await fetchWindsor("shopify", windsorFields, from, to, 1800).catch(() => [] as WRow[])
-  if (!direct) return w
+// unread = stores with no rows from either (audit, 22 Dec 2026: they counted as €0 sales without a word)
+async function shopifyRows(kind: ShopifyCashflowKind, from: string, to: string, windsorFields: string[]): Promise<{ rows: WRow[]; unread: string[] }> {
+  const direct = await shopifyCashflowRows(kind, from, to).catch(() => ({ rows: [], failed: Object.keys(SHOPIFY_ACCOUNT_MAP) }))
+  if (direct.failed.length === 0) return { rows: direct.rows as unknown as WRow[], unread: [] }
   const failed = new Set(direct.failed)
-  return [...(direct.rows as unknown as WRow[]), ...w.filter((r) => failed.has(String(r.account_name)))]
+  const w = (await fetchWindsor("shopify", windsorFields, from, to, 1800).catch(() => [] as WRow[])).filter((r) => failed.has(String(r.account_name)))
+  return { rows: [...(direct.rows as unknown as WRow[]), ...w], unread: unreadStores(direct.failed, w.map((r) => String(r.account_name)), SHOPIFY_ACCOUNT_MAP, STOPPED_STORES) }
 }
 import { SHOPIFY_ACCOUNT_MAP, STOPPED_STORES } from "@/lib/constants"
+import { unreadStores } from "@/lib/supplier-guards"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
@@ -122,7 +123,23 @@ export interface CashflowData {
   }
   whop_uncovered: string[] // stores taking Whop payments without a Whop account connected here
   excluded_orders: { count: number; eur: number } // unpaid, voided or test orders left out of incoming
+  unread_stores?: string[] // stores whose sales couldn't be read: missing from money in (an older saved copy has no list)
   notes: string[]
+}
+
+// For the 30-minute cache (/api/cashflow): an answer without a store's sales is thrown, so it's never kept. The route
+// shows the data inside it once, with the warning (audit, 22 Dec 2026)
+export class CashflowPartial extends Error {
+  data: CashflowData
+  constructor(data: CashflowData) {
+    super(`No sales read for ${(data.unread_stores || []).join(", ")}`)
+    this.data = data
+  }
+}
+export async function buildCashflowComplete(): Promise<CashflowData> {
+  const data = await buildCashflow()
+  if (data.unread_stores?.length) throw new CashflowPartial(data)
+  return data
 }
 
 export async function buildCashflow(): Promise<CashflowData> {
@@ -132,7 +149,7 @@ export async function buildCashflow(): Promise<CashflowData> {
   const db = getServiceClient()
   const storeOf = (acc: string) => SHOPIFY_ACCOUNT_MAP[acc] || acc
 
-  const [orders, payouts, btx, spend, cogs, refunds, rates, live] = await Promise.all([
+  const [ordersRead, payoutsRead, btxRead, spend, cogs, refunds, rates, live] = await Promise.all([
     shopifyRows("orders", from, to, ["date", "account_name", "order_id", "order_total_price", "order_payment_gateways", "order_refund_id"]),
     shopifyRows("payouts", from, to, ["account_name", "payout_id", "payout_date", "payout_amount", "payout_currency", "payout_status"]),
     shopifyRows("balance", from, to, ["date", "account_name", "balance_transaction_type", "balance_transaction_net", "balance_transaction_fee", "balance_transaction_currency", "balance_transaction_payout_status"]),
@@ -142,6 +159,9 @@ export async function buildCashflow(): Promise<CashflowData> {
     fetchEurRates(from, to),
     shopifyPaymentsNow().catch(() => [] as PaymentsNow[]),
   ])
+
+  // Only for orders: a store without Shopify Payments never has payout or balance rows
+  const orders = ordersRead.rows, payouts = payoutsRead.rows, btx = btxRead.rows, unread = ordersRead.unread
 
   const days = new Map<string, DayFlow>()
   const dayRow = (d: string) => {
@@ -438,7 +458,9 @@ export async function buildCashflow(): Promise<CashflowData> {
     paypal,
     whop_uncovered: whopUncovered,
     excluded_orders: { count: excluded.count, eur: round(excluded.eur) },
+    unread_stores: unread,
     notes: [
+      ...(unread.length ? [`No sales read for: ${unread.join(", ")} (Shopify and Windsor didn't answer). Their money in is missing here, not zero.`] : []),
       "Shopify Payments balance is read live from each store's Shopify Payments account: not yet paid out (pending) + payouts already created on their way to the bank (in transit). A store marked \"30-day estimate\" couldn't be read live.",
       excluded.count ? `Incoming counts paid orders only: ${excluded.count} unpaid, voided or test order(s) (${"\u20ac"}${Math.round(excluded.eur)}) left out.` : "Incoming counts paid orders only (unpaid, voided and test orders left out).",
       whopError

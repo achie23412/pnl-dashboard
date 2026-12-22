@@ -45,7 +45,7 @@ interface SupplierProduct {
   last_order_date: string
   cogs_pct: number | null
   cogs_unit?: number | null // USD: the USAdrop price for Google stores (null = not quoted), else the ShipGoods average
-  cogs_source?: "usadrop" | "none" | "shipgoods"
+  cogs_source?: "usadrop" | "none" | "unread" | "shipgoods" // unread = USAdrop's prices couldn't be read this time
   price_now?: number // shop currency: live price (Google stores) or average sold
   price_now_live?: boolean
   price_alert: string | null
@@ -89,7 +89,8 @@ export default function SupplierCostsPage() {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [usadropErrors, setUsadropErrors] = useState<string[]>([]) // stores whose USAdrop orders couldn't be read
+  const [usadropErrors, setUsadropErrors] = useState<string[]>([]) // USAdrop orders or prices that couldn't be read
+  const [unread, setUnread] = useState<Record<string, string | null>>({}) // those stores → when their shown lines were read
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterAlerts, setFilterAlerts] = useState<FilterValue>(EMPTY_FILTER)
   const [sortBy, setSortBy] = useState<"qty" | "cogs" | "variance" | "cogs_pct">("qty")
@@ -102,16 +103,17 @@ export default function SupplierCostsPage() {
     if (v === "cogs") setFilterAlerts({ mode: "include", values: ["cogs"] })
   }, [])
 
-  const fetchData = useCallback(async (silent = false) => {
+  // fresh = the Refresh button: reads ShipGoods and USAdrop now (20-30 s). Every other load takes the saved copy.
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
-      const res = await fetch("/api/supplier-data")
+      const res = await fetch(fresh ? "/api/supplier-data?fresh=1" : "/api/supplier-data")
       // A server time-out answers with a plain-text page, not JSON: say so in words
       const text = await res.text()
-      let data: { error?: string; products?: SupplierProduct[]; summary?: Summary | null; usadrop_errors?: string[]; stale?: boolean; stale_error?: string; saved_at?: string } = {}
+      let data: { error?: string; products?: SupplierProduct[]; summary?: Summary | null; usadrop_errors?: string[]; usadrop_unread?: Record<string, string | null>; stale?: boolean; stale_error?: string; saved_at?: string } = {}
       try {
         data = JSON.parse(text)
       } catch {
@@ -121,6 +123,7 @@ export default function SupplierCostsPage() {
       setProducts(data.products || [])
       setSummary(data.summary || null)
       setUsadropErrors(data.usadrop_errors || [])
+      setUnread(data.usadrop_unread || {})
       // Numbers from the last good read (ShipGoods failed just now): shown, with a note
       if (data.stale && !silent) setError(`Showing the last good read${data.saved_at ? ` (${new Date(data.saved_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})` : ""}: ShipGoods didn't answer just now (${data.stale_error || "error"}).`)
     } catch (e) {
@@ -232,6 +235,8 @@ export default function SupplierCostsPage() {
     for (const p of products) if (p.cogs_source === "none" && !seen.has(`${p.store}|${p.title.trim()}`)) seen.set(`${p.store}|${p.title.trim()}`, p)
     return Array.from(seen.values())
   }, [products])
+  // "Carter & Collins (14:05)": stores that couldn't be read now, with the time of the lines shown
+  const oldLines = Object.entries(unread).flatMap(([s, at]) => (at ? [`${storeLabel(s)} (${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})`] : []))
   const openIssues = issues.filter((i) => !doneKeys.has(i.key))
   const doneIssues = issues.filter((i) => doneKeys.has(i.key))
   // The sidebar shows this same number (owner, 18 Dec 2026: list said 32, sidebar 37)
@@ -288,7 +293,7 @@ export default function SupplierCostsPage() {
         { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "products that sell more count more" },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading} title="Reads ShipGoods and USAdrop now, about 30 seconds">
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -298,7 +303,7 @@ export default function SupplierCostsPage() {
       {/* Every Google product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov; Lumé left out: 17 Dec) */}
       {/* One short line per product (owner, 18 Dec 2026: "simplify the text its to much text ... everything should always
           be in one line"): % · product · store · where its fix is · Show. The details (variants, prices) are on hover. */}
-      {!loading && (issues.length > 0 || unquoted.length > 0) && (
+      {(issues.length > 0 || unquoted.length > 0) && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
           sub="Product Actions raises each to 28-32% COGS (Kevin's steps). Hover a line for details."
@@ -406,7 +411,7 @@ export default function SupplierCostsPage() {
         </Panel>
       )}
       {/* Alerts banner */}
-      {!loading && alertCount > 0 && (
+      {alertCount > 0 && (
         // one place: these labels no longer filter; the Alerts filter in the filter row does (owner, 17 Dec 2026)
         <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Use the Alerts filter below to see only these." className="mb-4">
           <div className="space-y-1.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
@@ -465,12 +470,12 @@ export default function SupplierCostsPage() {
 
       {error && <Notice tone="error">Couldn&apos;t load supplier costs: {error}.</Notice>}
 
-      {usadropErrors.length > 0 && <Notice tone="warning">USAdrop orders not read: {usadropErrors.join("; ")}. Products of those orders may be missing.</Notice>}
+      {usadropErrors.length > 0 && <Notice tone="warning">USAdrop not fully read: {usadropErrors.join("; ")}. {oldLines.length ? `Shown from the last good read: ${oldLines.join(", ")}.` : ""} {oldLines.length < Object.keys(unread).length || !oldLines.length ? "Products or prices may be missing." : ""}</Notice>}
 
       {loading && products.length === 0 && <Loading>Loading supplier costs…</Loading>}
 
       {/* Product cost table */}
-      {!loading && filtered.length > 0 && (
+      {filtered.length > 0 && (
         <Panel pad={false}>
           <table className="w-full text-[12.5px] table-tight">
             <thead>
@@ -548,7 +553,7 @@ export default function SupplierCostsPage() {
                       {p.price_now_live && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>live</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
-                      {p.cogs_source === "none" ? <span style={{ color: "var(--orange)" }}>no USAdrop price</span> : usd(p.cogs_unit ?? p.avg_cost)}
+                      {p.cogs_source === "none" || p.cogs_source === "unread" ? <span style={{ color: "var(--orange)" }}>{p.cogs_source === "none" ? "no USAdrop price" : "price not read"}</span> : usd(p.cogs_unit ?? p.avg_cost)}
                       {p.cogs_source === "usadrop" && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>USAdrop</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: cogsColor(p.cogs_pct) }}>

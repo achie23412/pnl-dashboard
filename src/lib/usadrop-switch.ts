@@ -3,6 +3,7 @@
 // An order is USAdrop when its number is that number or higher; everything before stays ShipGoods.
 // Without a row nothing switches (every order is ShipGoods).
 import { getServiceClient } from "@/lib/supabase"
+import { isMissingColumn } from "@/lib/supplier-guards"
 
 export type UsadropSwitch = Record<string, { order: number; name: string; date: string }>
 
@@ -11,15 +12,18 @@ const digits = (s: string | null | undefined) => Number(String(s || "").replace(
 let cache: { at: number; data: UsadropSwitch } | null = null
 export async function loadUsadropSwitch(fresh = false): Promise<UsadropSwitch> {
   if (!fresh && cache && Date.now() - cache.at < 5 * 60 * 1000) return cache.data
+  const { data, error } = await getServiceClient().from("store_settings").select("store,usadrop_from_order,usadrop_from_date")
+  // supabase-js returns an error, it doesn't throw. A failed read is never "no store switched": that deleted 30 days of
+  // Google store costs from the P&L (audit, 22 Dec 2026). The last good answer, else an error; never cached.
+  // Only a missing column (supabase/usadrop-switch.sql not run) means nothing switched.
+  if (error && !isMissingColumn(error)) {
+    if (cache) return cache.data
+    throw new Error(`Store Settings (USAdrop start orders) couldn't be read: ${error.message}`)
+  }
   const out: UsadropSwitch = {}
-  try {
-    const { data } = await getServiceClient().from("store_settings").select("store,usadrop_from_order,usadrop_from_date")
-    for (const r of (data || []) as { store: string; usadrop_from_order: string | null; usadrop_from_date: string | null }[]) {
-      const n = digits(r.usadrop_from_order)
-      if (n > 0 && r.usadrop_from_date) out[r.store] = { order: n, name: `#${n}`, date: String(r.usadrop_from_date).slice(0, 10) }
-    }
-  } catch {
-    // columns not there yet (supabase/usadrop-switch.sql not run): nothing switched
+  for (const r of (data || []) as { store: string; usadrop_from_order: string | null; usadrop_from_date: string | null }[]) {
+    const n = digits(r.usadrop_from_order)
+    if (n > 0 && r.usadrop_from_date) out[r.store] = { order: n, name: `#${n}`, date: String(r.usadrop_from_date).slice(0, 10) }
   }
   cache = { at: Date.now(), data: out }
   return out

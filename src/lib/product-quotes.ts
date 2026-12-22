@@ -9,6 +9,8 @@
 // live only once quoted and in stock (listing-workflow "publish"); not in stock = no draft.
 import { QUOTE_COUNTRIES, STORE_MARKET, type QuoteCountry, type CountryPrices } from "@/lib/quote-countries"
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
+import { selectUsadropPrices } from "@/lib/usadrop-prices"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { launchCompareAt, cogsPrice, near495 } from "@/lib/sale-cap"
 import { quoteBase, mergeQuoteChanges } from "@/lib/quote-merge"
@@ -100,7 +102,10 @@ export function quoteKey(store: string, url: string): string {
 }
 
 export async function loadQuotes(): Promise<ProductQuote[]> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  // A failed read is an error, never "nothing quoted": Put live then skipped the stock and 28-32% COGS checks, and a save
+  // could overwrite the whole list (audit, 22 Dec 2026)
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  if (error) throw new Error(`USAdrop quotes couldn't be read: ${error.message}`)
   return ((data?.result as { items?: ProductQuote[] } | null)?.items || []) as ProductQuote[]
 }
 
@@ -271,7 +276,9 @@ export async function fetchLiveProducts(store: string): Promise<{ products: Live
 }
 
 export async function loadLiveAnswers(): Promise<LiveAnswer[]> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", LIVE_KV).maybeSingle()
+  // A failed read is an error, never an empty list: the next save then wiped every earlier answer (audit, 22 Dec 2026)
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", LIVE_KV).maybeSingle()
+  if (error) throw new Error(`USAdrop's answers for live products couldn't be read: ${error.message}`)
   return ((data?.result as { items?: LiveAnswer[] } | null)?.items || []) as LiveAnswer[]
 }
 
@@ -285,19 +292,34 @@ export async function saveLiveAnswers(list: LiveAnswer[]): Promise<void> {
   const db = getServiceClient()
   const key = (x: { store: string; id: string }) => `${x.store}|${x.id}`
   const mine = new Set(list.map(key))
-  const all = [...(await loadLiveAnswers()).filter((x) => !mine.has(key(x))), ...list]
-  const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: list[list.length - 1].quoted_at, ok: true, result: { items: all } }, { onConflict: "key" })
-  if (error) throw new Error(error.message)
+  const onto = (now: LiveAnswer[]) => [...now.filter((x) => !mine.has(key(x))), ...list]
+  // Saved like saveQuoteChanges: only when nobody saved since the read, else read again and merge, so a sheet import and
+  // a typed quote at the same moment both stay (audit, 22 Dec 2026)
+  let saved = false
+  for (let i = 0; i < 3 && !saved; i++) {
+    const { data, error: e0 } = await db.from("sync_status").select("result,ran_at").eq("key", LIVE_KV).maybeSingle()
+    if (e0) throw new Error(`USAdrop's answers for live products couldn't be read: ${e0.message}`)
+    if (!data) break // the very first save
+    const { data: won, error } = await db.from("sync_status")
+      .update({ ran_at: new Date().toISOString(), ok: true, result: { items: onto((data.result as { items?: LiveAnswer[] } | null)?.items || []) } })
+      .eq("key", LIVE_KV).eq("ran_at", data.ran_at).select("key")
+    if (error) throw new Error(error.message)
+    saved = !!won?.length
+  }
+  if (!saved) {
+    const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: new Date().toISOString(), ok: true, result: { items: onto(await loadLiveAnswers()) } }, { onConflict: "key" })
+    if (error) throw new Error(error.message)
+  }
   // First price = the quote, locked (owner, 13 Dec 2026): a product that already has a USAdrop price keeps it
   const priced = list.filter((a) => a.in_stock && a.unit_usd && a.unit_usd > 0)
   if (!priced.length) return
-  const { data: had, error: e1 } = await db.from("usadrop_prices").select("store,product_id").in("product_id", priced.map((a) => a.id))
-  if (e1) throw new Error(e1.message)
-  const has = new Set((had || []).map((h: { store: string; product_id: string }) => `${h.store}|${h.product_id}`))
+  // Every saved price, read in pages: hundreds of ids in one address failed on a big import (audit, 22 Dec 2026)
+  const has = new Set((await selectUsadropPrices<{ store: string; product_id: string }>("store,product_id")).map((h) => `${h.store}|${h.product_id}`))
   const add = priced.filter((a) => !has.has(key(a)))
     .map((a) => ({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }))
   if (!add.length) return
-  const up = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id" })
+  // ignoreDuplicates: a price saved meanwhile stays
+  const up = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id", ignoreDuplicates: true })
   if (up.error) throw new Error(up.error.message)
 }
 
@@ -308,23 +330,25 @@ export async function saveLiveAnswers(list: LiveAnswer[]): Promise<void> {
 export async function quoteCogsForListings(quotes?: ProductQuote[]): Promise<number> {
   const db = getServiceClient()
   const byKey = new Map((quotes || (await loadQuotes())).map((q) => [q.id, q]))
-  const { data: jobs, error } = await db.from("listing_jobs").select("store,source_url,shopify_product_id,after,before")
-    .in("status", ["in_shopify", "published"]).not("shopify_product_id", "is", null)
-  if (error) throw new Error(error.message)
-  const want: { store: string; product_id: string; title: string; price_usd: number }[] = []
-  for (const j of (jobs || []) as { store: string; source_url: string; shopify_product_id: string; after: { title?: string } | null; before: { title?: string } | null }[]) {
+  // Every listing, 1,000 per page (oldest first): a plain select stops at 1,000, so newer listings got no cost
+  // (audit, 22 Dec 2026)
+  const jobs = await selectAll<{ store: string; source_url: string; shopify_product_id: string; after: { title?: string } | null; before: { title?: string } | null }>(
+    db, "listing_jobs", "id,store,source_url,shopify_product_id,after,before", (q) => q.in("status", ["in_shopify", "published"]).not("shopify_product_id", "is", null), "id")
+  // One line per product: the newest listing's quote
+  const want = new Map<string, { store: string; product_id: string; title: string; price_usd: number }>()
+  for (const j of jobs) {
     const q = byKey.get(quoteKey(j.store, j.source_url))
     if (!q || q.status !== "quoted" || q.in_stock === false || !q.unit_usd || q.unit_usd <= 0) continue
-    want.push({ store: j.store, product_id: String(j.shopify_product_id).split("/").pop()!, title: j.after?.title || j.before?.title || q.title, price_usd: q.unit_usd })
+    const product_id = String(j.shopify_product_id).split("/").pop()!
+    want.set(`${j.store}|${product_id}`, { store: j.store, product_id, title: j.after?.title || j.before?.title || q.title, price_usd: q.unit_usd })
   }
-  if (!want.length) return 0
-  const { data: had, error: e2 } = await db.from("usadrop_prices").select("store,product_id").in("product_id", want.map((w) => w.product_id))
-  if (e2) throw new Error(e2.message)
-  const have = new Set(((had || []) as { store: string; product_id: string }[]).map((h) => `${h.store}|${h.product_id}`))
+  if (!want.size) return 0
+  const have = new Set((await selectUsadropPrices<{ store: string; product_id: string }>("store,product_id")).map((h) => `${h.store}|${h.product_id}`))
   const now = new Date().toISOString()
-  const add = want.filter((w) => !have.has(`${w.store}|${w.product_id}`)).map((w) => ({ ...w, updated_at: now, updated_by: "listing-quote" }))
+  const add = Array.from(want.entries()).filter(([k]) => !have.has(k)).map(([, w]) => ({ ...w, updated_at: now, updated_by: "listing-quote" }))
   if (!add.length) return 0
-  const { error: e3 } = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id" })
+  // ignoreDuplicates: a price that is already there is never overwritten
+  const { error: e3 } = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id", ignoreDuplicates: true })
   if (e3) throw new Error(e3.message)
   return add.length
 }

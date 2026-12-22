@@ -17,6 +17,7 @@ import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
 import { loadSupplierCancels, cancelKey } from "@/lib/supplier-cancels"
+import { unitsInFulfilment, unitsToBuy, type ShopFulfilment } from "@/lib/supplier-guards"
 
 // Orders ShipGoods billed (store|order number), also after a store's switch: those were shipped by
 // ShipGoods after all, so their real bill counts and they get no USAdrop estimate (never both).
@@ -140,17 +141,41 @@ export function usadropStoreAverage(quotes: Map<string, number>, store: string, 
 const ORDERS_Q = `query($q: String!, $after: String) {
   orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
     nodes {
-      name legacyResourceId createdAt test cancelledAt displayFulfillmentStatus displayFinancialStatus
-      lineItems(first: 50) { nodes { title variantTitle quantity product { handle legacyResourceId } } }
+      id name legacyResourceId createdAt test cancelledAt displayFulfillmentStatus displayFinancialStatus
+      lineItems(first: 50) { nodes { id title variantTitle quantity currentQuantity product { handle legacyResourceId } } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`
 type OrderNode = {
-  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus?: string | null; displayFinancialStatus?: string | null
-  lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string; legacyResourceId?: string | null } | null }[] }
+  id: string; name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus?: string | null; displayFinancialStatus?: string | null
+  lineItems: { nodes: { id: string; title: string; variantTitle: string | null; quantity: number; currentQuantity?: number | null; product: { handle: string; legacyResourceId?: string | null } | null }[] }
 }
 type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
+
+// Shipped orders with units taken off: which units are in a fulfilment (audit, 22 Dec 2026). A query per order, because
+// these lists inside ORDERS_Q make it too heavy for Shopify; only the few edited or refunded orders need it. Kept 1 hour.
+const FULFILMENT_Q = `query($id: ID!) { order(id: $id) { fulfillments(first: 10) { status fulfillmentLineItems(first: 40) { nodes { quantity lineItem { id } } } } } }`
+const isShipped = (o: OrderNode) => o.displayFulfillmentStatus === "FULFILLED" || o.displayFulfillmentStatus === "PARTIALLY_FULFILLED"
+let shipCache = new Map<string, { at: number; units: Map<string, number> }>()
+async function shippedUnits(domain: string, token: string, orders: OrderNode[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const need = orders.filter((o) => isShipped(o) && o.lineItems.nodes.some((l) => l.currentQuantity != null && l.currentQuantity < l.quantity))
+  if (shipCache.size > 2000) shipCache = new Map()
+  for (let i = 0; i < need.length; i += 5) await Promise.all(need.slice(i, i + 5).map(async (o) => {
+    const key = `${o.id}|${o.displayFulfillmentStatus}|${o.lineItems.nodes.map((l) => l.currentQuantity).join(",")}`
+    let hit = shipCache.get(key)
+    if (!hit || Date.now() - hit.at > 3600_000) {
+      // A failed read throws: the store counts as not read, never as "nothing shipped"
+      const r = await gql<{ order: { fulfillments: ShopFulfilment[] } | null }>(domain, token, FULFILMENT_Q, { id: o.id })
+      if (!r.order) throw new Error(`${o.name}: shipped items not read`)
+      hit = { at: Date.now(), units: unitsInFulfilment(r.order.fulfillments || []) }
+      shipCache.set(key, hit)
+    }
+    hit.units.forEach((n, id) => out.set(id, n))
+  }))
+  return out
+}
 
 const shiftDay = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10)
 
@@ -180,9 +205,10 @@ export async function usadropOrderCosts(from: string, to: string): Promise<Order
   const orderQuotes = await loadOrderQuotes().catch((e) => { throw new Error(`USAdrop order quotes: ${e instanceof Error ? e.message : String(e)}`) })
   const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => { const t = q.paid_at && q.paid_at > (q.quoted_at || "") ? q.paid_at : q.quoted_at || ""; return t > m ? t : m }, "")}`
   // Orders marked "not a USAdrop order" (paid/shipped via ShipGoods): never USAdrop COGS, never "not quoted"
-  const notOurs = await loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() }))
+  // (these two stop with an error as well: an empty list counted those orders as USAdrop COGS again; audit, 22 Dec 2026)
+  const notOurs = await loadNotOurs().catch((e) => { throw new Error(`Orders marked "not USAdrop": ${e instanceof Error ? e.message : String(e)}`) })
   // Orders USAdrop said it cancelled (read from Slack)
-  const cancels = await loadSupplierCancels().catch(() => ({ rows: [], set: new Set<string>() }))
+  const cancels = await loadSupplierCancels().catch((e) => { throw new Error(`Orders USAdrop cancelled: ${e instanceof Error ? e.message : String(e)}`) })
   const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}|${Array.from(notOurs.set).sort().join(",")}|${Array.from(cancels.set).sort().join(",")}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
@@ -216,6 +242,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<Order
       let after: string | null = null
       for (let page = 0; page < 60; page++) {
         const data: Page = await gql<Page>(cfg.domain, token, ORDERS_Q, { q, after })
+        const sent = await shippedUnits(cfg.domain, token, data.orders.nodes.filter((o) => !o.test && isUsadropOrder(sw, store, day.format(new Date(o.createdAt)), o.name)))
         for (const o of data.orders.nodes) {
           if (o.test) continue
           const d = day.format(new Date(o.createdAt))
@@ -234,7 +261,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<Order
           let cost = 0, quoted = 0, unquoted = 0
           const items: UsadropLine[] = []
           for (const li of o.lineItems.nodes) {
-            const qty = Number(li.quantity) || 0
+            const qty = unitsToBuy(Number(li.quantity) || 0, li.currentQuantity, sent.get(li.id))
             if (qty <= 0) continue
             const handle = norm(li.product?.handle || "")
             const variant = li.variantTitle || ""
@@ -305,16 +332,17 @@ export async function usadropDailyCogs(from: string, to: string): Promise<{ rows
 
 
 // USAdrop orders (owner, 12 Dec 2026: only USAdrop counts for them, also when ShipGoods billed one)
-export async function usadropOnlyOrders(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; errors: string[] }> {
-  const { orders, errors } = await usadropOrderCosts(from, to)
-  return { orders, errors: [...errors] }
+// failed = stores whose orders couldn't be (fully) read
+export async function usadropOnlyOrders(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; errors: string[]; failed: string[] }> {
+  const { orders, errors, failed } = await usadropOrderCosts(from, to)
+  return { orders, errors: [...errors], failed: [...failed] }
 }
 
 // Units and cost (USD) per product (store + Shopify title) on USAdrop orders. quoted_qty = units with a
 // USAdrop quote; the rest are costed at the store average (an estimate).
 export type UsadropProductUnits = { store: string; title: string; product_id: string | null; qty: number; cogs_usd: number; quoted_qty: number }
-export async function usadropProductUnits(from: string, to: string): Promise<{ products: UsadropProductUnits[]; errors: string[] }> {
-  const { orders, errors } = await usadropOnlyOrders(from, to)
+export async function usadropProductUnits(from: string, to: string): Promise<{ products: UsadropProductUnits[]; errors: string[]; failed: string[] }> {
+  const { orders, errors, failed } = await usadropOnlyOrders(from, to)
   const m = new Map<string, UsadropProductUnits>()
   for (const o of orders) {
     for (const li of o.items || []) {
@@ -327,5 +355,5 @@ export async function usadropProductUnits(from: string, to: string): Promise<{ p
       m.set(k, u)
     }
   }
-  return { products: Array.from(m.values()).sort((a, b) => b.qty - a.qty), errors }
+  return { products: Array.from(m.values()).sort((a, b) => b.qty - a.qty), errors, failed }
 }

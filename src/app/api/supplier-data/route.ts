@@ -20,6 +20,7 @@ import { usadropOnlyOrders, type UsadropOrderCost } from "@/lib/usadrop-cogs"
 import { orderKey } from "@/lib/usadrop-switch"
 import { NOT_A_PRODUCT } from "@/lib/qc-trigger"
 import { addShipgoodsLine, addUsadropOrders, type ProductMap } from "@/lib/supplier-units"
+import { chargedUsd, copyLifeMs, isOrderCharge, keepUnreadStores, type LastCopy } from "@/lib/supplier-guards"
 
 // 300 s: a cold read (no copy on this server yet) took over 60 s when ShipGoods rate-limited (HTTP 429), and the
 // Supplier Costs page showed Vercel's error page (dashboard check, 16 Dec 2026)
@@ -53,19 +54,23 @@ export async function GET(req: Request) {
   // A copy from the last 70 minutes (this server's, or the one saved in the database) is shown at once: the hourly
   // refresh reads ShipGoods (20–30 s) and saves it, so a page never waits for that read (16 Dec 2026: "everything is
   // super slow"; Price Deductions still waited 21 s on a server that had a copy). The Refresh button (?fresh) reads now.
-  if (!fresh && !(lastGood && Date.now() - lastGood.at < 70 * 60_000)) {
-    const saved = await loadLastGood()
-    const at = saved ? Date.parse(String(saved.saved_at || "")) : NaN
-    if (saved && isFinite(at) && (!lastGood || at > lastGood.at)) lastGood = { body: saved, at }
+  // The database copy is taken whenever it is newer: after a Refresh another server showed the old numbers again
+  // (audit, 22 Dec 2026). A copy with a store or the prices missing lives 10 minutes (copyLifeMs).
+  if (!fresh) {
+    const at = await lastGoodAt()
+    if (at && (!lastGood || at > lastGood.at)) {
+      const saved = await loadLastGood()
+      if (saved) lastGood = { body: saved, at: Date.parse(String(saved.saved_at)) }
+    }
   }
-  if (!fresh && lastGood && Date.now() - lastGood.at < 70 * 60_000) {
-    return NextResponse.json({ ...lastGood.body, from_saved_copy: true }, { headers: { "Cache-Control": "no-store" } })
+  if (!fresh && lastGood && Date.now() - lastGood.at < copyLifeMs(lastGood.body.usadrop_errors)) {
+    return fromCopy(lastGood.body, { from_saved_copy: true })
   }
   // Show the last good copy at once (up to 30 minutes old) and refresh it in the background: a cold ShipGoods read
   // takes 20–30 s and the Supplier pages sat on "Loading" (owner, 11 Dec 2026: "make all pages work bulletproof")
   if (!fresh && lastGood && cached && Date.now() - cached.at > TTL && Date.now() - cached.at < 30 * 60_000) {
     if (!refreshing) { refreshing = true; rebuild().res.finally(() => { refreshing = false }) }
-    return NextResponse.json({ ...lastGood.body, refreshing: true }, { headers: { "Cache-Control": "no-store" } })
+    return fromCopy(lastGood.body, { refreshing: true })
   }
   if (fresh || !cached || Date.now() - cached.at > TTL) {
     const entry = rebuild()
@@ -76,12 +81,35 @@ export async function GET(req: Request) {
   if (r.status === 200) lastGood = { body: r.body as Record<string, unknown>, at: Date.now() }
   else if (lastGood) {
     const err = (r.body as { error?: string } | null)?.error || `HTTP ${r.status}`
-    return NextResponse.json({ ...lastGood.body, stale: true, stale_error: err }, { headers: { "Cache-Control": "no-store" } })
+    return fromCopy(lastGood.body, { stale: true, stale_error: err })
   }
   return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } })
 }
 
+// Open lines of the "COGS above 32%" list: the sidebar number, the same as on the page. null = the ticks couldn't be read.
+async function openCogsCount(products: unknown): Promise<number | null> {
+  const keys = cogsHighTodos((products || []) as Parameters<typeof cogsHighTodos>[0]).map((t) => t.key)
+  if (!keys.length) return 0
+  const { data, error } = await getServiceClient().from("todos").select("auto_key").eq("source", "auto").eq("done", true).in("auto_key", keys)
+  if (error) return null
+  const done = new Set((data || []).map((r) => String(r.auto_key)))
+  return keys.filter((k) => !done.has(k)).length
+}
+
+// A saved copy, with the ticks counted now: the menu number jumped back to the count from before the tick
+// (audit, 22 Dec 2026). Ticks not readable = the count in the copy.
+async function fromCopy(body: Record<string, unknown>, extra: Record<string, unknown>) {
+  const summary = (body.summary || {}) as Record<string, unknown>
+  const open = await openCogsCount(body.products).catch(() => null)
+  return NextResponse.json({ ...body, summary: open == null ? summary : { ...summary, cogs_list_open: open }, ...extra }, { headers: { "Cache-Control": "no-store" } })
+}
+
 const LAST_GOOD_KEY = "supplier-data-last-good"
+// When the database copy was saved (a small read; the copy itself is big). 0 = none, or not readable: use our own copy.
+async function lastGoodAt(): Promise<number> {
+  const { data } = await getServiceClient().from("sync_status").select("ran_at").eq("key", LAST_GOOD_KEY).maybeSingle().then((r) => r, () => ({ data: null }))
+  return Date.parse(String(data?.ran_at || "")) || 0
+}
 async function loadLastGood(): Promise<Record<string, unknown> | null> {
   try {
     const { data } = await getServiceClient().from("sync_status").select("result,ran_at").eq("key", LAST_GOOD_KEY).maybeSingle()
@@ -118,10 +146,10 @@ async function build() {
       fetchLatestEurRates(),
       // Google stores (owner rule): COGS is ONLY the USAdrop price, never an estimate or the old ShipGoods bill;
       // COGS% is worked out against today's live price, the same basis Product Actions uses.
-      loadUsadropPrices().catch(() => ({ map: new Map<string, number>() })),
+      loadUsadropPrices().catch((e) => ({ map: new Map<string, number>(), error: e instanceof Error ? e.message : String(e) })),
       liveCompareAt(GOOGLE_STORES).catch(() => new Map()),
       // The Google stores' orders since each one switched to USAdrop (the same source as Price Deductions)
-      usadropOnlyOrders(fmt(thirtyAgo), fmt(now)).catch((e) => ({ orders: [] as UsadropOrderCost[], errors: [e instanceof Error ? e.message : String(e)] })),
+      usadropOnlyOrders(fmt(thirtyAgo), fmt(now)).catch((e) => ({ orders: [] as UsadropOrderCost[], errors: [e instanceof Error ? e.message : String(e)], failed: GOOGLE_STORES })),
     ])
     // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked
     // 2026-11-30); costs are USD. Convert the sale price to USD before working out COGS%.
@@ -153,7 +181,7 @@ async function build() {
       store: string
       order_number: string
       order_id_in_shop: string
-      amount: number
+      amount: number // USD we paid; below 0 = a credit (ShipGoods gave money back)
       product_total: number
       discount: number
       items: (OrderCostItem["items"][number] & { quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null })[]
@@ -161,7 +189,7 @@ async function build() {
       quoted_total: number | null // sum of quoted COG x qty for lines with a quote
       quoted_lines: number
       charged_quoted_lines: number // what ShipGoods charged for those same lines
-      quote_status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_sheet"
+      quote_status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_sheet" | "credit"
     }> = []
 
     // An order on USAdrop counts once, from USAdrop, also when ShipGoods billed it (owner, 12 Dec 2026). Its bill stays in
@@ -179,7 +207,10 @@ async function build() {
       let quotedLines = 0
       const lines: (OrderCostItem["items"][number] & { quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null })[] = []
 
-      for (const li of order.items) {
+      // A refund row is no order: no units, no quote check (audit, 22 Dec 2026)
+      const charge = isOrderCharge(order.row_type)
+      const amount = chargedUsd(order.amount, order.row_type)
+      for (const li of charge ? order.items || [] : []) {
         const existing = addShipgoodsLine(into, {
           store, title: li.title, variant: li.variant_title, product_id: String(li.product_id || ""), variant_id: String(li.variant_id || ""),
           qty: li.quantity, date: order.bill_date, unit_cost: li.unit_cost, product_cost: li.product_cost, sold_price: li.sold_price,
@@ -211,15 +242,17 @@ async function build() {
         store,
         order_number: order.order_number,
         order_id_in_shop: order.order_id_in_shop,
-        amount: Math.abs(order.amount),
-        product_total: order.product_total,
-        discount: order.discount,
+        amount,
+        product_total: Number(order.product_total) || 0,
+        discount: Number(order.discount) || 0,
         items: lines,
         has_price_discrepancy: hasDiscrepancy,
         quoted_total: quotedLines ? Math.round(quotedTotal * 100) / 100 : null,
         quoted_lines: quotedLines,
         charged_quoted_lines: Math.round(chargedQuoted * 100) / 100,
-        quote_status: !STORE_SHEET_TAB[store]
+        quote_status: amount < 0
+          ? "credit"
+          : !STORE_SHEET_TAB[store]
           ? "no_sheet"
           : quotedLines === 0
             ? "no_quote"
@@ -227,7 +260,7 @@ async function build() {
               ? "over"
               : hasUnder
                 ? "under"
-                : quotedLines < order.items.length
+                : quotedLines < lines.length
                   ? "partial"
                   : "ok",
       })
@@ -239,7 +272,7 @@ async function build() {
     ;(live as Awaited<ReturnType<typeof liveCompareAt>>).forEach((m, store) => m.forEach((l) => { if (l.id) liveById.set(`${store}|${l.id}`, l.price) }))
 
     // Build supplier cost analysis with alerts
-    const supplierProducts = Array.from(productMap.values()).map((p) => {
+    const readProducts = Array.from(productMap.values()).map((p) => {
       const mean = (xs: number[]) => (xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
       const avgCost = mean(p.unit_costs)
       const minCost = p.unit_costs.length > 0 ? Math.min(...p.unit_costs) : 0
@@ -310,7 +343,7 @@ async function build() {
         price_now_live: livePrice != null,
         price_now_usd: Math.round(priceNowUsd * 100) / 100,
         cogs_unit: cogsUnit != null ? Math.round(cogsUnit * 100) / 100 : null, // what COGS% is worked out from (USD)
-        cogs_source: google ? (cogsUnit != null ? "usadrop" : "none") : "shipgoods",
+        cogs_source: google ? (cogsUnit != null ? "usadrop" : udPrices.error ? "unread" : "none") : "shipgoods", // unread = the prices couldn't be read
         quote_price: p.quote_price,
         orders: p.orders,
         last_order_date: p.last_order_date,
@@ -322,6 +355,11 @@ async function build() {
       }
     })
 
+    // Prices not read: no Google store has a right COGS%. Those stores keep their lines from the last good copy, with a
+    // warning on the page (audit, 22 Dec 2026: a half-read list was saved and shown for over an hour)
+    const failed = udPrices.error ? GOOGLE_STORES : usadrop.failed
+    const last = failed.length ? ((await loadLastGood()) || lastGood?.body || null) : null
+    const { products: supplierProducts, unread } = keepUnreadStores(readProducts, failed, last as LastCopy<(typeof readProducts)[number]> | null, now.getTime())
     supplierProducts.sort((a, b) => b.total_qty - a.total_qty)
 
     // Summary stats
@@ -340,19 +378,15 @@ async function build() {
     const cogsBelow = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct < 28)
     // The sidebar number (owner, 18 Dec 2026: "it says 32 products with COGS above 32% but side bar says 37"): exactly the
     // list on Supplier Costs, i.e. its open lines (a ticked line is left out, like on the page)
-    const listKeys = cogsHighTodos(supplierProducts as unknown as Parameters<typeof cogsHighTodos>[0]).map((t) => t.key)
-    const { data: doneRows } = listKeys.length
-      ? await getServiceClient().from("todos").select("auto_key").eq("source", "auto").eq("done", true).in("auto_key", listKeys)
-      : { data: [] as { auto_key: string }[] }
-    const doneSet = new Set((doneRows || []).map((r) => String(r.auto_key)))
-    const cogsListOpen = listKeys.filter((k) => !doneSet.has(k)).length
+    const cogsListOpen = await openCogsCount(supplierProducts)
 
     return NextResponse.json({
       invoices: invoices.sort((a, b) => b.date.localeCompare(a.date)),
       products: supplierProducts,
-      usadrop_errors: usadrop.errors, // a store whose USAdrop orders couldn't be read: its products may be missing
+      usadrop_errors: [...usadrop.errors, ...(udPrices.error ? [`USAdrop prices: ${udPrices.error}`] : [])],
+      usadrop_unread: unread, // store → when its shown lines were read (last good copy); null = its products may be missing
       summary: {
-        total_invoices_30d: invoices.length,
+        total_invoices_30d: invoices.filter((inv) => inv.amount >= 0).length, // credits are not invoices; they do come off the totals
         total_invoiced_30d: Math.round(totalInvoiced30d * 100) / 100,
         total_invoiced_7d: Math.round(totalInvoiced7d * 100) / 100,
         discrepancies: pendingDiscrepancies.length,

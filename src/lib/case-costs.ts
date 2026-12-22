@@ -25,6 +25,7 @@ import { isNewQuote } from "./sale-cap"
 import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
+import { costCaseChecked } from "./supplier-guards"
 
 export const COST_LIMIT_PCT = 32
 const TARGET = 0.30
@@ -46,6 +47,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   // USAdrop quotes in their Google Sheet now (17 Dec 2026): their new answers first, so quoted products drop off the alert
   const sheetIn = await importSheetQuotes().catch((e) => { errors.push(`USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}`); return null })
   if (sheetIn?.problems.length) errors.push(...sheetIn.problems.slice(0, 20).map((p) => `USAdrop's sheet ${p}`))
+  if (sheetIn?.cogs_error) errors.push(`USAdrop's sheet: quotes saved, listing costs not updated: ${sheetIn.cogs_error}`)
   // New quotes reach COGS, price rules and Product Actions now, the same as the "Import sheet" button (quotations route).
   // Audit, 20 Dec 2026: the 2-hourly import left them waiting for the caches to run out, and the price list read just
   // below could still be its 60-second copy from before the import.
@@ -66,6 +68,9 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     usadropProductUnits(day(Date.now() - 30 * 86400000), day(Date.now())).catch((e) => { errors.push(`USAdrop units: ${e instanceof Error ? e.message : String(e)}`); return null }),
     usadropProductUnits(day(Date.now() - 7 * 86400000), day(Date.now())).catch(() => null),
   ])
+  // Stores that couldn't be (fully) read this run: their open cases stay open (audit, 22 Dec 2026)
+  const unread = new Set<string>(sold30?.failed || [])
+  if (sold30) errors.push(...sold30.errors.map((e) => `USAdrop units: ${e}`))
   const quotes = await fetchUsadropQuotes().catch((e) => { errors.push(`USAdrop quotes: ${e instanceof Error ? e.message : String(e)}`); return null })
 
   // ---- Google stores (USAdrop) ----
@@ -75,9 +80,10 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     const week = new Map((sold7?.products || []).filter((p) => p.store === store).map((p) => [norm(p.title), p]))
     if (!sold.size) continue
     const { products, error } = await fetchLiveProducts(store)
-    if (error) errors.push(error)
+    if (error) { errors.push(error); unread.add(store) }
     const cur = STORE_CURRENCY[store] || "USD"
     const rate = cur === "USD" ? 1 : rates ? (rates as unknown as Record<string, number>)[cur] : null
+    if (!rate) unread.add(store) // no exchange rate: no cost share to judge
     for (const lp of products) {
       const s = sold.get(norm(lp.title))
       if (!s) continue // only products we're selling (last 30 days)
@@ -123,7 +129,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     for (const store of Object.keys(LIVE_STORES)) {
       if (STOPPED_STORES[store] || !hasSwitched(sw, store)) continue
       const { products, error } = await fetchLiveProducts(store)
-      if (error) { errors.push(error); continue }
+      if (error) { errors.push(error); unread.add(store); continue }
       for (const lp of products) {
         const unit = byId.get(`${store}|${lp.id}`)
         const old = oldQuoteFor(store, lp.url)
@@ -146,6 +152,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   }
 
   // ---- Lumé and other ShipGoods stores: ShipGoods' billed cost (supplier-data) ----
+  let shipgoodsOk = false // only after a fresh answer: a failed or old one can't close a case (audit, 22 Dec 2026)
   try {
     const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
     const j = (await res.json().catch(() => null)) as (NonNullable<IssueInput["supplier"]> & { stale?: boolean; error?: string }) | null
@@ -160,6 +167,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
           { k: "Cost share", v: `${p.pct}%` }, ...(p.cost30 != null ? [{ k: "Needs", v: `$${p.cost30.toFixed(2)} or less` }] : []),
         ] })
       }
+      shipgoodsOk = true
     }
   } catch (e) { errors.push(`ShipGoods costs: ${e instanceof Error ? e.message : String(e)}`) }
 
@@ -195,7 +203,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     if (agreed > 0) continue
     if (want.has(c.key)) continue
     const mode = c.fields.find((f) => f.k === "Mode")?.v
-    if (c.supplier === "usadrop" && (mode === "shipgoods" ? !upOk : !usadropOk)) continue
+    if (!costCaseChecked({ supplier: c.supplier, store: c.store, mode }, { usadropOk, pricesOk: upOk && !!pricedMap, ratesOk: !!rates, shipgoodsOk, unread })) continue
     if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
     await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with the old supplier's quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
     closed++

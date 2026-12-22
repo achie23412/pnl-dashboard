@@ -10,7 +10,7 @@ import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { usadropDailyCogs } from "@/lib/usadrop-cogs"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { loadUsadropSwitch } from "@/lib/usadrop-switch"
-import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 import { cogsSavePlan } from "@/lib/finance-guards"
 
 export type CogsRow = { date: string; store: string; cogs: number }
@@ -31,9 +31,9 @@ export async function addUsadropCogs(cogs: CogsRow[], from: string, to: string, 
     return new Set(ud.failed)
   } catch (e: unknown) {
     errors.push(`USAdrop COGS: ${e instanceof Error ? e.message : String(e)}`)
-    // Nothing read: every switched store keeps its saved days
-    const sw = await loadUsadropSwitch().catch(() => ({} as Record<string, { date: string }>))
-    return new Set(Object.keys(sw).filter((s) => sw[s].date <= to))
+    // Nothing read: every switched store keeps its saved days. Switch unreadable too: every store does (audit, 22 Dec 2026)
+    const sw = await loadUsadropSwitch().catch(() => null)
+    return new Set(sw ? Object.keys(sw).filter((s) => sw[s].date <= to) : [...Object.values(SHIPGOODS_SHOP_MAP), ...Object.keys(STORE_TIMEZONE)])
   }
 }
 
@@ -43,8 +43,12 @@ export async function addUsadropCogs(cogs: CogsRow[], from: string, to: string, 
 export async function saveDailyCogs(cogs: CogsRow[], sgOk: boolean, from: string, to: string, errors: string[], failed: Set<string> = new Set()) {
   const db = getServiceClient()
   // The cleanup list comes from the switch itself (Store Settings), so Helen Downey (not a ShipGoods shop) is cleaned too.
-  // Switch unreadable: only the ShipGoods stores, as before.
-  const sw = await loadUsadropSwitch().catch(() => ({}))
+  // Switch unreadable: save and delete nothing, the saved days stay (audit, 22 Dec 2026).
+  let sw: Awaited<ReturnType<typeof loadUsadropSwitch>>
+  try { sw = await loadUsadropSwitch() } catch (e) {
+    errors.push(`COGS not saved: ${e instanceof Error ? e.message : String(e)}`)
+    return
+  }
   const plan = cogsSavePlan(cogs, failed, Object.values(SHIPGOODS_SHOP_MAP), Object.keys(sw))
   if (plan.save.length > 0) {
     const { error } = await db.from("daily_cogs").upsert(plan.save, { onConflict: "date,store" })

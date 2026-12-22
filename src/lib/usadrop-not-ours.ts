@@ -13,7 +13,10 @@ let cache: { at: number; rows: NotOurs[] } | null = null
 
 export async function loadNotOurs(fresh = false): Promise<{ rows: NotOurs[]; set: Set<string> }> {
   if (fresh || !cache || Date.now() - cache.at > 60 * 1000) {
-    const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KEY).maybeSingle()
+    // A failed read is an error and isn't kept: an empty list made these orders USAdrop COGS again, and the next mark
+    // overwrote every earlier one (audit, 22 Dec 2026)
+    const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", KEY).maybeSingle()
+    if (error) throw new Error(error.message)
     cache = { at: Date.now(), rows: ((data?.result as { rows?: NotOurs[] } | null)?.rows || []) }
   }
   return { rows: cache.rows, set: new Set(cache.rows.map((r) => notOursKey(r.store, r.order))) }

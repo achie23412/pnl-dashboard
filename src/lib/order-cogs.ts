@@ -4,6 +4,7 @@ import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
+import { orderCost } from "@/lib/supplier-guards"
 
 export interface OrderCogsRow {
   store: string
@@ -68,13 +69,15 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
     quotedLineCosts(billingStart, billingEnd),
     usadropOrderCosts(from, to).catch((e) => ({ orders: [], missing: [], errors: [`USAdrop: ${e instanceof Error ? e.message : String(e)}`], failed: null as string[] | null })),
     loadUsadropSwitch(),
-    loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() })),
+    loadNotOurs(), // unreadable = no answer, never "no order is marked" (audit, 22 Dec 2026)
   ])
   // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
   const billedCosts = new Map<string, number>()
+  const refunded = new Set<string>() // orders with a ShipGoods refund row
   const mismatch = new Map<string, { over: number; over_usd: number; under: number; under_usd: number }>()
   for (const l of lineCosts) {
     billedCosts.set(l.order_id, (billedCosts.get(l.order_id) || 0) + l.cogs)
+    if (l.billed < 0) refunded.add(l.order_id)
     if (l.over || l.under) {
       const m = mismatch.get(l.order_id) || { over: 0, over_usd: 0, under: 0, under_usd: 0 }
       m.over += l.over; m.over_usd += l.over_usd; m.under += l.under; m.under_usd += l.under_usd
@@ -86,8 +89,8 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
     if (!store || String(o.status).toLowerCase().includes("cancel")) continue
-    const billed = billedCosts.get(o.order_id)
-    const p = billed != null && billed > 0 ? billed : priceOf(o)
+    // A fully refunded order costs $0, it doesn't go back to its full price (audit, 22 Dec 2026)
+    const p = orderCost(billedCosts.get(o.order_id), refunded.has(o.order_id), priceOf(o))
     const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
     if (day < from || day > to) continue
     // Owner, 12 Dec 2026: "from now only use USAdrop quotes". A USAdrop order is costed below from USAdrop
