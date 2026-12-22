@@ -26,7 +26,7 @@ import { loadOrderQuotes } from "./usadrop-order-quotes"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
-import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, productList, refundedLines } from "./case-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -63,7 +63,8 @@ export async function shopOrder(store: string, number: string): Promise<ShopOrde
   return null
 }
 const trackingOf = (o: ShopOrder) => (o.fulfillments || []).filter((f) => f.status !== "cancelled").flatMap((f) => (f.tracking_numbers || []).map((n) => `${f.tracking_company ? `${f.tracking_company} ` : ""}${n}`)).join(", ")
-const itemsOf = (o: ShopOrder) => (o.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ") || "-"
+const productLines = (o: ShopOrder) => (o.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title))
+const itemsOf = (o: ShopOrder) => productLines(o).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ") || "-"
 const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || fullyRefunded(o.financial_status) || allItemsRefunded(o)
 
 // ======================= W1 + W2: not shipped / tracking stuck =======================
@@ -404,6 +405,9 @@ type SgInv = Inv & { discount?: number; items?: { quantity?: number }[] }
 export async function syncCreditCases(origin: string, headers: Record<string, string>): Promise<{ items: number; errors: string[] }> {
   const errors: string[] = []
   const items: Record<Supplier, CreditItem[]> = { usadrop: [], shipgoods: [] }
+  // Every line names its product (owner, 22 Dec 2026)
+  const named = (lines: Parameters<typeof productList>[0]) => { const p = productList(lines); return p && `, ${p}` }
+  const withProduct = new Map<string, () => Promise<string>>()
   let sgInvoices: SgInv[] | null = null
   // ShipGoods: billed above its own quote (over $0.50, the whole order; owner 15 Dec 2026: no 3% part). Only when we paid MORE.
   try {
@@ -427,7 +431,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
           ? `${head}: ${short(q[0].title)}${q[0].quantity > 1 ? ` x${q[0].quantity}` : ""}, billed ${billed}, your quote ${quote} (+${usd(e)}). Quote from: ${sgSource(q[0])}`
           : q.length > 1
             ? `${head}: billed ${billed}, your quote ${quote} (+${usd(e)}): ${q.map((l) => `${short(l.title)} ${usd(l.unit_cost)} vs ${usd(l.quoted_unit || 0)}${l.quantity > 1 ? ` x${l.quantity}` : ""} (${sgSource(l)})`).join("; ")}`
-            : `${head}: billed ${billed}, your quote ${quote} (+${usd(e)})`
+            : `${head}${named((i.items || []).map((l) => ({ title: l.title, qty: l.quantity })))}: billed ${billed}, your quote ${quote} (+${usd(e)})`
         if (q.length && none.length) text += `. The other item${none.length > 1 ? "s" : ""} (${none.map((l) => short(l.title)).join(", ")}) ${none.length > 1 ? "have" : "has"} no quote and ${none.length > 1 ? "are" : "is"} not counted`
         items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text })
       }
@@ -464,7 +468,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     for (const f of await findAboveAgreed()) {
       if (f.date && f.date < FROM) continue
       const ord = f.order ? `#${String(f.order).replace(/^#/, "")} ` : ""
-      if (f.kind === "over_quote") items.usadrop.push({ key: f.key, paid: true, amount: r2(f.charged - f.agreed), text: `${ord}(${brand(f.store)}): billed ${usd(f.charged)}, your quote for this order ${usd(f.agreed)} (+${usd(f.charged - f.agreed)})` })
+      if (f.kind === "over_quote") items.usadrop.push({ key: f.key, paid: true, amount: r2(f.charged - f.agreed), text: `${ord}(${brand(f.store)})${named(f.lines)}: billed ${usd(f.charged)}, your quote for this order ${usd(f.agreed)} (+${usd(f.charged - f.agreed)})` })
       else if (f.kind === "billed") items.usadrop.push({ key: f.key, paid: true, amount: r2((f.charged - f.agreed) * (f.qty || 1)), text: `${ord}${short(f.title)} (${brand(f.store)}): billed ${usd(f.charged)}, agreed ${usd(f.agreed)} (+${usd((f.charged - f.agreed) * (f.qty || 1))}${(f.qty || 1) > 1 ? `, ${f.qty} pcs` : ""}) (your agreed price list)` })
       else items.usadrop.push({ key: f.key, paid: false, amount: null, text: `${ord}${short(f.title)} (${brand(f.store)}): quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (your agreed price list; not paid yet: please fix the quote)` })
     }
@@ -482,7 +486,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       const e = billed - quote
       if (!(e > 0.5)) continue
       const over = q.filter((l) => l.status === "over").map((l) => `${short(l.title)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)}${l.qty > 1 ? ` x${l.qty}` : ""} (${udSource(l.quote_src, l.quote_at)})`)
-      items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
+      items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)})${over.length ? "" : named(q)}: billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
   } catch (e) { errors.push(`USAdrop invoices vs quote: ${e instanceof Error ? e.message : String(e)}`) }
   // USAdrop: a PAID order (paid in USAdrop's order list, or marked paid) whose items cost more than the products' saved
@@ -538,14 +542,22 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
         if (!o || !refundedOrCancelled(so)) continue
         const shipped = (so.fulfillments || []).some((f) => f.status !== "cancelled" && f.status !== "failure" && f.status !== "error")
         if (shipped) continue
-        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)}): ${so.cancelled_at ? `cancelled on ${day(so.cancelled_at)}` : "refunded in full"} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)})${named(o.lines)}: ${so.cancelled_at ? `cancelled on ${day(so.cancelled_at)}` : "refunded in full"} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
       }
     }
   } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
   for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
     if (!c.data.credit || !c.order_number || !c.store) continue
-    items[c.supplier].push({ key: `refund:${c.id}`, paid: true, amount: null, text: `#${c.order_number} (${brand(c.store)}): ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order` })
+    const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
+    const key = `refund:${c.id}`
+    items[c.supplier].push({ key, paid: true, amount: null, text: text("") })
+    // The product, read from the Shopify order only when the line goes out (not for every old refund, every run)
+    withProduct.set(key, async () => {
+      const logged = c.fields.find((f) => f.k === "Item")?.v || ""
+      const o = await shopOrder(c.store!, c.order_number!)
+      return text(o ? productList(refundedLines(productLines(o), logged).map((l) => ({ title: l.title, variant: l.variant_title, qty: l.quantity }))) : logged === "-" ? "" : logged)
+    })
   }
   // Add what isn't on any credits message yet to this week's message. Owner (14 Dec 2026: "we only need to send it
   // once"): one order line is posted once, however it was found (invoice, pasted order quote, saved quote), and a
@@ -579,12 +591,20 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   let added = 0
   for (const s of (allErr ? [] : ["usadrop", "shipgoods"]) as Supplier[]) {
     const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
-    const fresh = items[s].filter((i) => {
+    let fresh = items[s].filter((i) => {
       const id = creditId(i.key)
       if (listed.has(id)) return false // two lines of one product in one order (other colours) both stay: only earlier posts block
       if (id.startsWith("product|")) { const pr = productOf(id)!; if (listedProducts.has(pr) || nowProducts.has(pr)) return false }
       return true
     })
+    // The product on a refund line: the order can't be read now = the line waits for the next run instead of going out
+    // without it (it's posted only once)
+    const ready: CreditItem[] = []
+    for (const i of fresh) {
+      try { ready.push({ ...i, text: (await withProduct.get(i.key)?.()) || i.text }) }
+      catch (e) { errors.push(`${i.text.split(":")[0]}: products not read, on the credits message next run (${e instanceof Error ? e.message : String(e)})`) }
+    }
+    fresh = ready
     if (!fresh.length) continue
     const week = isoWeek()
     const key = `${s}|${week}`

@@ -64,6 +64,7 @@ export type AgreedFinding = {
   // over_quote: an order billed above USAdrop's own quote for that order (owner, 12 Dec 2026: "every time we overpay")
   key: string; store: string; title: string; agreed: number; charged: number; kind: "billed" | "quoted" | "over_quote"
   order?: string; date?: string | null; qty?: number
+  lines?: { title: string; variant?: string | null; qty?: number }[] // over_quote: the products of that order
 }
 
 export async function findAboveAgreed(): Promise<AgreedFinding[]> {
@@ -95,7 +96,7 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
   for (const o of inv.orders) {
     const q = oq.get(`${o.store}|${o.order_key}`)
     const billed = Number((o as { billed_usd?: number }).billed_usd)
-    if (q && billed > 0 && isOver(billed, q.amount_usd)) out.push({ key: `slack:quote:billed:${o.store}:${o.order_key}`, store: o.store, title: (q.lines || []).map((l: { title: string }) => l.title).join(" + ").slice(0, 200), agreed: q.amount_usd, charged: r2(billed), kind: "over_quote", order: o.order_name, date: o.order_date })
+    if (q && billed > 0 && isOver(billed, q.amount_usd)) out.push({ key: `slack:quote:billed:${o.store}:${o.order_key}`, store: o.store, title: (q.lines || []).map((l: { title: string }) => l.title).join(" + ").slice(0, 200), agreed: q.amount_usd, charged: r2(billed), kind: "over_quote", lines: q.lines || [], order: o.order_name, date: o.order_date })
   }
   // Each quoted order (pasted order list), per item: quoted above the agreed price
   const billedOrders = new Set(inv.orders.map((o) => `${o.store}|${o.order_key}`))

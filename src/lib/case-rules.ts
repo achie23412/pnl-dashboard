@@ -79,3 +79,29 @@ export function keepChat<T, A extends { key: string; channel: string }>(id: stri
   for (const [k, v] of Object.entries(prev.threads || {})) if (k.startsWith(`${id}:`) && !(k in now.threads)) now.threads[k] = v
   for (const a of prev.asks || []) if (a.channel === id && !now.asks.some((x) => x.key === a.key)) now.asks.push(a)
 }
+
+// The products on a credit line, as the supplier knows them: "Chromen black/silver ×2 + Flare red" (owner, 22 Dec 2026,
+// after ShipGoods asked "Which product is it?" about "#120510 (Lumé): Not as described"). The same item twice is counted
+// once with ×2; "- LOW STOCK" is our own shop text. Nothing known = "" (the line then goes without, never a guess).
+export function productList(lines: { title?: string | null; variant?: string | null; qty?: number | null }[] | null | undefined): string {
+  const count = new Map<string, number>()
+  for (const l of lines || []) {
+    const title = String(l.title || "").split(/\s+[–—-]\s+/)[0].trim().slice(0, 70)
+    if (!title) continue
+    const variant = String(l.variant || "").replace(/\s*-\s*low stock\s*$/i, "").trim()
+    const name = variant && !/^(default title|-)$/i.test(variant) ? `${title} ${variant}` : title
+    count.set(name, (count.get(name) || 0) + (l.qty && l.qty > 0 ? l.qty : 1))
+  }
+  const all = Array.from(count.entries()).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name))
+  return all.length > 5 ? `${all.slice(0, 5).join(" + ")} and ${all.length - 5} more` : all.join(" + ")
+}
+
+// Which products of the order a refund was about: the ones the refund log names ("Chromen (black/silver); Flare"), or the
+// whole order when the log names none (a cashback has no items) or names something that isn't on the order
+export function refundedLines<L extends { title: string; variant_title?: string | null }>(lines: L[], logged: string): L[] {
+  const names = logged.split(/;\s+/).map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "-")
+  const full = (l: L) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""}`.toLowerCase()
+  const exact = lines.filter((l) => names.includes(full(l)))
+  const byTitle = exact.length ? exact : lines.filter((l) => names.some((n) => n === l.title.toLowerCase() || n.startsWith(`${l.title.toLowerCase()} (`)))
+  return byTitle.length ? byTitle : lines
+}
