@@ -228,3 +228,13 @@ test("any other failure is tried 3 times, never for hours", async () => {
   const { state } = await chain(stuck({ tries: 3, rebuilding: true, error: null }), "rebuild=1", good) // Vercel stopped it 3 times
   assert.deepEqual([left, state.finished, /too long/.test(state.error)], [[false, false, true], true, true])
 })
+
+test("Product Launch says why that competitor: its own visits and growth, never another store's", async () => {
+  const { whyStore, bestsellerLine, NOT_STRONG } = await load("src/lib/competitor-rules.ts")
+  const line = (s, others) => bestsellerLine(3, "grow.com", s, others)
+  assert.deepEqual(whyStore(line({ visits: 512000, before: 46461 }, 2), "Grow.com"), { at: null, visits: "512K", growth: "+1,002% in a month", up: true, others: 2 })
+  assert.deepEqual(whyStore(`${line({ visits: 93000, before: null })}. Potential 80/100`, "grow.com"), { at: null, visits: "93K", growth: "growth not known yet", up: false, others: 0 })
+  assert.equal(whyStore(line({ visits: 93000, before: 0 }), "grow.com").growth, "had 0 visits the month before")
+  assert.equal(whyStore(line({ visits: 93000, before: 1400 }), "second.com").at, "grow.com") // read from another store: says whose numbers they are
+  for (const x of [null, "", NOT_STRONG, "Evidence 100/100 (32 competitors)"]) assert.equal(whyStore(x, "grow.com"), null)
+})

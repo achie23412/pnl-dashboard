@@ -41,6 +41,7 @@ import { type Job } from "@/components/ListingWorkflow"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { rankLaunch, byRank, mixedByRank } from "@/lib/launch-rank"
+import { pickLine, VALIDATED, whyStore } from "@/lib/competitor-rules"
 import type { SignalTone } from "@/lib/launch-mix"
 import { near495 } from "@/lib/sale-cap"
 import { ZoomThumb } from "@/components/PhotoZoom"
@@ -72,6 +73,18 @@ const LABEL: Record<SignalTone, { background: string; color: string }> = {
 function From({ job }: { job: Job }) {
   const h = host(job.source_url)
   return h ? <a href={job.source_url} target="_blank" rel="noreferrer" className="text-[11px] whitespace-nowrap" style={{ color: "#64b5ff" }} title={`The competitor this product came from. Opens its page on ${h}`}>{h} ↗</a> : null
+}
+// Why that competitor: its visits last month and its growth, from the last competitor scan (owner, 22 Dec 2026)
+function WhyStore({ job }: { job: Job }) {
+  const w = whyStore(job.idea?.priority_reason, host(job.source_url))
+  if (!w) return null
+  return (
+    <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={`${pickLine(job.idea?.priority_reason)}\nValidated competitor: ${VALIDATED}`}>
+      {w.at && <>bestseller at {w.at} · </>}<b className="font-semibold" style={{ color: "var(--text)" }}>{w.visits}</b> visits a month
+      {w.growth && <> · <span style={w.up ? { color: "#30d158" } : undefined}>{w.growth}</span></>}
+      {w.others > 0 && <> · bestseller at {w.others} more</>}
+    </span>
+  )
 }
 const titleOf = (j: Job) => j.after?.title || j.before?.title || j.source_url
 
@@ -838,6 +851,7 @@ export default function ProductLaunchPage() {
                             {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
                           </span>}
                           <span className="md:ml-1"><From job={j} /></span>
+                          <WhyStore job={j} />
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 ml-auto">

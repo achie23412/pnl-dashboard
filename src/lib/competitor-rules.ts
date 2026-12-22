@@ -102,6 +102,14 @@ export function pickSource(reason: string | null | undefined): PickSource | null
   return { rank: Number(m[1]), domain: m[2], visits: m[3], growth, up: growth.startsWith("+"), others: Number(m[6] || also?.[1] || 0) }
 }
 
+// Why this competitor, next to its link on Product Launch (owner, 22 Dec 2026: "also show why that competitor: high
+// monthly volume, MoM"). at = only when the numbers are of another store than the link (the product was read from a second
+// competitor): numbers are never shown next to a store they don't belong to
+export function whyStore(reason: string | null | undefined, linkHost: string): { at: string | null; visits: string; growth: string; up: boolean; others: number } | null {
+  const s = pickSource(reason)
+  return s && { at: s.domain === linkHost.toLowerCase() ? null : s.domain, visits: s.visits, growth: s.growth.replace(/ \(was [^)]*\)$/, ""), up: s.up, others: s.others }
+}
+
 // A real brand's product (or its model name) in a title: never picked. The owner's rule is "no real brands"; the list is
 // ours: names that can't mean anything else (not "mango", "roman", "joseph"). bylainy.com's top 3 on 22 Dec 2026 were
 // On's Cloudtilt, Salomon's XT-6 and Birkenstock's Boston.
