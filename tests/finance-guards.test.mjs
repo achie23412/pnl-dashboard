@@ -3,7 +3,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { cogsSavePlan, billedSummary, roasOf, shopDay } from "../src/lib/finance-guards.ts"
+import { cogsSavePlan, billedSummary, paidForOrder, roasOf, shopDay } from "../src/lib/finance-guards.ts"
+import { STORE_TIMEZONE } from "../src/lib/constants.ts"
 
 const SG = ["LUMEGLASSES", "Blinky", "Walsh & Farley", "Carter & Collins", "Susan & Allen"]
 const SWITCHED = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -72,4 +73,23 @@ test("the pages and reports that show refunds next to ROAS take them from sales 
   assert.match(src("app/insights/page.tsx"), /roas: roasOf\(p\.sales_revenue, spend\)/)
   for (const f of ["lib/coach-report.ts", "lib/coach-report-image.tsx", "lib/coach-hub.ts", "app/profit-loss/page.tsx", "app/insights/page.tsx", "app/daily-report/page.tsx", "app/page.tsx", "lib/page-guides.ts"])
     assert.doesNotMatch(src(f), /net \/ [ar]\.ad|[rR]efunds?\) ?[\/÷] ?(tot\.)?(ad )?spend|ROAS = net/, f)
+})
+
+test("revenue is what the customer paid: an item added after checkout, never paid and removed, doesn't count", () => {
+  assert.equal(paidForOrder(128.06, 64.35), 64.35) // W&F #1274, 21 Dec 2026
+  assert.equal(paidForOrder(101.66, 101.66), 101.66) // paid in full; a later refund is its own line, not taken off here
+  assert.equal(paidForOrder(49.95, 0), 49.95) // payment still pending: the order total, as before
+  assert.equal(paidForOrder(49.95, null), 49.95)
+  assert.equal(paidForOrder(0, 0), 0)
+  const src = readFileSync(new URL("../src/lib/shopify-direct.ts", import.meta.url), "utf8")
+  assert.match(src, /totalReceivedSet \{ shopMoney \{ amount \} \}/)
+  assert.doesNotMatch(src, /revenue \+= Number\(o\.totalPriceSet/)
+})
+
+test("Susan & Allen's ad spend is on the shop's own day (Mountain time), like its sales", () => {
+  const tz = STORE_TIMEZONE["Susan & Allen"]
+  assert.equal(tz, "America/Denver")
+  // 07:30 in Amsterdam on 22 Dec is still 23:30 on 21 Dec in the shop; 08:30 is the new day
+  assert.equal(shopDay("2026-12-22T06:30:00Z", tz), "2026-12-21")
+  assert.equal(shopDay("2026-12-22T07:30:00Z", tz), "2026-12-22")
 })

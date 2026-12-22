@@ -5,6 +5,11 @@
 // Loss page, the P&L picture for Kevin / OAK and Insights used (sales − refunds) ÷ ad spend, copied from the Ascend sheet.
 export const roasOf = (sales: number, adSpend: number): number | null => (adSpend > 0 ? sales / adSpend : null)
 
+// What the customer really paid for an order, before refunds (owner, 22 Dec 2026: "fix both"). Shopify's order total still
+// holds an item that was added after checkout, never paid and taken off again: W&F #1274 counted €128.06, paid €64.35.
+// Nothing received yet (payment still pending) keeps the order total, as before.
+export const paidForOrder = (total: number, received: number | null | undefined): number => (Number(received) > 0 ? Number(received) : total)
+
 export type CogsDay = { date: string; store: string; cogs: number }
 
 // Daily COGS save (P&L, Cashflow, Real Results read daily_cogs). A store whose USAdrop orders couldn't be read has

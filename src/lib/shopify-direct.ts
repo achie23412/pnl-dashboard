@@ -3,6 +3,7 @@
 // timezone), like Shopify admin. Amounts are in the store's currency (shopMoney).
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
+import { paidForOrder } from "./finance-guards"
 
 const API = "2026-10"
 
@@ -35,6 +36,7 @@ const ORDERS_Q = `query($q: String!, $after: String) {
     nodes {
       legacyResourceId createdAt test cancelledAt displayFinancialStatus
       totalPriceSet { shopMoney { amount } }
+      totalReceivedSet { shopMoney { amount } }
       refunds(first: 5) { legacyResourceId createdAt totalRefundedSet { shopMoney { amount } } transactions(first: 2) { nodes { kind status amountSet { shopMoney { amount } } } } }
     }
     pageInfo { hasNextPage endCursor }
@@ -48,6 +50,7 @@ type OrderNode = {
   cancelledAt: string | null
   displayFinancialStatus: string | null
   totalPriceSet: { shopMoney: { amount: string } }
+  totalReceivedSet: { shopMoney: { amount: string } } | null
   refunds: {
     legacyResourceId: string; createdAt: string; totalRefundedSet: { shopMoney: { amount: string } }
     transactions?: { nodes: { kind: string; status: string; amountSet: { shopMoney: { amount: string } } }[] }
@@ -82,10 +85,11 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
       // A cancelled order that was never paid isn't a sale; a paid one counts and its refund is
       // subtracted below, like Shopify's own sales report
       const unpaidCancel = !!o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || "")
-      if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(Number(o.totalPriceSet.shopMoney.amount) || 0)])
+      const paid = paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0)
+      if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(paid)])
       if (inRange(created) && !unpaidCancel) {
         const e = byDate.get(created) || { revenue: 0, orders: 0 }
-        e.revenue += Number(o.totalPriceSet.shopMoney.amount) || 0
+        e.revenue += paid
         e.orders += 1
         byDate.set(created, e)
       }

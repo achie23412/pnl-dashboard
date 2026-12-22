@@ -116,12 +116,15 @@ export const STORE_SHEET_TAB: Record<string, string> = {
   Blinky: "Launch Sheet - EUROPE",
 }
 
+// The time zone set in each Shopify shop: sales are counted on the shop's own day, so ad spend must use the same one.
+// Susan & Allen's shop is on Mountain time (Shopify ianaTimezone). It said New York here until 22 Dec 2026, so two hours
+// of ad spend a day landed on the day before (21 Dec: €365.75 instead of €380.21).
 export const STORE_TIMEZONE: Record<string, string> = {
   LUMEGLASSES: "America/New_York",
   Blinky: "Europe/Amsterdam",
   "Walsh & Farley": "Europe/Dublin",
   "Carter & Collins": "Europe/London",
-  "Susan & Allen": "America/New_York",
+  "Susan & Allen": "America/Denver",
   "Helen Downey": "Australia/Sydney",
 }
 

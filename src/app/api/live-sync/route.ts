@@ -70,8 +70,9 @@ async function syncShopify() {
 async function syncGoogle() {
   // Direct API only: Windsor's cached copy runs hours behind and has its own call limits
   if (!(await googleAdsDirectConfigured().catch(() => false))) return { ok: false, notes: ["Google Ads API not connected (Store Settings)"] }
-  // 7 days (same 4 reads as 3 days): the data refresh no longer reads Google while this works, so this catches late changes
-  const spend = await fetchGoogleAdsSpendDirect(day(6), day(0))
+  // 30 days, like the data refresh (still 4 reads, one per account): the refresh no longer reads Google while this works,
+  // so this catches late changes, and it moved Susan & Allen's December to the shop's own days (22 Dec 2026)
+  const spend = await fetchGoogleAdsSpendDirect(day(30), day(0))
   if (spend.length) {
     const { error } = await getServiceClient().from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
     if (error) return { ok: false, notes: [`Spend save: ${error.message}`] }
