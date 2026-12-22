@@ -3,6 +3,7 @@ import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
 import { recomputeOpportunities, selectAll, selectAllFast, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
 import { patternSummary, type CompetitorProduct } from "@/lib/opportunity-engine"
+import { ENGLISH_MARKETS } from "@/lib/competitor-rules"
 
 // 300 s: while the full competitor scan writes, loading every idea can take longer than 60 s (16 Dec 2026)
 export const maxDuration = 300
@@ -38,7 +39,7 @@ const getPatterns = unstable_cache(
   { revalidate: 3600, tags: [PATTERNS_TAG] },
 )
 
-const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority,evidence_score,commercial_score,competitor_count,season,event_label,event_date,launch_by,timing_source,markets,target_store,source_url,catalogue_match,notes,competitor_count_at_decision,adapt_checks,last_import_job_id,first_observed,last_observed,created_at,updated_at,competitor_domains,first_source_url"
+const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority,priority_reason,evidence_score,commercial_score,competitor_count,season,event_label,event_date,launch_by,timing_source,markets,target_store,source_url,catalogue_match,notes,competitor_count_at_decision,adapt_checks,last_import_job_id,first_observed,last_observed,created_at,updated_at,competitor_domains,first_source_url"
 
 // "To review" grew from ~1.6k to ~47k ideas after the full scan of 16 Dec 2026 (409k competitor products). Sending every
 // idea (tens of MB, over Vercel's 4.5 MB answer limit) and drawing it froze the owner's browser ("my whole iMac is
@@ -50,8 +51,9 @@ const REVIEW = ["new", "under_review"]
 // 4.5 MB limit, and then Product Ideas, the Full process and Refill didn't load (audit, 20 Dec 2026). The newest
 // REJECTED_CAP are sent; the tab count stays the real number, as for "To review".
 const REJECTED_CAP = 1000
-// The markets each Google store sells to (as the planner's PLANNER_STORES)
-const STORE_MARKETS: Record<string, string[]> = { "Walsh & Farley": ["IE"], "Carter & Collins": ["UK", "GB"], "Susan & Allen": ["US"], "Helen Downey": ["AU"] }
+// Per store: the top STORE_CAP of every English-speaking market (lib/competitor-rules.ts)
+const STORE_CAP = 2000
+const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const TAB_STATUSES: Record<string, string[]> = {
   review: REVIEW,
   approved: ["approved"],
@@ -72,8 +74,8 @@ async function topReview(db: Db, cap: number, apply?: (q: any) => any) {
       q = pr ? q.eq("priority", pr) : q.is("priority", null)
       if (apply) q = apply(q)
       const { data, error } = await q
+        .order("evidence_score", { ascending: false, nullsFirst: false }) // the strongest competitors' bestsellers first
         .order("commercial_score", { ascending: false, nullsFirst: false })
-        .order("evidence_score", { ascending: false, nullsFirst: false })
         .order("id")
         .range(off, off + want - 1)
       if (error) throw new Error(error.message)
@@ -99,16 +101,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
     }
   }
-  // ?store=<Google store> → that store's own top ideas to review: picked for it, or for no store yet and in its market.
+  // ?store=<Google store> → the top ideas to review for that store: meant for it, or from any English-speaking market.
   // The Full process, Refill and Plan the next upload ask this per store (audit, 20 Dec 2026): the main list holds the top
   // 1,000 of every market together, so a smaller market (IE, AU) got "Only N strong candidates" while thousands of its
   // own ideas were left out.
   const forStore = req.nextUrl.searchParams.get("store")
   if (forStore) {
-    const mk = STORE_MARKETS[forStore]
-    if (!mk) return NextResponse.json({ error: `Unknown store "${forStore}"` }, { status: 400 })
+    if (!GOOGLE_STORES.includes(forStore)) return NextResponse.json({ error: `Unknown store "${forStore}"` }, { status: 400 })
     try {
-      const rows = await topReview(db, REVIEW_CAP, (qq) => qq.or([`target_store.eq."${forStore}"`, ...mk.map((m) => `and(target_store.is.null,markets.cs.{${m}})`)].join(",")))
+      const rows = await topReview(db, STORE_CAP, (qq) => qq.not("category", "is", null).or(`target_store.eq."${forStore}",markets.ov.{${ENGLISH_MARKETS.join(",")}},markets.eq.{}`))
       return NextResponse.json({ opportunities: rows.map(lighten) })
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

@@ -3,7 +3,8 @@
 // The daily scan reads each competitor's newest 60 products and 30 best sellers, so a product that drops out of that
 // window can't be told apart from one the competitor deleted (monvaline.com's loafers were last seen 7 Dec and were
 // still an idea on 17 Dec). Only the product page itself says whether it's still there.
-// - linksOf: the idea's links, the chosen one first, then the most recently seen
+// - linksOf: the idea's links, the chosen one first, then its strong competitors' bestsellers, best first (owner, 22 Dec
+//   2026: never a small store's product instead). An idea from before that rule: the most recently seen first
 // - checkIdeaLinks: the first live link per idea; an idea whose every link is gone is set to Rejected with the reason
 //   (it comes back by itself when 2+ more competitors list it: shouldResurface in opportunity-db.ts)
 import { getServiceClient } from "@/lib/supabase"
@@ -11,7 +12,7 @@ import { checkProductLink, type LinkState } from "@/lib/listing-workflow"
 import { setStatus } from "@/lib/opportunity-db"
 import type { OppStatus } from "@/lib/opportunity-engine"
 
-type Ev = { url?: string | null; last_seen?: string | null; bestseller_rank?: number | null }
+type Ev = { url?: string | null; last_seen?: string | null; bestseller_rank?: number | null; visits?: number }
 type IdeaRow = { id: number; status: OppStatus; title: string; source_url: string | null; evidence: Ev[] | null }
 export type LinkCheck = { domain: string; state: LinkState; status: number }
 export type IdeaLink = { id: number; title: string; state: "live" | "gone" | "unknown"; url: string | null; checked: LinkCheck[]; rejected?: boolean }
@@ -24,8 +25,9 @@ const MAX_LINKS = 6 // links tried per idea (most ideas are live on the first)
 const REJECTABLE: OppStatus[] = ["new", "under_review", "approved", "failed"]
 
 export function linksOf(o: { source_url: string | null; evidence: Ev[] | null }): string[] {
-  const ev = (o.evidence || []).filter((e) => e?.url).slice()
-    .sort((a, b) => String(b.last_seen || "").localeCompare(String(a.last_seen || "")) || (a.bestseller_rank ?? 999) - (b.bestseller_rank ?? 999))
+  const all = (o.evidence || []).filter((e) => e?.url)
+  const strong = all.filter((e) => e.visits != null)
+  const ev = strong.length ? strong : all.slice().sort((a, b) => String(b.last_seen || "").localeCompare(String(a.last_seen || "")) || (a.bestseller_rank ?? 999) - (b.bestseller_rank ?? 999))
   const seen = new Set<string>()
   const out: string[] = []
   for (const u of [o.source_url, ...ev.map((e) => e.url)]) {
@@ -80,7 +82,7 @@ export async function checkIdeaLinks(ids: number[], opts: { reject?: boolean; bu
       const item: IdeaLink = { id: o.id, title: o.title, ...r }
       if (r.state === "gone" && opts.reject !== false && REJECTABLE.includes(o.status)) {
         try {
-          await setStatus(db, o.id, "rejected", `Gone: no competitor sells it any more. Every product link is offline (checked ${day}): ${goneReason(r.checked)}.`, {}, [o.status])
+          await setStatus(db, o.id, "rejected", `Gone: every product link is offline (checked ${day}): ${goneReason(r.checked)}.`, {}, [o.status])
           item.rejected = true
         } catch { /* its status changed meanwhile */ }
       }

@@ -9,10 +9,9 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { currencyForMarkets } from "@/lib/opportunity-engine"
 import type { SourceProduct } from "@/lib/shopify-import"
 import { readCatalogue } from "@/lib/own-catalogue"
+import { readBestsellers } from "@/lib/best-selling"
 
 const NEWEST_LIMIT = 60
-const BESTSELLER_LIMIT = 30
-const BESTSELLER_HANDLES = ["best-sellers", "bestsellers", "best-seller", "bestseller", "best-selling"]
 const CONCURRENCY = 3
 const OWN_PAGES = 40 // every product of our stores (was 4 pages = the first 1,000; audit, 20 Dec 2026)
 
@@ -64,7 +63,7 @@ async function getJson<T>(url: string): Promise<T | null> {
   }
 }
 
-function toScanProduct(p: FeedProduct, rank: number | null) {
+function toScanProduct(p: FeedProduct) {
   const prices = (p.variants || []).map((v) => Number(v.price)).filter((n) => n > 0)
   const cmps = (p.variants || []).map((v) => Number(v.compare_at_price)).filter((n) => n > 0)
   const tags = Array.isArray(p.tags) ? p.tags : (p.tags || "").split(",").map((t) => t.trim()).filter(Boolean)
@@ -79,28 +78,21 @@ function toScanProduct(p: FeedProduct, rank: number | null) {
     price: prices.length ? Math.min(...prices) : null,
     compare_at_price: cmps.length ? Math.max(...cmps) : null,
     published_at: p.published_at || null,
-    bestseller_rank: rank,
+    bestseller_rank: null,
   }
 }
 
 async function scanCompetitor(c: CompetitorRow, host: string) {
   const newest = await getJson<{ products: FeedProduct[] }>(`https://${host}/products.json?limit=${NEWEST_LIMIT}`)
   if (!newest) return null
-  let best: FeedProduct[] = []
-  for (const h of BESTSELLER_HANDLES) {
-    const r = await getJson<{ products: FeedProduct[] }>(`https://${host}/collections/${h}/products.json?limit=${BESTSELLER_LIMIT}`)
-    if (r?.products?.length) {
-      best = r.products
-      break
-    }
-  }
+  const best = await readBestsellers(host)
   // The product feed has no currency and /cart.js is blocked cross-origin, so
   // currency is taken from the competitor's market and marked as assumed.
   const markets = (c.markets || []).map((m) => m.toUpperCase())
   const currency = currencyForMarkets(markets)
   const products = [
-    ...best.map((p, i) => toScanProduct(p, i + 1)),
-    ...(newest.products || []).map((p) => toScanProduct(p, null)),
+    ...(best || []),
+    ...(newest.products || []).map(toScanProduct),
   ]
   return {
     domain: host,
@@ -108,6 +100,7 @@ async function scanCompetitor(c: CompetitorRow, host: string) {
     markets,
     currency,
     currency_assumed: true,
+    ranked: !!best,
     products,
   }
 }

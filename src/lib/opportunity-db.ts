@@ -10,12 +10,18 @@ import {
   type EventLite,
   type OppStatus,
 } from "@/lib/opportunity-engine"
-import { resurfaceIdeas, fillStores, removeStaleIdeas } from "@/lib/idea-rebuild"
+import { resurfaceIdeas, fillStores, removeStaleIdeas, markNotStrong } from "@/lib/idea-rebuild"
+import { strongStores, type StoreVisits } from "@/lib/competitor-rules"
 
 export type Db = ReturnType<typeof getServiceClient>
 
 // Competitor products considered "current" for recommendations.
 export const ACTIVE_WINDOW_DAYS = 45
+// A place in a store's bestsellers counts for this many days after it was read
+export const RANK_DAYS = 4
+// Rebuild the ideas only when the bestsellers of at least this share of the strong competitors are read (93% could be
+// read in the test of 22 Dec 2026)
+export const MIN_RANKED = 0.5
 
 // `key` = a unique column (e.g. "id") to page in a fixed order: without one the database may return
 // rows in a different order per page, so some are skipped and others counted twice.
@@ -108,17 +114,25 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   const t0 = Date.now()
   const mark = async (phase: string) => { try { await onPhase?.(`${phase} (${Math.round((Date.now() - t0) / 1000)} s)`) } catch { /* marks are optional */ } }
   const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
-  const [products, own, events, existing] = await Promise.all([
+  const [products, own, events, existing, stores_] = await Promise.all([
     selectAllFast<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since)),
     selectAll<OwnProduct>(db, "own_products", "store,shopify_product_id,title,product_type", undefined, "id"),
     loadEvents(db),
     selectAll<OppRow>(db, "opportunities", "id,cluster_key,status,evidence,competitor_count,competitor_count_at_decision,target_store,notes", undefined, "id"),
+    selectAll<StoreVisits & { domain: string | null; store_url: string | null; status: string | null }>(db, "competitors", "domain,store_url,status,monthly_visits,last_full_month_visits,prior_month_visits", undefined, "id"),
   ])
+  // Ideas come only from strong competitors' bestsellers. Too few of those read (first run, or the stores block us) = the
+  // list stays as it is and the run says why, instead of emptying it
+  const strong = strongStores(stores_)
+  const fresh = new Date(Date.now() - RANK_DAYS * 86400000).toISOString().slice(0, 10)
+  const ranked = new Set(products.filter((p) => p.bestseller_rank != null && p.last_seen >= fresh && strong.has(p.competitor_domain)).map((p) => p.competitor_domain))
+  if (!strong.size) throw new Error("No competitor has 20K+ visits saved, so there is nothing to pick from. The ideas stay as they were; check the TrendTrack sync on Competitors.")
+  if (ranked.size < strong.size * MIN_RANKED) throw new Error(`Bestsellers read for only ${ranked.size} of ${strong.size} strong competitors. The ideas stay as they were; the next full scan reads the rest.`)
   // The Product Ideas page shows a summary of all ~74k competitor products: saved here once per rebuild, so the page
   // reads one row instead of every product (that took over 60 s after each deploy; owner, 11 Dec 2026: "bulletproof")
   await mark(`read ${products.length} competitor products`)
   await savePatternSummary(db, products).catch(() => {})
-  const drafts = buildOpportunities({ products, own, events })
+  const drafts = buildOpportunities({ products: products.map((p) => (p.bestseller_rank != null && p.last_seen < fresh ? { ...p, bestseller_rank: null } : p)), own, events, strong })
   await mark(`built ${drafts.length} ideas`)
   const comeBack = new Map<number, string>() // rejected ideas that come back, with the line for their history
   const stores: { id: number; store: string }[] = []
@@ -247,6 +261,10 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   // are removed so the list stays current. Anything you acted on stays.
   const stale = existing.filter((e) => !claimed.has(e.id) && e.status === "new" && !(e.notes || "").trim()).map((e) => e.id)
   const removed = await removeStaleIdeas(db, stale)
+  // Everything else that isn't a strong bestseller (approved, in the importer, a draft …) stays, and says so: Product
+  // Launch puts it last
+  const gone = new Set(stale)
+  await markNotStrong(db, existing.filter((e) => !claimed.has(e.id) && !gone.has(e.id) && e.status !== "rejected").map((e) => e.id))
   return { created: inserts.length, updated: updates.length, resurfaced: resurfaced.length, removed: removed.length, total: drafts.length }
 }
 

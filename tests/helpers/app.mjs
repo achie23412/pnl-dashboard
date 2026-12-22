@@ -1,8 +1,8 @@
 // Lets a test run the real server code ("@/..." imports) with a fake database and fake Shopify: nothing leaves this
 // computer. stub(module, names) replaces a module; each name then calls app[name], which the test fills in.
 // Import this first, then `await load("src/...")`.
-import { registerHooks } from "node:module"
-import { existsSync } from "node:fs"
+import { createRequire, registerHooks } from "node:module"
+import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const ROOT = process.env.APP_ROOT ? pathToFileURL(`${process.env.APP_ROOT}/`).href : new URL("../../", import.meta.url).href
@@ -20,6 +20,12 @@ registerHooks({
     return next(hit || (/^next\/\w+$/.test(spec) ? `${spec}.js` : spec), ctx)
   },
   load(url, ctx, next) {
+    // A page component (.tsx): Node can't read JSX itself
+    if (url.startsWith("file:") && url.endsWith(".tsx")) {
+      const ts = createRequire(import.meta.url)("typescript")
+      const { outputText } = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), { compilerOptions: { module: "ESNext", target: "ES2022", jsx: "react-jsx" } })
+      return { format: "module", shortCircuit: true, source: outputText }
+    }
     if (!url.startsWith("stub:")) return next(url, ctx)
     return { format: "module", shortCircuit: true, source: stubs.get(url.slice(5)).map((n) => `export const ${n} = (...a) => globalThis.__app[${JSON.stringify(n)}](...a)`).join("\n") }
   },

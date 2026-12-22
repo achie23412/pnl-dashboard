@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { safeHref } from "@/lib/safe-href"
-import { isFastGrower } from "@/lib/competitor-rules"
+import { isFastGrower, isStrongPick, pickLine, shortVisits } from "@/lib/competitor-rules"
 import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
@@ -35,6 +35,7 @@ interface Evidence {
   last_seen: string
   published_at: string | null
   bestseller_rank: number | null
+  visits?: number
 }
 
 interface Opportunity {
@@ -518,7 +519,7 @@ export default function OpportunitiesPage() {
     <PageShell
       title="Product Ideas"
       breadcrumb="Front End → Product Ideas"
-      description="Exactly what to list: products our competitors sell that we don't, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
+      description="Exactly what to list: the bestsellers of strong competitors that we don't sell, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startFullScan} disabled={!!full?.running || setupNeeded}>
           {full?.running ? `Scanning all competitors… batch ${full.round || 1}` : "Scan all competitors now"}
@@ -776,8 +777,8 @@ function OpportunityCard(props: {
             )}
             {o.status !== "new" && <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>}
           </div>
-          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-            {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100
+          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }} title={`Sold by ${o.competitor_count} tracked store${o.competitor_count === 1 ? "" : "s"} · Evidence ${o.evidence_score ?? "—"}/100 · Potential ${o.commercial_score ?? "—"}/100`}>
+            {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {isStrongPick(o.priority_reason) ? <span style={{ color: "var(--green)" }}>{pickLine(o.priority_reason)}</span> : <>{o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100</>}
           </div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {o.event_label || o.season || "No season"}
@@ -927,7 +928,7 @@ function OpportunityCard(props: {
                     </td>
                     <td className="py-1 pr-2">
                       <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{e.title}</a>
-                      <span style={{ color: "var(--text-dim)" }}> · {e.competitor_name || e.competitor_domain}</span>
+                      <span style={{ color: "var(--text-dim)" }}> · {e.competitor_name || e.competitor_domain}{e.visits != null ? ` · ${shortVisits(e.visits)} visits a month` : ""}</span>
                     </td>
                     <td className="py-1 pr-2 text-right tabular-nums" style={{ color: "var(--text)" }}>{money(e.price, e.currency, e.currency_assumed)}</td>
                     <td className="py-1 pr-2 text-right" style={{ color: "var(--text-muted)" }}>{e.bestseller_rank ?? "—"}</td>

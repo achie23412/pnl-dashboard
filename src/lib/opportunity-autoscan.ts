@@ -3,16 +3,18 @@
 // refreshed every few days without anyone pressing a button. Also refreshes
 // our own Google stores' catalogues (once a day) and rebuilds opportunities so
 // season timing and scores move with the date.
+// Per store: its real bestsellers (lib/best-selling.ts) and its 60 newest products. Strong competitors
+// (lib/competitor-rules.ts) go first, every day: products are only picked from their bestsellers (owner, 22 Dec 2026).
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { currencyForMarkets } from "@/lib/opportunity-engine"
 import { recomputeOpportunities, selectAll, type Db } from "@/lib/opportunity-db"
 import { readCatalogue, ownIsDue } from "@/lib/own-catalogue"
+import { readBestsellers } from "@/lib/best-selling"
+import { strongStores, type StoreVisits } from "@/lib/competitor-rules"
 import { ingestScan, type ScanCompetitor, type OwnScan, type ScanProduct } from "@/lib/opportunity-ingest"
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 const NEWEST_LIMIT = 60
-const BESTSELLER_LIMIT = 30
-const BESTSELLER_HANDLES = ["best-sellers", "bestsellers"]
 const CONCURRENCY = 6
 const OWN_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 
@@ -38,7 +40,7 @@ async function getJson<T>(url: string): Promise<{ data: T | null; status: number
   }
 }
 
-function toScanProduct(p: FeedProduct, rank: number | null): ScanProduct {
+function toScanProduct(p: FeedProduct): ScanProduct {
   const prices = (p.variants || []).map((v) => Number(v.price)).filter((n) => n > 0)
   const cmps = (p.variants || []).map((v) => Number(v.compare_at_price)).filter((n) => n > 0)
   const tags = Array.isArray(p.tags) ? p.tags : (p.tags || "").split(",").map((t) => t.trim()).filter(Boolean)
@@ -53,11 +55,11 @@ function toScanProduct(p: FeedProduct, rank: number | null): ScanProduct {
     price: prices.length ? Math.min(...prices) : null,
     compare_at_price: cmps.length ? Math.max(...cmps) : null,
     published_at: p.published_at || null,
-    bestseller_rank: rank,
+    bestseller_rank: null,
   }
 }
 
-interface CompetitorRow {
+interface CompetitorRow extends StoreVisits {
   domain: string | null
   store_name: string | null
   store_url: string | null
@@ -78,6 +80,8 @@ export interface AutoScanResult {
   scanned: number
   products: number
   failed: { domain: string; status: number }[]
+  strong: number // strong competitors read in this round
+  ranked: number // of those: real bestsellers read
   blocked: number // failures with HTTP 429/403 (Shopify bot protection)
   remaining: number // competitors not scanned in the last 24h
   own: string[]
@@ -91,20 +95,25 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const started = Date.now()
   const budget = opts.budgetMs ?? 38000
   const [comps, states] = await Promise.all([
-    selectAll<CompetitorRow>(db, "competitors", "domain,store_name,store_url,markets,status", undefined, "id"),
+    selectAll<CompetitorRow>(db, "competitors", "domain,store_name,store_url,markets,status,monthly_visits,last_full_month_visits,prior_month_visits", undefined, "id"),
     selectAll<{ domain: string; last_scanned: string | null }>(db, "competitor_scan_state", "domain,last_scanned", undefined, "domain"),
   ])
   const lastScan = new Map(states.map((s) => [s.domain, s.last_scanned || ""]))
+  const strong = strongStores(comps)
+  // Strong competitors not read in the last 20 hours go first (20, so a daily run at the same time always counts them)
+  const strongDue = new Date(Date.now() - 20 * 3600 * 1000).toISOString()
+  const first = (host: string) => strong.has(host) && (lastScan.get(host) || "") < strongDue
   const queue = Array.from(
     new Map(comps.filter((c) => c.status !== "dead").map((c) => [hostOf(c), c])).entries(),
   )
     .filter(([h]) => !!h)
     .map(([h, c]) => ({ host: h as string, c }))
-    .sort((a, b) => (lastScan.get(a.host) || "").localeCompare(lastScan.get(b.host) || ""))
+    .sort((a, b) => Number(first(b.host)) - Number(first(a.host)) || (lastScan.get(a.host) || "").localeCompare(lastScan.get(b.host) || ""))
 
   const results: ScanCompetitor[] = []
   const failed: { domain: string; status: number }[] = []
   let next = 0
+  let strongRead = 0, rankedRead = 0
   // Saved as they come in (8 stores at a time), so the "Scan all competitors now" progress moves during a round
   // (owner, 16 Dec 2026: "show that it's doing something")
   const pending: ScanCompetitor[] = []
@@ -124,20 +133,14 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const worker = async () => {
     while (next < queue.length && Date.now() - started < budget) {
       const { host, c } = queue[next++]
-      const feed = await getJson<{ products: FeedProduct[] }>(`https://${host}/products.json?limit=${NEWEST_LIMIT}`)
-      if (!feed.data) {
+      // Two separate requests: a store that refuses one often still answers the other
+      const [feed, best] = await Promise.all([getJson<{ products: FeedProduct[] }>(`https://${host}/products.json?limit=${NEWEST_LIMIT}`), readBestsellers(host)])
+      if (strong.has(host)) { strongRead++; if (best) rankedRead++ }
+      if (!feed.data && !best) {
         failed.push({ domain: host, status: feed.status })
         pendingFailed.push({ domain: host, status: feed.status })
         if (pendingFailed.length >= 8) await flush()
         continue
-      }
-      let best: FeedProduct[] = []
-      for (const h of BESTSELLER_HANDLES) {
-        const r = await getJson<{ products: FeedProduct[] }>(`https://${host}/collections/${h}/products.json?limit=${BESTSELLER_LIMIT}`)
-        if (r.data?.products?.length) {
-          best = r.data.products
-          break
-        }
       }
       const markets = (c.markets || []).map((m) => m.toUpperCase())
       const sc: ScanCompetitor = {
@@ -146,7 +149,8 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
         markets,
         currency: currencyForMarkets(markets),
         currency_assumed: true,
-        products: [...best.map((p, i) => toScanProduct(p, i + 1)), ...(feed.data.products || []).map((p) => toScanProduct(p, null))],
+        ranked: !!best,
+        products: [...(best || []), ...(feed.data?.products || []).map(toScanProduct)],
       }
       results.push(sc)
       pending.push(sc)
@@ -185,11 +189,13 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
 
   const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
   const scannedNow = new Set([...results.map((r) => r.domain), ...failed.map((f) => f.domain)])
-  const remaining = queue.filter((q) => !scannedNow.has(q.host) && (lastScan.get(q.host) || "") < dayAgo).length
+  const remaining = queue.filter((q) => !scannedNow.has(q.host) && ((lastScan.get(q.host) || "") < dayAgo || first(q.host))).length
   return {
     scanned: results.length,
     products: results.reduce((a, r) => a + r.products.length, 0),
     failed,
+    strong: strongRead,
+    ranked: rankedRead,
     blocked: failed.filter((f) => f.status === 429 || f.status === 403).length,
     remaining,
     own,

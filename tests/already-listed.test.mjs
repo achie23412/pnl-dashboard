@@ -1,8 +1,10 @@
 // The planner doesn't pick what the store already has, drafts included (src/lib/already-listed.ts; audit, 22 Dec 2026). Run: npm test
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { alreadyListed } from "../src/lib/already-listed.ts"
-import { catalogueMatch, signature } from "../src/lib/opportunity-engine.ts"
+import { load } from "./helpers/app.mjs"
+
+const { alreadyListed } = await load("src/lib/already-listed.ts")
+const { catalogueMatch, signature } = await load("src/lib/opportunity-engine.ts")
 
 const norm = (u) => u.toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 const inStore = [{ store: "Carter & Collins", shopify_product_id: "", title: "Women's Suede Fringe Western Jacket", product_type: null }] // a draft in the importer

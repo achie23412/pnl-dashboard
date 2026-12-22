@@ -1,6 +1,8 @@
 // The Product Ideas rebuild takes minutes. What someone decided meanwhile (approved, rejected, queued, picked a store)
 // must stay, so every write here checks how the idea is NOW in the database, not how it was when the rebuild started
 // (audit, 22 Dec 2026). The database comes in as an argument, so npm test can run it with a fake one.
+import { NOT_STRONG } from "@/lib/competitor-rules"
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any }
 const CHUNK = 200
@@ -26,6 +28,10 @@ export async function fillStores(db: Db, rows: { id: number; store: string }[]):
   for (const [store, ids] of Array.from(byStore))
     await inChunks(ids, (part) => db.from("opportunities").update({ target_store: store }).in("id", part).is("target_store", null).select("id"))
 }
+
+// Ideas that are kept (someone acted on them) but aren't a strong competitor's bestseller
+export const markNotStrong = (db: Db, ids: number[]) =>
+  inChunks(ids, (part) => db.from("opportunities").update({ priority: "low", evidence_score: 0, priority_reason: NOT_STRONG }).in("id", part).select("id"))
 
 // Ideas that no longer qualify: only the ones nobody has touched. Returns the ids that were really removed.
 export const removeStaleIdeas = (db: Db, ids: number[]) =>

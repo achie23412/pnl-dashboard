@@ -11,7 +11,8 @@ const product = (id, domain, title) => ({ id, competitor_domain: domain, shopify
 async function rebuild(whileRunning) {
   const names = ["Suede Fringe Western Jacket", "Pleated Satin Midi Skirt", "Chunky Cable Cardigan"]
   const products = names.flatMap((t, i) => ["a.com", "b.com", "c.com"].map((d, k) => product(i * 10 + k + 1, d, t)))
-  const db = fakeDb({ competitor_products: products, own_products: [], opportunities: [], opportunity_history: [] })
+  const competitors = ["a.com", "b.com", "c.com"].map((domain, i) => ({ id: i + 1, domain, status: "watching", last_full_month_visits: 50000, prior_month_visits: 20000 }))
+  const db = fakeDb({ competitors, competitor_products: products, own_products: [], opportunities: [], opportunity_history: [] })
   app.getServiceClient = () => db
   await recomputeOpportunities(db)
   const ideas = db.tables.opportunities

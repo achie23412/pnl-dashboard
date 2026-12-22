@@ -3,7 +3,9 @@
 // Answers, per Google store: how many products to upload next, and which mix of
 // categories / products, using only data the dashboard already has:
 //  - capacity: Ascend Drafting SOP (publish 10 per store per day) minus what is already in the pipeline
-//  - demand: the opportunities themselves (competitor count, evidence + commercial scores, priority)
+//  - what may be picked: only top-20 bestsellers of strong competitors, 20K+ visits or 10K+ and doubled, from every
+//    English-speaking market (lib/competitor-rules.ts; owner, 22 Dec 2026)
+//  - demand: those ideas' scores (evidence = the store's visits and growth + the product's place; commercial = timing, gap)
 //  - your own results per category (Google ad spend + sales, last 30 days)
 //  - coverage: how many live products you already have per category
 //  - deadlines: season/event launch-by dates inside the upload window go first
@@ -22,6 +24,7 @@ import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
 import { completeSales } from "@/lib/sales-complete"
 import { alreadyListed } from "@/lib/already-listed"
+import { inEnglish, isFashion, isStrongPick, pickLine, pickRank } from "@/lib/competitor-rules"
 
 export type PlannerOpp = {
   id: number
@@ -30,6 +33,7 @@ export type PlannerOpp = {
   gender: string | null
   status: OppStatus
   priority: "high" | "medium" | "low" | null
+  priority_reason?: string | null // "Bestseller #3 at …": which strong competitor it comes from
   evidence_score: number | null
   commercial_score: number | null
   competitor_count: number
@@ -51,10 +55,6 @@ export const PLANNER_STORES: Record<string, string[]> = {
 export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 export const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
 const TARGET_ROAS = 2.5 // OAK Google Ads SOP
-// The Google stores sell fashion: other scanned categories (gifts, toys, garden, gadgets…) are left out
-const NON_FASHION = /^(general|home|gifts?|toys?|garden|gadgets?|pets?|crafts?|auto|beauty|health|kitchen|electronics|office|sports? equipment)\b/i
-const FASHION = /coat|jacket|knit|cardigan|sweater|jumper|dress|top|shirt|blouse|trouser|pant|jean|shoe|boot|sneaker|loafer|sandal|heel|bag|skirt|short|suit|blazer|hoodie|sweat|jumpsuit|lounge|activewear|set|accessor|scarf|hat|belt|jewel|outerwear|vest|waistcoat|lingerie|swim/i
-const isFashion = (c: string) => !NON_FASHION.test(c) && FASHION.test(c)
 
 type CatPlan = {
   category: string
@@ -161,7 +161,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         <div>
           <div className="text-[14px] font-medium" style={{ color: "var(--text)" }}>Plan the next upload</div>
           <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
-            Picks the next products from your sales and the competitors. Nothing is approved until you click Approve.
+            Picks the bestsellers of strong competitors that fit your sales and the season. Nothing is approved until you click Approve.
           </div>
         </div>
         <span className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
@@ -257,7 +257,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                             <td className="py-1.5 align-top" style={{ color: "var(--text-muted)" }}>
                               {d.pipeline > 0 && <span style={{ color: "#facc15" }}>{d.pipeline} already approved, not live yet{d.items.length ? " · " : ""}</span>}
                               {d.items.map((o, i) => (
-                                <span key={o.id}>{i ? " · " : ""}{o.title.split(/\s+[–—-]\s+/)[0].slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
+                                <span key={o.id} title={pickLine(o.priority_reason)}>{i ? " · " : ""}{o.title.split(/\s+[–—-]\s+/)[0].slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
                               ))}
                             </td>
                           </tr>
@@ -361,12 +361,15 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   return p
 }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; salesMissing?: boolean; live: LiveRow[]; seasons: CategorySeason[]; kinds: SearchKind[]; dates: SeasonDates; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
+// Exported for npm test
+export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; salesMissing?: boolean; live: LiveRow[]; seasons: CategorySeason[]; kinds: SearchKind[]; dates: SeasonDates; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
-  const { opps, store, days, today } = a
-  const markets = PLANNER_STORES[store]
+  const { store, days, today } = a
+  // A "launch by" date is worked out for the idea's own market: it says nothing on the other side of the world
+  const south = (s: string | null) => s === "Helen Downey"
+  const opps = a.opps.map((o) => (o.launch_by && south(o.target_store) !== south(store) ? { ...o, launch_by: null, event_label: null } : o))
   const windowEnd = a.windowEnd // the last publishing day you picked
   const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => { const t = exactType(title); return t !== "Other" ? t : detectCategory(tokenize(title), pt || null) || "Other" }
@@ -392,8 +395,10 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const fits = [...sharedIn, ...opps.filter((o) =>
     !isShared(o) &&
     (o.status === "new" || o.status === "under_review") &&
-    (o.target_store === store || (!o.target_store && o.markets.some((m) => markets.includes(m)))) &&
-    !o.catalogue_match &&
+    isStrongPick(o.priority_reason) &&
+    (o.target_store === store || inEnglish(o.markets)) &&
+    // Looks like a product of the store it was first meant for: that says nothing about this one (checked below)
+    !(o.catalogue_match || "").startsWith(`${store}:`) &&
     !!o.category && isFashion(o.category) &&
     (o.priority === "high" || o.priority === "medium") &&
     // Not one the store already has as a draft or listing (audit, 22 Dec 2026). Last: it compares with every product.
@@ -403,18 +408,32 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   // picked in December because trousers sell all year). Judged on the last publishing day; the type comes from the product
   // itself (a dress + jacket set is a dress)
   const outOfSeason: string[] = []
+  // A bestseller from the other half of the world is in ITS season (a US wool coat in December for Helen Downey): only
+  // when the searches here say this product is in season or sells all year. No search data = not picked.
+  const isSouth = (m: string) => m === "AU" || m === "NZ"
+  const farAway = (o: PlannerOpp) => (south(store) ? !o.markets.some(isSouth) : o.markets.length > 0 && o.markets.every(isSouth))
+  let otherSeason = 0
+  const seasonOfIdea = new Map<number, number>() // in season ×1.4, starting ×1.6, searches falling ×0.7
   const cands: PlannerOpp[] = []
   for (const o of fits) {
     const f = seasonFit({ title: o.title, kinds: a.kinds, dates: a.dates, today: windowEnd })
     if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
-    else cands.push({ ...o, category: catOf(o.title) === "Other" ? o.category : catOf(o.title) })
+    else if (farAway(o) && !(f && f.mult >= 1)) otherSeason++
+    else {
+      seasonOfIdea.set(o.id, f?.mult ?? 1)
+      cands.push({ ...o, category: catOf(o.title) === "Other" ? o.category : catOf(o.title) })
+    }
   }
+  // One number per product: its score, high priority ×1.5, its own searches this month
+  const worth = (o: PlannerOpp) => ((o.commercial_score || 0) / 100) * ((o.evidence_score || 0) / 100) * (o.priority === "high" ? 1.5 : 1) * (seasonOfIdea.get(o.id) ?? 1)
+  if (!opps.some((o) => isStrongPick(o.priority_reason))) notes.push("The bestsellers of the strong competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
+  if (otherSeason) notes.push(`Left out ${otherSeason} bestseller${otherSeason === 1 ? "" : "s"} from the other half of the world: not searched for more here now.`)
   if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
-  if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Run a new competitor scan to find more.`) }
+  if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Only bestsellers of strong competitors count; add more strong competitors to get more.`) }
   else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
-  if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
+  if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Only bestsellers of strong competitors count. Add more strong competitors to get more.`)
 
   // Your own results per category, and per gender + category (last 30 days, EUR)
   const own = new Map<string, { spend: number; revenue: number }>()
@@ -536,7 +555,6 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   }
 
   // Pick the best products inside each category
-  const pr = { high: 0, medium: 1, low: 2 } as const
   const picks: PlannerOpp[] = []
   for (const c of cats) {
     const ranked = (byCat.get(c.category) || []).slice().sort((x, y) => {
@@ -546,9 +564,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       const uy = rk(y)
       return ux - uy
         || (isShared(y) ? 1 : 0) - (isShared(x) ? 1 : 0) // already picked for another store: one quote for both
-        || pr[x.priority || "low"] - pr[y.priority || "low"]
-        || (y.commercial_score || 0) - (x.commercial_score || 0)
-        || (y.evidence_score || 0) - (x.evidence_score || 0)
+        || worth(y) - worth(x)
+        || (pickRank(x.priority_reason) ?? 99) - (pickRank(y.priority_reason) ?? 99)
         || y.competitor_count - x.competitor_count
     })
     // Split the type's slots between men / women / unisex like the store's own sales of that type

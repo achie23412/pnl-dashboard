@@ -24,6 +24,7 @@ export interface ScanCompetitor {
   currency?: string | null
   currency_assumed?: boolean
   products: ScanProduct[]
+  ranked?: boolean // its real best-selling order was read (lib/best-selling.ts): older places are cleared
 }
 
 export interface OwnScan {
@@ -69,6 +70,13 @@ export async function ingestScan(db: Db, body: { competitors?: ScanCompetitor[];
   const unique = Array.from(byKey.values())
   for (let i = 0; i < unique.length; i += 500) {
     const { error } = await db.from("competitor_products").upsert(unique.slice(i, i + 500), { onConflict: "competitor_domain,shopify_product_id" })
+    if (error) throw new Error(`competitor_products: ${error.message}`)
+  }
+
+  // A product that fell out of the store's bestsellers keeps no old place (it stayed a "bestseller" for 45 days)
+  const ranked = (body.competitors || []).filter((c) => c.ranked).map((c) => String(c.domain).toLowerCase())
+  if (ranked.length) {
+    const { error } = await db.from("competitor_products").update({ bestseller_rank: null }).in("competitor_domain", ranked).lt("last_seen", today).not("bestseller_rank", "is", null)
     if (error) throw new Error(`competitor_products: ${error.message}`)
   }
 

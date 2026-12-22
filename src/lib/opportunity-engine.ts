@@ -1,13 +1,17 @@
-// Product Opportunities engine. Pure functions, no imports, so it can be unit
-// tested with plain Node (node --experimental-strip-types).
+// Product Opportunities engine. Pure functions, so npm test can run it.
+//
+// What becomes an idea (owner, 22 Dec 2026): a top-20 bestseller of a strong competitor (20K+ visits a month, or 10K+
+// and doubled: lib/competitor-rules.ts). How many stores list a product no longer decides anything by itself.
 //
 // Principles:
 //  - Observations are facts from the competitor scan (who lists what, when, at
 //    what price). Inferences (season fit, store fit) are labelled separately.
 //  - A competitor listing a product is NOT proof of sales. The only sales-ish
-//    signal is a product appearing in a competitor's best-seller collection,
-//    and that is shown as "in best-seller collection", never as revenue.
+//    signal is a product's place in a store's own best-selling order,
+//    and that is shown as "Bestseller #3", never as revenue.
 //  - Evidence strength and commercial potential are scored separately.
+
+import { bestsellerLine, fashionShare, FASHION_SHARE, isRealBrand, TOP_BESTSELLERS, type Strength } from "@/lib/competitor-rules"
 
 // ---------------------------------------------------------------- types
 
@@ -70,6 +74,9 @@ export interface EvidenceItem {
   last_seen: string
   published_at: string | null
   bestseller_rank: number | null
+  // Only on a strong competitor's bestseller (the sources we may import from): its visits last month and the month before
+  visits?: number
+  visits_before?: number | null
 }
 
 export interface OpportunityDraft {
@@ -487,11 +494,14 @@ export interface Scores {
   priority_reason: string
 }
 
+// Place in the store's bestsellers: 1–5 = 30 points, 6–10 = 24, 11–20 = 16
+const rankPoints = (rank: number) => (rank <= 5 ? 30 : rank <= 10 ? 24 : 16)
+
 export function scoreOpportunity(args: {
-  competitorCount: number
-  bestsellerHits: number
+  source: { rank: number; domain: string; strength: Strength } // the best strong competitor that has it as a bestseller
+  otherStrong: number // other strong stores with it in their top 20
+  otherStores: number // all other tracked stores that sell it
   newestDaysAgo: number | null
-  scansSeen: number // distinct last_seen dates across evidence (repeat sightings)
   daysToLaunch: number | null // launch_by - today in the store's timezone
   seasonal: boolean
   hasCatalogueMatch: boolean
@@ -499,20 +509,10 @@ export function scoreOpportunity(args: {
   storeFit: boolean
   priceInRange: boolean | null
 }): Scores {
-  // Evidence strength: how much the scan actually shows.
-  let ev = 0
-  const evWhy: string[] = []
-  ev += Math.min(args.competitorCount, 4) * 15
-  evWhy.push(`${args.competitorCount} competitor${args.competitorCount === 1 ? "" : "s"}`)
-  if (args.bestsellerHits > 0) {
-    ev += 25
-    evWhy.push(`in ${args.bestsellerHits} best-seller collection${args.bestsellerHits === 1 ? "" : "s"}`)
-  }
-  if (args.newestDaysAgo != null && args.newestDaysAgo <= 30) {
-    ev += 5
-    evWhy.push("newly listed")
-  }
-  if (args.scansSeen >= 2) ev += 10
+  // Evidence: how strong the store is (visits + growth, 0–60), how high the product sells there (16–30), other stores
+  // selling it too (5 each, max 10), new and already a bestseller (5)
+  let ev = args.source.strength.points + rankPoints(args.source.rank) + Math.min(args.otherStores * 5, 10)
+  if (args.newestDaysAgo != null && args.newestDaysAgo <= 30) ev += 5
   ev = Math.min(ev, 100)
 
   // Commercial potential: timing, gap, store fit (inferences).
@@ -555,7 +555,7 @@ export function scoreOpportunity(args: {
     evidence_score: ev,
     commercial_score: co,
     priority,
-    priority_reason: `Evidence ${ev}/100 (${evWhy.join(", ")}). Potential ${co}/100 (${coWhy.join(", ")}).`,
+    priority_reason: `${bestsellerLine(args.source.rank, args.source.domain, args.source.strength, args.otherStrong)}. Potential ${co}/100 (${coWhy.join(", ")}).`,
   }
 }
 
@@ -565,6 +565,7 @@ export interface BuildInput {
   products: CompetitorProduct[]
   own: OwnProduct[]
   events: EventLite[]
+  strong: Map<string, Strength> // strong competitors by domain (strongStores in lib/competitor-rules.ts)
   now?: Date
 }
 
@@ -578,16 +579,27 @@ function fmtPrice(n: number | null, cur: string | null, assumed: boolean): strin
   return `${cur || "?"} ${n.toFixed(2)}${assumed ? " (currency assumed)" : ""}`
 }
 
-// An opportunity needs a pattern: listed by 3+ competitors, or by 2 where one has it in the top 5 of its best-seller
-// collection. Owner, 16 Dec 2026 ("if it's better yes"): the old bar (2+ competitors, or one top-5 bestseller) gave
-// 47,555 ideas to review after the full scan of ~3,900 stores; ideas with 1-2 competitors were 59% of that list but
-// only 15% of the high-priority ones. The new bar keeps ~20k, 79% of them high priority.
-export const MIN_COMPETITORS = 3
-export const TOP_BESTSELLER_RANK = 5
-export function qualifies(c: Cluster, _today: string): boolean {
-  const comps = new Set(c.items.map((i) => i.p.competitor_domain))
-  if (comps.size >= MIN_COMPETITORS) return true
-  return comps.size >= 2 && c.items.some((i) => i.p.bestseller_rank != null && i.p.bestseller_rank <= TOP_BESTSELLER_RANK)
+// The cluster's products that are a top-20 bestseller of a strong competitor, best first (store points + place).
+export function strongSources(c: Cluster, strong: Map<string, Strength>): { p: CompetitorProduct; rank: number; strength: Strength }[] {
+  const out: { p: CompetitorProduct; rank: number; strength: Strength }[] = []
+  for (const { p } of c.items) {
+    const strength = strong.get(p.competitor_domain)
+    if (strength && p.bestseller_rank != null && p.bestseller_rank <= TOP_BESTSELLERS && !isRealBrand(p.title)) out.push({ p, rank: p.bestseller_rank, strength })
+  }
+  const pts = (x: (typeof out)[number]) => x.strength.points + rankPoints(x.rank)
+  return out.sort((a, b) => pts(b) - pts(a) || a.rank - b.rank)
+}
+
+// The strong competitors that sell fashion, judged by the types in their own top 20 (lib/competitor-rules.ts)
+export function fashionOnly(clusters: Cluster[], strong: Map<string, Strength>): Map<string, Strength> {
+  const types = new Map<string, (string | null)[]>()
+  for (const c of clusters) for (const { p } of c.items) {
+    if (!strong.has(p.competitor_domain) || p.bestseller_rank == null || p.bestseller_rank > TOP_BESTSELLERS) continue
+    const l = types.get(p.competitor_domain)
+    if (l) l.push(c.category)
+    else types.set(p.competitor_domain, [c.category])
+  }
+  return new Map(Array.from(strong).filter(([d]) => fashionShare(types.get(d) || []) >= FASHION_SHARE))
 }
 
 export function clusterKey(c: Cluster): string {
@@ -607,14 +619,19 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
   const now = input.now || new Date()
   const utcToday = todayIn("UTC", now)
   const clusters = clusterProducts(input.products)
+  const strong = fashionOnly(clusters, input.strong)
   const catalogueKnownStores = new Set(input.own.map((o) => o.store))
   const out: OpportunityDraft[] = []
 
   for (const c of clusters) {
-    if (!qualifies(c, utcToday)) continue
+    // An idea = a strong competitor's bestseller (owner, 22 Dec 2026; before: listed by 3+ stores of any size). The best
+    // one goes first: it names the idea and is the link that gets imported
+    const src = strongSources(c, strong)
+    if (!src.length) continue
+    const place = new Map(src.map((x, i) => [x.p, i]))
     const items = c.items
       .slice()
-      .sort((a, b) => (a.p.bestseller_rank ?? 999) - (b.p.bestseller_rank ?? 999))
+      .sort((a, b) => (place.get(a.p) ?? 999) - (place.get(b.p) ?? 999) || (a.p.bestseller_rank ?? 999) - (b.p.bestseller_rank ?? 999))
     const comps = Array.from(new Set(items.map((i) => i.p.competitor_domain)))
     const markets = Array.from(new Set(items.flatMap((i) => i.p.markets.map((m) => m.toUpperCase()))))
     const store = storeForMarkets(markets)
@@ -635,14 +652,14 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
       last_seen: i.p.last_seen,
       published_at: i.p.published_at,
       bestseller_rank: i.p.bestseller_rank,
+      ...(place.has(i.p) ? { visits: src[place.get(i.p)!].strength.visits, visits_before: src[place.get(i.p)!].strength.before } : {}),
     }))
 
     const firstObserved = items.map((i) => i.p.first_seen).sort()[0]
     const lastObserved = items.map((i) => i.p.last_seen).sort().pop() as string
-    const publishDates = items.map((i) => (i.p.published_at || "").slice(0, 10)).filter(Boolean).sort()
+    const publishDates = src.map((x) => (x.p.published_at || "").slice(0, 10)).filter(Boolean).sort()
     const newest = publishDates.length ? publishDates[publishDates.length - 1] : null
     const newestDaysAgo = newest ? daysBetween(newest, utcToday) : null
-    const bestsellerHits = items.filter((i) => i.p.bestseller_rank != null).length
     const scansSeen = new Set(items.map((i) => i.p.last_seen)).size
 
     // Prices: only compare within one currency.
@@ -672,12 +689,9 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
     observations.push(
       `Listed by ${comps.length} tracked competitor${comps.length === 1 ? "" : "s"}: ${comps.join(", ")}.`,
     )
-    if (bestsellerHits > 0) {
-      const ranks = items.filter((i) => i.p.bestseller_rank != null).map((i) => `${i.p.competitor_domain} #${i.p.bestseller_rank}`)
-      observations.push(`In best-seller collection: ${ranks.join(", ")} (collection position, not sales figures).`)
-    }
+    for (const x of src.slice(0, 5)) observations.push(`${bestsellerLine(x.rank, x.p.competitor_domain, x.strength)} (place in the store's best-selling order, not sales figures).`)
     if (priceObs.length) observations.push(`Competitor prices: ${priceObs.join("; ")}.`)
-    if (newest) observations.push(`Most recent competitor publish date: ${newest}.`)
+    if (newest) observations.push(`Put online there: ${newest}.`)
     observations.push(`First seen in our scans ${firstObserved}, last seen ${lastObserved}.`)
 
     const inferences: string[] = []
@@ -685,7 +699,7 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
     if (store) inferences.push(`Fits ${store.name}: competitor sells in ${markets.join(", ")}.`)
     if (!match && catalogueKnown) inferences.push(`No similar product found in ${store!.name}'s catalogue.`)
 
-    const data_gaps: string[] = ["No sales data: a listing is not proof the product sells."]
+    const data_gaps: string[] = ["No sales figures: we know its place in the store's bestsellers, not how many it sells."]
     if (!store) data_gaps.push("Competitor markets don't match a Google store; pick the store manually.")
     if (items.some((i) => i.p.currency_assumed)) data_gaps.push("Some currencies are assumed from the competitor's market.")
     if (items.some((i) => i.p.price == null)) data_gaps.push("Some prices missing.")
@@ -694,10 +708,10 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
     if (scansSeen < 2) data_gaps.push("Seen in one scan only; no change over time yet.")
 
     const scores = scoreOpportunity({
-      competitorCount: comps.length,
-      bestsellerHits,
+      source: { rank: src[0].rank, domain: src[0].p.competitor_domain, strength: src[0].strength },
+      otherStrong: new Set(src.map((x) => x.p.competitor_domain)).size - 1,
+      otherStores: comps.length - 1,
       newestDaysAgo,
-      scansSeen,
       daysToLaunch,
       seasonal: timing.season != null && timing.season !== "Evergreen",
       hasCatalogueMatch: !!match,
