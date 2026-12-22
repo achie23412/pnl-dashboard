@@ -5,10 +5,14 @@ import { SESSION_COOKIE } from "@/lib/session"
 import { syncGoogleLadders, type GoogleLadderNote } from "@/lib/google-ladder"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
-import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
+import { liveCompareAt, compareAtPlan } from "@/lib/compare-at"
 import { storeUnits } from "@/lib/store-sales-server"
 import { checkLadder, clockStart, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 import { outsidePriceChanges } from "@/lib/product-apply"
+import { isGoogleStore } from "@/lib/gmc-health"
+import { selectAll } from "@/lib/opportunity-db"
+import { allIds, liveOf } from "@/lib/product-match"
+import { idsByName, laddersOf } from "@/lib/product-match-server"
 
 export const maxDuration = 60
 
@@ -60,6 +64,7 @@ interface CatalogProduct {
   retail_price: string
   roas: number
   sales_revenue: number
+  product_ids?: string[]
 }
 
 async function fetchCatalog(
@@ -109,12 +114,9 @@ export async function GET(req: NextRequest) {
     const ids = (ladders || []).map((l: Record<string, unknown>) => l.id)
     let logs: Record<string, unknown>[] = []
     if (ids.length > 0) {
-      const { data } = await sb
-        .from("price_ladder_log")
-        .select("*")
-        .in("ladder_id", ids)
-        .order("changed_at", { ascending: false })
-      logs = data || []
+      // Not readable = an error on the page: without it every ladder looks 7+ days on its price (audit, 22 Dec 2026)
+      logs = await selectAll<Record<string, unknown>>(sb, "price_ladder_log", "*", (q) => q.in("ladder_id", ids), "id")
+      logs.sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)))
     }
 
     const origin = req.nextUrl.origin
@@ -127,13 +129,16 @@ export async function GET(req: NextRequest) {
     type Row = Record<string, unknown> & { id: number; store: string; product_name: string; current_step: number; created_at: string; max_drop_pct?: number | null }
     const logRows = logs as { ladder_id: number; changed_at: string }[]
     // A price change made outside a ladder restarts its 7 days, the same as in the 07:45 run (audit, 20 Dec 2026)
-    const outside = await outsidePriceChanges(((ladders || []) as Row[]).filter((l) => l.status === "active")).catch(() => new Map<number, string>())
+    // Not readable (null) = no Google step is "ready", as in that run (audit, 22 Dec 2026)
+    const outside = await outsidePriceChanges(((ladders || []) as Row[]).filter((l) => l.status === "active")).catch(() => null)
 
     // Live compare-at per store, for what to do with it at the next step's price
-    const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map())
+    const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map() as Awaited<ReturnType<typeof liveCompareAt>>)
     // Google ladders: aimed at the 28-32% COGS price from the USAdrop price first (owner, 18 Dec 2026), the same as the
     // 07:45 run does before it steps them, so this page shows the steps that will really go
-    const googleNotes = await syncGoogleLadders((ladders || []) as unknown as Parameters<typeof syncGoogleLadders>[0], live).catch(() => new Map<number, GoogleLadderNote>())
+    const googleNotes = await syncGoogleLadders((ladders || []) as unknown as Parameters<typeof syncGoogleLadders>[0], live).catch(() => null as Map<number, GoogleLadderNote> | null)
+    // The product behind each ladder by its Shopify id, so a renamed one keeps its numbers (audit, 22 Dec 2026)
+    const idsOf = await idsByName(((ladders || []) as Row[]).filter((l) => l.status === "active").map((l) => ({ store: l.store, name: l.product_name })))
     const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
     // COGS are USD, prices are in the store currency: convert before COGS% (was compared as if the same)
     const fx = await fetchLatestEurRates().catch(() => null)
@@ -146,18 +151,20 @@ export async function GET(req: NextRequest) {
       const nextPrice = steps[currentStep + 1] ?? null
       const isLast = currentStep >= steps.length - 1
 
-      const product = pmap.get(`${ladder.product_name}::${ladder.store}`)
+      const hit = ladder.status === "active" ? liveOf(live.get(ladder.store), idsOf(ladder.store, ladder.product_name).logged, ladder.product_name) : undefined
+      const product = (hit?.id ? catalog.products.find((p) => p.store === ladder.store && (p.product_ids || []).map(String).includes(hit.id!)) : undefined) || pmap.get(`${ladder.product_name}::${ladder.store}`)
       const cogs = toLocal(product?.cogs_usd ?? null, ladder.store as string)
 
       const lastLog = logs.find((l: Record<string, unknown>) => l.ladder_id === ladder.id)
       const lastStepDate = (lastLog?.changed_at as string) ?? null
-      const { stepStart } = clockStart(ladder, logRows, outside.get(ladder.id) || null)
+      const { stepStart } = clockStart(ladder, logRows, outside?.get(ladder.id) || null)
       const stepDays = daysOnStep(stepStart)
 
       // Orders check (the cron saves it each morning; never moves the price by itself). Not saved yet
       // for this step (or the columns aren't there) → work it out now and try to save it.
       let check: LadderCheck | null = null
-      const active = ladder.status === "active" && !isLast && currentStep >= 1 && stepDays >= LADDER_MIN_DAYS
+      const unread = isGoogleStore(ladder.store) && (!outside || !googleNotes)
+      const active = !unread && ladder.status === "active" && !isLast && currentStep >= 1 && stepDays >= LADDER_MIN_DAYS
       if (active && ladder.check_status && ladder.checked_at && String(ladder.checked_at) >= stepStart) {
         check = {
           status: ladder.check_status === "ready" ? "ready" : "wait",
@@ -168,7 +175,7 @@ export async function GET(req: NextRequest) {
           checked_at: String(ladder.checked_at),
         }
       } else if (active) {
-        check = await checkLadder(ladder, logRows, units, Date.now(), outside.get(ladder.id) || null).catch(() => null)
+        check = await checkLadder(ladder, logRows, units, Date.now(), outside?.get(ladder.id) || null).catch(() => null)
         if (check) {
           await sb.from("price_ladders").update({
             check_status: check.status, check_reason: check.reason,
@@ -184,7 +191,9 @@ export async function GET(req: NextRequest) {
 
       if (ladder.status !== "active") {
         advanceReason = `Ladder is ${ladder.status}`
-      } else if (googleNotes.get(ladder.id)?.hold) {
+      } else if (unread) {
+        advanceReason = "Not ready: its other price changes or its cost could not be read. Reload to try again"
+      } else if (googleNotes?.get(ladder.id)?.hold) {
         advanceReason = `Held: ${googleNotes.get(ladder.id)?.hold}`
       } else if (isLast) {
         advanceReason = "Already at target price"
@@ -204,6 +213,7 @@ export async function GET(req: NextRequest) {
 
       return {
         ...ladder,
+        ...(hit?.id ? { product_id: hit.id } : {}),
         steps,
         // The end price shown is the rounded last step (4.95 / 9.95), the price the batch really applies
         target_price: steps.length ? steps[steps.length - 1] : ladder.target_price,
@@ -225,7 +235,6 @@ export async function GET(req: NextRequest) {
         advance_reason: advanceReason,
         ...(nextPrice && ladder.status === "active" ? (() => {
           const m = live.get(ladder.store as string)
-          const hit = m?.get(normTitle(ladder.product_name as string))
           return compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, nextPrice, SIGN[STORE_CURRENCY[ladder.store as string] || "EUR"] || "", hit?.price)
         })() : {}),
       }
@@ -277,15 +286,17 @@ export async function POST(req: NextRequest) {
 
   const sb = getServiceClient()
 
-  const { data: existing } = await sb
-    .from("price_ladders")
-    .select("id")
-    .eq("store", store)
-    .eq("product_name", product_name)
-    .eq("status", "active")
-    .limit(1)
+  // Also a ladder saved under the product's old name (audit, 22 Dec 2026)
+  let existing: { id: number }[]
+  try {
+    const known = (product?.product_ids || []).map(String)
+    const ids = known.length ? known : allIds((await idsByName([{ store, name: product_name }]))(store, product_name))
+    existing = await laddersOf({ store, name: product_name, ids }, ["active"])
+  } catch (e) {
+    return NextResponse.json({ error: `Not started: the running Price Ladders could not be read (${e instanceof Error ? e.message : String(e)}). Try again.` }, { status: 500 })
+  }
 
-  if (existing && existing.length > 0)
+  if (existing.length > 0)
     return NextResponse.json({ error: "An active ladder already exists for this product." }, { status: 409 })
 
   const { data: ladder, error } = await sb

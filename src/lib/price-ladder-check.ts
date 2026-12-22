@@ -20,7 +20,7 @@ export type LadderCheck = {
   checked_at: string
 }
 
-type LadderRow = { id: number; store: string; product_name: string; current_step: number; max_drop_pct?: number | null; created_at: string }
+type LadderRow = { id: number; store: string; product_name: string; current_step: number; max_drop_pct?: number | null; created_at: string; renamed?: boolean }
 type LogRow = { ladder_id: number; changed_at: string }
 
 const DAY = 86400000
@@ -78,6 +78,9 @@ export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Unit
   const b = r2(before / prevDays)
   const maxDrop = Number(ladder.max_drop_pct) || 15
   const out = { ...base, this_step_orders_day: a, prev_step_orders_day: b }
+  // Orders are found by the ladder's name. Renamed since, 0 can also mean they are all under the new name: never a step on
+  // that (audit, 22 Dec 2026)
+  if (b === 0 && a === 0 && ladder.renamed) return { ...out, status: "wait", reason: "The product was renamed and no orders were found under its old name. Check the orders yourself." }
   if (b === 0 && a === 0) return { ...out, status: "ready", reason: `No orders on this step or the step before (${days} days vs ${prevDays} days), so no drop. You decide.` }
   if (b === 0) return { ...out, status: "ready", change_pct: null, reason: `Orders went up: ${a}/day on this step vs 0/day on the step before.` }
   const change = Math.round(((a - b) / b) * 1000) / 10
@@ -85,6 +88,16 @@ export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Unit
   if (change >= 0) return { ...out, change_pct: change, status: "ready", reason: `Orders went up ${change}%: ${txt}. Ready for the next step.` }
   if (-change < maxDrop) return { ...out, change_pct: change, status: "ready", reason: `Orders dropped ${-change}% (less than ${maxDrop}%): ${txt}. Ready for the next step.` }
   return { ...out, change_pct: change, status: "wait", reason: `Orders dropped ${-change}% (${maxDrop}% or more): ${txt}. Hold this price.` }
+}
+
+// A step approved on the page, against the ladder as it is now (audit, 22 Dec 2026: a page from before 07:45 made a second
+// step on the same day). "done" = the ladder is already at that price; "changed" = its next step is another price by now
+// (re-aimed at a new cost or live price); "go" = the step the page showed.
+export function stepAsked(steps: number[], current: number, asked: number | null | undefined): "go" | "done" | "changed" {
+  const same = (p: number | undefined) => p != null && Math.abs(p - Number(asked)) < 0.005
+  if (same(steps[current])) return "done"
+  const next = steps[current + 1]
+  return next == null || same(next) ? "go" : "changed" // no next step: applyLadderStep says it's at its target
 }
 
 // The USAdrop price a ladder steps on: by the live product's id, else by its title (norm = compare-at's normTitle)

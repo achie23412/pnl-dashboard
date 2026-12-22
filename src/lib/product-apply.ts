@@ -5,6 +5,9 @@ import { getServiceClient } from "@/lib/supabase"
 import { shopify, shopifyGql, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
 import { followCompareAt, cappedCompareAt, alignedCompareAt } from "@/lib/sale-cap"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
+import { selectAll } from "@/lib/opportunity-db"
+import { allIds, samePrices } from "@/lib/product-match"
+import { idsByName } from "@/lib/product-match-server"
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
@@ -23,7 +26,10 @@ export async function findProductIds(store: string, title: string | null, ids: s
   const same = (data || []).filter((p) => p.title && base(p.title) === norm(title))
   const act = same.filter((p) => p.status === "active")
   const pick = act.length ? act : same
-  return pick.length === 1 ? [String(pick[0].product_id)] : []
+  if (pick.length) return pick.length === 1 ? [String(pick[0].product_id)] : []
+  // Another title altogether by now: the feed log still has its product id under this name (audit, 22 Dec 2026)
+  const { logged } = (await idsByName([{ store, name: title }]))(store, title)
+  return logged.length === 1 ? logged : []
 }
 
 // EVERY variant to the same new price (owner, 11 Dec 2026: "when price change always change all variants the same
@@ -90,7 +96,8 @@ export async function setPrice(store: string, pid: string, _oldPrice: number, ne
   return `${moved ? ` · compare-at moved with the price on ${moved} variant${moved === 1 ? "" : "s"} (same % off)` : ""}${capped ? `, ${capped} held at max 70% off` : ""}`
 }
 
-type Ladder = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string }
+// product_id: the live product syncGoogleLadders found for it, so the step goes to the product it was worked out on
+type Ladder = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; product_id?: string }
 
 // Move a ladder one step in the database (log, price_changes for the 7-day wait, status)
 export async function advanceLadderDb(ladder: Ladder, ordersDayBefore: number | null = null) {
@@ -122,7 +129,7 @@ export async function applyLadderStep(ladder: Ladder, by: string, cap: "target" 
   if (ladder.status !== "active") return { ok: false, msg: "Ladder is not active" }
   if (cur >= steps.length - 1) return { ok: false, msg: "Already at target price" }
   const oldP = steps[cur], newP = steps[cur + 1]
-  const ids = await findProductIds(ladder.store, ladder.product_name, [])
+  const ids = await findProductIds(ladder.store, ladder.product_name, ladder.product_id ? [ladder.product_id] : [])
   if (!ids.length) return { ok: false, msg: "Product not found in Shopify by its title" }
   if (isGoogleStore(ladder.store)) {
     const room = await feedRoom(ladder.store, ids[0], "price", cap)
@@ -148,44 +155,25 @@ export async function setPriceLogged(store: string, pid: string, oldPrice: numbe
   }
 }
 
-// Same prices before and after (e.g. a size taken off, a compare-at fix) = not a price change. Values are one price or
-// the hourly check's sorted list of every variant's price ("59.95,59.95,64.95").
-const samePrices = (a: string | null, b: string | null) => {
-  const set = (v: string | null) => Array.from(new Set(String(v ?? "").split(",").map((x) => Number(x).toFixed(2)))).sort().join(",")
-  return a != null && b != null && set(a) === set(b)
-}
-
 // Per Google ladder: the newest price change of its product made outside the ladder in the last 30 days (GMC Health, a
 // change in Shopify admin found by the hourly check, a Product Actions variant fix), from the feed log (audit, 20 Dec
-// 2026). The product's ids come from feed rows and the feed snapshot under the ladder's name (its own steps carry it).
+// 2026). The product's ids come from the feed log and the feed snapshot under the ladder's name, also when it was renamed.
 // Used by the 07:45 run and the Price Ladder page (lib/price-ladder-check.ts clockStart), so both count the same 7 days.
 export async function outsidePriceChanges(ladders: { id: number; store: string; product_name: string }[]): Promise<Map<number, string>> {
-  const sb = getServiceClient()
   const out = new Map<number, string>()
   const g = ladders.filter((l) => isGoogleStore(String(l.store)))
   if (!g.length) return out
-  const names = Array.from(new Set(g.map((l) => String(l.product_name))))
   const since = new Date(Date.now() - 30 * 86400000).toISOString()
-  const [byLog, bySnap] = await Promise.all([
-    sb.from("feed_changes").select("store,product_id,title").eq("kind", "price").in("title", names).gte("created_at", since).limit(1000),
-    sb.from("feed_snapshot").select("store,product_id,title").in("title", names).limit(1000),
-  ])
-  if (byLog.error) throw new Error(byLog.error.message)
-  const ids = new Map<string, Set<string>>() // "store|name" → product ids
-  for (const r of [...(byLog.data || []), ...(bySnap.data || [])] as { store: string; product_id: string; title: string }[]) {
-    const k = `${r.store}|${r.title}`
-    if (!ids.has(k)) ids.set(k, new Set())
-    ids.get(k)!.add(String(r.product_id))
-  }
-  const all = Array.from(new Set(Array.from(ids.values()).flatMap((x) => Array.from(x))))
+  const names = await idsByName(g.map((l) => ({ store: l.store, name: String(l.product_name) })))
+  const idsOf = new Map(g.map((l) => [l.id, new Set(allIds(names(l.store, String(l.product_name))))]))
+  const all = Array.from(new Set(Array.from(idsOf.values()).flatMap((x) => Array.from(x))))
   if (!all.length) return out
-  const { data: rows, error } = await sb.from("feed_changes").select("store,product_id,applied_at,created_at,reason,old_value,new_value")
-    .eq("kind", "price").eq("status", "applied").in("product_id", all).gte("created_at", since).limit(2000)
-  if (error) throw new Error(error.message)
+  const rows = await selectAll<{ store: string; product_id: string; applied_at: string | null; created_at: string; reason: string | null; old_value: string | null; new_value: string | null }>(
+    getServiceClient(), "feed_changes", "id,store,product_id,applied_at,created_at,reason,old_value,new_value",
+    (q) => q.eq("kind", "price").eq("status", "applied").in("product_id", all).gte("created_at", since), "id")
   for (const l of g) {
-    const mine = ids.get(`${l.store}|${l.product_name}`)
-    if (!mine) continue
-    for (const r of (rows || []) as { store: string; product_id: string; applied_at: string | null; created_at: string; reason: string | null; old_value: string | null; new_value: string | null }[]) {
+    const mine = idsOf.get(l.id)!
+    for (const r of rows) {
       if (r.store !== l.store || !mine.has(String(r.product_id))) continue
       if (String(r.reason || "").startsWith("Price Ladder")) continue // its own steps: already in its log
       if (samePrices(r.old_value, r.new_value)) continue

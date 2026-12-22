@@ -8,6 +8,7 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
+import { inFeedLog } from "@/lib/product-match"
 import { shopify, isGoogleStore, amsterdamDay, OUTSIDE_BY, type ChangeKind } from "@/lib/gmc-health"
 
 type Snap = { store: string; product_id: string; status: string; title: string | null; price_sig: string | null; image: string | null; status_changed_at: string | null }
@@ -62,16 +63,19 @@ function diffProduct(store: string, o: Snap | undefined, p: ShopProduct, now: st
   return { cur, found }
 }
 
-// Log the changes the dashboard didn't log itself (its own applied changes from the last 36 hours are skipped; one
-// the read-back found was never in Shopify doesn't hide a real change made there later)
+// Log the changes the dashboard didn't log itself (its own applied changes from the last 36 hours are skipped, a price only
+// when it's the same price or the same day; one the read-back found was never in Shopify doesn't hide a real change made
+// there later)
 async function logOutside(store: string, found: Found[], now: string): Promise<number> {
   if (!found.length) return 0
   const db = getServiceClient()
   const since = new Date(Date.now() - 36 * 3600000).toISOString()
-  const { data: logged } = await db.from("feed_changes").select("product_id,kind").eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).eq("status", "applied").gte("created_at", since)
-  const has = new Set((logged || []).map((r: { product_id: string; kind: string }) => `${r.product_id}|${r.kind}`))
+  // applied_at: a queued change is made a day before it is applied. Not readable = stop, the next check finds it again
+  const rows = await selectAll<{ product_id: string; kind: string; new_value: string | null; applied_at: string }>(db, "feed_changes", "id,product_id,kind,new_value,applied_at",
+    (q) => q.eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).eq("status", "applied").gte("applied_at", since), "id")
+  const logged = rows.map((r) => ({ ...r, day: amsterdamDay(new Date(r.applied_at)) }))
   const day = amsterdamDay()
-  const ins = found.filter((f) => !has.has(`${f.product_id}|${f.kind}`)).map((f) => ({
+  const ins = found.filter((f) => !inFeedLog(f, logged, day)).map((f) => ({
     store, product_id: f.product_id, title: f.title?.slice(0, 300) || null, kind: f.kind,
     old_value: f.old_value?.slice(0, 500) ?? null, new_value: f.new_value?.slice(0, 500) ?? null,
     reason: "Changed in Shopify (found by the hourly check)", status: "applied", planned_for: day, applied_at: now, created_by: OUTSIDE_BY,

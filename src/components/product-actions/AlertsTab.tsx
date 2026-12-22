@@ -18,6 +18,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
+import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import type { SizeOutInput } from "@/lib/insights"
@@ -268,32 +269,37 @@ export function AlertsTab() {
     loadShared()
   }
 
+  const lastParts = useRef<Parts["last"]>(new Map()) // the last good answer per list, for a reload that fails
   const loadAlerts = (silent = false) => {
+    const parts: Parts = { failed: [], last: lastParts.current }
+    const get = (url: string) => () => fetch(url, { cache: "no-store" })
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
-    const gmc = fetch("/api/gmc-disapproved", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })).then((j) => (j.products || []) as DisapprovedInput[]).catch(() => [] as DisapprovedInput[])
+    const gmc = loadPart(parts, "Google rejections", get("/api/gmc-disapproved"), (j) => (j.products || []) as DisapprovedInput[], [])
     // Price Suggestions and ready Price Ladder steps change the feed too, so they join the same ranked list
-    const prices = fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }) => j).catch(() => ({} as { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }))
-    const ladders = fetch("/api/price-ladder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { ladders?: LadderInput[] }) => (j.ladders || []) as LadderInput[]).catch(() => [] as LadderInput[])
+    const prices = loadPart(parts, "prices", get("/api/price-suggestions"), (j) => j as { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[]; not_ready?: string[] }, {})
+    const ladders = loadPart(parts, "Price Ladders", get("/api/price-ladder"), (j) => (j.ladders || []) as (LadderInput & { product_id?: string })[], [])
     // Live listings with a must-fix problem (the old Listings page) are listing fixes too
     // readAt = when Shopify really sent each store's data (it is cached up to 15 minutes)
     // Size charts still without the market number (owner only; others get nothing). Rides along with the listings.
-    const chartScan: Promise<ChartInput[]> = fetch("/api/size-charts/labels?scan=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { stores: [] }))
-      .then((j: { stores?: { store: string; products: Omit<ChartInput, "store">[] }[] }) => (j.stores || []).flatMap((x) => x.products.map((p) => ({ ...p, store: x.store }))))
-      .catch(() => [] as ChartInput[])
-    const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {}))
-      .then((j: { listings?: ListingInput[]; stores?: { store: string; readAt: string | null }[] }) => Object.assign(j.listings || [], { readAt: new Map((j.stores || []).map((x) => [x.store, x.readAt])) }))
-      .catch(() => Object.assign([] as ListingInput[], { readAt: new Map<string, string | null>() }))
+    const chartScan = loadPart(parts, "size charts", get("/api/size-charts/labels?scan=1"), (j: { stores?: { store: string; products: Omit<ChartInput, "store">[]; error?: string }[] }) => {
+      for (const x of j.stores || []) if (x.error) parts.failed.push(`size charts of ${storeLabel(x.store)}`)
+      return (j.stores || []).flatMap((x) => x.products.map((p) => ({ ...p, store: x.store }))) as ChartInput[]
+    }, [])
+    const listings = loadPart(parts, "live listings", get("/api/listings"), (j: { listings?: ListingInput[]; stores?: { store: string; readAt: string | null; error?: string | null }[] }) => {
+      for (const x of j.stores || []) if (x.error) parts.failed.push(`live listings of ${storeLabel(x.store)}`)
+      return Object.assign(j.listings || [], { readAt: new Map((j.stores || []).map((x) => [x.store, x.readAt])) })
+    }, Object.assign([] as ListingInput[], { readAt: new Map<string, string | null>() }))
     // Since live (SOP rules 1 and 4), 60 and 90 days (rules 3 and 2): a failed load leaves them out (30-day fallback)
     const opt = (from: string) => loadWindow(from, day(0)).catch(() => null)
     // Price changes of the last 30 days: a product changed after its store data was read isn't offered a variant fix again.
     // They also give "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026).
     // null = the list couldn't be read (never "no changes": review-rule drafts are held then, audit 20 Dec 2026)
-    const changes = fetch("/api/product-actions/changes?days=30", { cache: "no-store" })
-      .then(async (r) => { const j = await r.json(); return r.ok && !j.error && Array.isArray(j.rows) ? (j.rows as DraftedChange[]) : null })
-      .catch(() => null)
+    // Never the last good list: a change made since then would be missing
+    const changes = loadPart<DraftedChange[] | null>({ failed: parts.failed, last: new Map() }, "price changes", get("/api/product-actions/changes?days=30"), (j) => (Array.isArray(j.rows) ? j.rows : null), null)
     // Season per clothing type in each store's market (Seasons page): Kevin's "season over / searches falling" draft
     const seasons = Promise.all(Object.entries(COUNTRY_STORES).map(([c, stores]) =>
-      fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { categories?: CategorySeason[] }) => stores.map((st) => [st, j.categories || []] as const)).catch(() => [])))
+      loadPart(parts, `seasons ${c}`, get(`/api/season?view=categories&country=${c}`), (j) => (j.categories || []) as CategorySeason[], [])
+        .then((cats) => stores.map((st) => [st, cats] as const))))
       .then((x) => new Map<string, CategorySeason[]>(x.flat()))
     // What the supplier says is out of stock and Shopify still sells (owner, 21 Dec 2026)
     const stockRead = fetch("/api/supplier-stock", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
@@ -317,10 +323,13 @@ export function AlertsTab() {
         // hand" (owner, 11 Dec 2026). It comes back as an exact price suggestion once the wait is over.
         const nowIso = new Date().toISOString()
         const waitKey = (st: string, name: string) => `${st}|${name.trim().toLowerCase()}`
+        // By product id too: a renamed product's ladder still has the old name (audit, 22 Dec 2026)
         const waiting = new Set([
-          ...(pr.suggestions || []).filter((x) => x.cooldown_until && x.cooldown_until > nowIso).map((x) => waitKey(x.store, x.product_name)),
-          ...ld.filter((x) => x.status === "active").map((x) => waitKey(x.store, x.product_name)),
+          ...(pr.suggestions || []).filter((x) => x.cooldown_until && x.cooldown_until > nowIso).flatMap((x) => [waitKey(x.store, x.product_name), ...(x.product_ids || []).map((id) => `${x.store}#${id}`)]),
+          ...ld.filter((x) => x.status === "active").flatMap((x) => [waitKey(x.store, x.product_name), `${x.store}#${x.product_id}`]),
         ])
+        // Prices or ladders never loaded: which products wait isn't known, so none of these alerts show
+        const waitUnknown = ["prices", "Price Ladders"].some((x) => parts.failed.includes(x) && !parts.last.has(x))
         // A product whose price was changed in Shopify after its store data was read already has one price for every
         // variant (setPrice reads every variant back): don't offer "Fix variant prices" again from the older copy
         // (owner, 15 Dec 2026: S&A showed 10 products to fix that were applied an hour before)
@@ -338,13 +347,15 @@ export function AlertsTab() {
         const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead })
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
-        const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
+        const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
         setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store)))])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
-        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...sized.errors.slice(0, 2).map((e) => `Size check (Insights): ${e}`)])
+        // Stores without price advice now (ad spend not read); incomplete sales have their own line
+        const noPrices = (pr.not_ready || []).filter((s) => !incomplete.has(s)).map((s) => `prices of ${storeLabel(s)}`)
+        setWarnings([...notLoaded([...parts.failed, ...noPrices]), ...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...sized.errors.slice(0, 2).map((e) => `Size check (Insights): ${e}`)])
         setError(null)
       })
       .catch((e: unknown) => {
@@ -559,7 +570,8 @@ export function AlertsTab() {
                       const sr = runFor(store)
                       const mine = !!sr
                       const stopped = stoppedFor(store)
-                      const left = stopped ? today.filter((a) => applyOf(a) && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id) || stopped.results[a.id]?.ok === false) && !changedOf(a) && !applied[a.id]?.ok) : []
+                      // Never a bestseller copy: it can exist in Shopify already, and doing it again makes a second one (audit, 22 Dec 2026)
+                      const left = stopped ? today.filter((a) => applyOf(a) && applyOf(a)!.kind !== "duplicate" && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id) || stopped.results[a.id]?.ok === false) && !changedOf(a) && !applied[a.id]?.ok) : []
                       return (
                         <span className="ml-auto flex flex-wrap justify-end items-center gap-2">
                           {!mine && ids.length > 0 && <button className="text-[12px] hover:underline" style={{ color: "#64b5ff" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
@@ -573,9 +585,10 @@ export function AlertsTab() {
                   {(() => {
                     const stopped = stoppedFor(store)
                     if (!stopped) return null
+                    const copy = today.some((a) => applyOf(a)?.kind === "duplicate" && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id)))
                     return (
                       <div className="my-2 text-[12px] callout" style={{ color: "var(--text)" }}>
-                        <span aria-hidden className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: "var(--orange)" }} />The last run stopped at <b>{stopped.ok + stopped.failed} of {stopped.total}</b>. What went through is green below; click <b>Continue … not confirmed</b> to do the rest.
+                        <span aria-hidden className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: "var(--orange)" }} />The last run stopped at <b>{stopped.ok + stopped.failed} of {stopped.total}</b>. What went through is green below; click <b>Continue … not confirmed</b> to do the rest.{copy ? " A bestseller copy isn't continued: look for it in Shopify first, then tick it again." : ""}
                         <button className="ml-2 underline" style={{ color: "var(--text-dim)" }} onClick={() => fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, total: stopped.total, ok: stopped.ok, failed: stopped.failed, finished: true }) }).then(loadShared)}>Hide</button>
                       </div>
                     )

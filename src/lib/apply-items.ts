@@ -12,6 +12,11 @@
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
 import { takeOffline, type V as OfflineVariant } from "@/lib/issue-fix-apply"
 import { findProductIds, setPriceLogged, applyLadderStep } from "@/lib/product-apply"
+import { copyAddsMargin, priceWait, WAIT_DAYS, type Who } from "@/lib/product-match"
+import { copyMadeOn, laddersOf, priceMoves, weekAgo } from "@/lib/product-match-server"
+import { feedOutcome, unsureSizes } from "@/lib/apply-queue"
+import { stepAsked } from "@/lib/price-ladder-check"
+import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
@@ -43,9 +48,25 @@ async function internal(ctx: ApplyCtx, path: string, method: string, body: unkno
   return j
 }
 
-// Saving a price that is already live in Shopify (7-day wait, ladder): when the save fails (e.g. a retry after a hiccup
-// hits the 7-day wait the first try started) the price change still stands, so it's a note, not a failed item
-// (audit, 20 Dec 2026: the item showed red "failed" while the new price was live)
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const dayText = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+
+// The 7-day wait, checked before Shopify is touched (audit, 22 Dec 2026: it was only checked when saving, so an old page
+// changed a price twice in a week). By product id, so a rename doesn't hide the last change. Not readable = not changed.
+// repeat = the last change was this same one: finishing it is allowed. skip = urgent or no sales: no wait (owner).
+async function waitCheck(p: Who, newPrice: number, skip: boolean): Promise<{ stop: string | null; repeat: boolean }> {
+  try {
+    const w = priceWait(await priceMoves(weekAgo(), p.store), p, newPrice)
+    if (w.state !== "wait" || skip) return { stop: null, repeat: w.state === "repeat" }
+    const at = Date.parse(w.at)
+    return { stop: `Not changed: its price changed on ${dayText(at)}. A price waits ${WAIT_DAYS} days after a change, so this one can go on ${dayText(at + WAIT_DAYS * 86400000)}.`, repeat: false }
+  } catch (e) {
+    return { stop: skip ? null : `Not changed: its last price changes couldn't be read (${errText(e)}). Try again.`, repeat: false }
+  }
+}
+
+// Saving a price that is already live in Shopify (7-day wait, ladder): when the save fails the price change still stands,
+// so it's a note, not a failed item (audit, 20 Dec 2026: the item showed red "failed" while the new price was live)
 async function savePrice(ctx: ApplyCtx, body: unknown): Promise<string> {
   try {
     await internal(ctx, "/api/price-suggestions", "POST", body)
@@ -59,7 +80,16 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (it.kind === "duplicate") {
     if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
     const ids0 = await findProductIds(it.store, it.product, [])
+    // One copy per product, ever: a run that stopped halfway, or a second click, made another one (audit, 22 Dec 2026)
+    let copied: string | null
+    try { copied = await copyMadeOn({ store: it.store, name: it.product, ids: ids0 }) }
+    catch (e) { return { id: it.id, ok: false, status: "failed", msg: `Not copied: couldn't check if a copy exists already (${errText(e)}). Try again.` } }
+    if (copied) return { id: it.id, ok: false, status: "failed", msg: `Not copied: a copy of this product already exists (made ${dayText(Date.parse(copied))})` }
     if (ids0.length) {
+      // The list can be 30 minutes behind a raise of the original
+      const { product: now } = await shopify<{ product: { variants: { price: string }[] } }>(it.store, `products/${ids0[0]}.json?fields=id,variants`)
+      const live = Math.min(...(now.variants || []).map((v) => Number(v.price)).filter((x) => x > 0))
+      if (Number.isFinite(live) && !copyAddsMargin(Number(it.new_price), live)) return { id: it.id, ok: false, status: "failed", msg: `Not copied: the original is at ${live.toFixed(2)} now, so a copy at ${Number(it.new_price).toFixed(2)} adds nothing. Reload Product Actions.` }
       const room = await feedRoom(it.store, ids0[0], "publish", "target")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
@@ -102,6 +132,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const bad = r.find((x) => x.status === "failed")
       if (bad) return { id: it.id, ok: false, status: "failed", msg: bad.error || "Draft failed" }
       if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `Feed room used: queued for ${r[0].planned_for}` }
+      // In the queue from an earlier click: still live until there is room (audit, 22 Dec 2026: it said "Set to draft")
+      if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: "Already queued: goes when there is feed room" }
       return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
     }
     for (const pid of ids) await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), status: "draft" } } })
@@ -137,6 +169,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
     const oldP = Number(it.old_price), newP = Number(it.new_price)
     if (oldP > 0 && newP > 0) {
+      const wait = await waitCheck({ store: it.store, name: it.product || "", ids: [pid] }, newP, false)
+      if (wait.stop) return { id: it.id, ok: false, status: "failed", msg: wait.stop }
       if (google) {
         const room = await feedRoom(it.store, pid, "price", "target")
         if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
@@ -144,13 +178,14 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const log = () => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Back live: ${it.rule || it.rule_id}` }, BY)
       note = await setPriceLogged(it.store, pid, oldP, newP, log)
       if (google) await log() // straight after Shopify has it (audit, 20 Dec 2026)
-      note += await savePrice(ctx, { product_name: it.product, store: it.store, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
+      note += await savePrice(ctx, { product_name: it.product, store: it.store, product_id: pid, price_live: true, repeat: wait.repeat, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
     }
     if (google) {
       const r = await requestChanges([{ store: it.store, product_id: pid, title: it.product, kind: "publish" as const, reason: "Product Actions: back live (drafted while selling)" }], BY)
       const bad = r.find((x) => x.status === "failed")
       if (bad) return { id: it.id, ok: false, status: "failed", msg: `${newP > 0 ? `Price ${oldP} → ${newP} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
       if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
+      if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again: already queued, goes when there is feed room` }
     } else {
       // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
       await publishEverywhere(it.store, pid)
@@ -196,8 +231,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   }
 
   if (it.kind === "ladder") {
-    const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
+    const { data: ladder, error } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).maybeSingle()
+    if (error) return { id: it.id, ok: false, status: "failed", msg: `No step made: the ladder couldn't be read (${error.message}). Try again.` }
     if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
+    // Only the step the page showed: the 07:45 run can have made it already (audit, 22 Dec 2026: two steps in one day)
+    const asked = stepAsked(ladderStepsRounded(ladder.steps), ladder.current_step || 0, it.new_price)
+    if (asked === "done") return { id: it.id, ok: true, status: "applied", msg: `Already done: the ladder is at ${Number(it.new_price).toFixed(2)} now` }
+    if (asked === "changed") return { id: it.id, ok: false, status: "failed", msg: "No step made: the next step changed. Reload the page" }
     const r = await applyLadderStep(ladder, BY, "target")
     return { id: it.id, ok: r.ok, status: r.ok ? "applied" : "failed", msg: r.msg }
   }
@@ -223,15 +263,21 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   // A page opened before the 18 Dec 2026 change still showed "COGS above 32%: straight to 30%" raises for products that
   // sold (owner: "if they got sales it should be price ladder right??"). Those now go in steps of max 10%, and a product
   // on a Price Ladder gets its next step from the ladder (07:45, by itself), so an old big raise is refused here.
+  const pid = ids[0]
+  const who: Who = { store: it.store, name: it.product || "", ids: [pid] }
   if (google && it.rule_id === "cogs_target") {
-    const { data: onLadder } = await getServiceClient().from("price_ladders").select("id").eq("store", it.store).eq("product_name", it.product || "").eq("status", "active").limit(1)
-    if (onLadder?.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
+    // Also a ladder saved under the product's old name (audit, 22 Dec 2026)
+    let onLadder: unknown[]
+    try { onLadder = await laddersOf(who, ["active"]) }
+    catch (e) { return { id: it.id, ok: false, status: "failed", msg: `Not changed: the running Price Ladders couldn't be read (${errText(e)}). Try again.` } }
+    if (onLadder.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
     // One step to the next …4.95/…9.95 (at most 5.00) can be over 10% on a cheap product: allowed (21 Dec 2026)
     if (!stepAllowed(oldP, newP)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
   }
   // Owner, 18 Dec 2026 late ("Yes, cut them too"): the 28-32% fix goes both ways whatever the quote date, so a cut on a
   // product quoted before 18 Dec is no longer refused here
-  const pid = ids[0]
+  const wait = await waitCheck(who, newP, !!it.urgent || !!it.no_sales)
+  if (wait.stop) return { id: it.id, ok: false, status: "failed", msg: wait.stop }
   if (google) {
     // Batches never go over the store's 15% target (owner, 10 Dec 2026), not even up to the 20% maximum
     const room = await feedRoom(it.store, pid, "price", "target")
@@ -243,7 +289,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (google) await log()
   const multi = (it.all_steps?.length || 0) > 1 && it.target_price
   const saved = await savePrice(ctx, {
-    product_name: it.product, store: it.store, old_price: oldP, new_price: newP,
+    product_name: it.product, store: it.store, product_id: pid, price_live: true, repeat: wait.repeat, old_price: oldP, new_price: newP,
     change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual",
     ...(it.urgent ? { urgent: true } : {}),
     ...(it.no_sales ? { no_sales: true } : {}),
@@ -312,7 +358,7 @@ export async function fixDraftSizes(store: string, pid: string, title: string | 
     const c = await checkSource(store, titles, d.product.options, src)
     if (c?.v === "wrong" && !(c.foreign && backLive)) fix = { map: c.map }
     // A person named the country on the sizes (what the message below asks for), or it was live before: that stands
-    else if (c?.v === "unsure" && !backLive && numberSizes(store, titles, d.product.options, {})) return { ok: false, changed: false, msg: `${c.why}. Name the sizes with their country in Shopify (UK 5, US 7), then put it live again` }
+    else if (c?.v === "unsure" && !backLive && numberSizes(store, titles, d.product.options, {})) return { ok: false, changed: false, msg: unsureSizes(c) }
   }
   if (!fix) return { ok: true, changed: false, msg: "Sizes already in the store's format" }
   const r = await renameSizes({ id: `sizes|${store}|${pid}`, store, product: title, product_ids: [pid], kind: "sizes", size_map: fix.map, rule: "One size format" } as ApplyItem, pid, false)

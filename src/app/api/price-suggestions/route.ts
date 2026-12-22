@@ -9,6 +9,9 @@ import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { loadUsadropPrices, type UsadropPrice } from "@/lib/usadrop-prices"
 import { loadSlackCosts, type SlackCost } from "@/lib/slack-costs"
 import { waitsForQuote } from "@/lib/price-ladder-check"
+import { selectAll } from "@/lib/opportunity-db"
+import { allIds, alreadySaved, copyAddsMargin, lastMove, liveOf, priceWait, sameProduct, WAIT_DAYS, type Who } from "@/lib/product-match"
+import { copiesMade, idsByName, laddersOf, priceMoves, weekAgo } from "@/lib/product-match-server"
 
 export const maxDuration = 60
 
@@ -200,7 +203,7 @@ function bandFix(cogs: number, price: number, sold: boolean) {
 const DUP_MIN_UNITS = 5
 const DUP_COGS_PCT = 30
 type DuplicateIdea = {
-  product_name: string; store: string; units_sold: number; current_price: number; cogs_local: number
+  product_name: string; store: string; product_ids: string[]; units_sold: number; current_price: number; cogs_local: number
   cogs_pct_now: number; duplicate_price: number; rank: number
 }
 // Owner, 12 Dec 2026: "we only go based off usadrop prices now". A Google product's cost-based price rules use only a
@@ -210,19 +213,22 @@ const costForRules = (p: CatalogProduct): number | null =>
   GOOGLE_STORES.includes(p.store) && p.cogs_source !== "usadrop" ? null : p.cogs_usd
 // Google COGS target (owner, 12 Dec 2026): 28-32% of the sale price, aim for 30% (bandFix)
 const GOOGLE_COGS_TARGET = 0.30
-function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
+function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap): DuplicateIdea[] {
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: DuplicateIdea[] = []
   for (const store of GOOGLE_STORES) {
     const top = products.filter((p) => p.store === store && p.units_sold >= DUP_MIN_UNITS).sort((a, b) => b.units_sold - a.units_sold).slice(0, 10)
     top.forEach((p, i) => {
-      const price = resolvePrice(p)
+      // Today's price in the shop: right after a raise the 30-day average is still the old price, and a "higher priced"
+      // copy at the original's own price was offered (audit, 22 Dec 2026)
+      const ids = (p.product_ids || []).map(String)
+      const price = liveOf(live.get(store), ids, p.product_name)?.price || resolvePrice(p)
       const cost = costForRules(p)
       const cogs = cost != null ? Math.round(cost * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100 : null
       if (!cogs || !price) return
       const dup = cogsPrice(cogs, DUP_COGS_PCT / 100)
-      if (dup <= price * 1.05) return // already near 30% COGS: a copy at the same price adds nothing
-      out.push({ product_name: p.product_name, store, units_sold: p.units_sold, current_price: price, cogs_local: cogs, cogs_pct_now: Math.round((cogs / price) * 1000) / 10, duplicate_price: dup, rank: i + 1 })
+      if (!copyAddsMargin(dup, price)) return // already near 30% COGS: a copy at the same price adds nothing
+      out.push({ product_name: p.product_name, store, product_ids: ids, units_sold: p.units_sold, current_price: price, cogs_local: cogs, cogs_pct_now: Math.round((cogs / price) * 1000) / 10, duplicate_price: dup, rank: i + 1 })
     })
   }
   return out
@@ -547,7 +553,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 // of the key because the catalog route needs the logged-in session.
 // A store whose Shopify sales are incomplete gets no price advice (a seller would look like "no sales" and jump straight to
 // its new price). That answer isn't saved, so the next page load tries again (owner, 19 Dec 2026).
-class Incomplete { constructor(public value: { suggestions: PriceSuggestion[]; duplicates: ReturnType<typeof bestsellerDuplicates>; period: unknown }) {} }
+class Incomplete { constructor(public value: { suggestions: PriceSuggestion[]; duplicates: ReturnType<typeof bestsellerDuplicates>; period: unknown; not_ready: string[] }) {} }
 const cachedSuggestions = unstable_cache(
   async (origin: string, cookie: string) => {
     const catalogRes = await fetch(`${origin}/api/product-catalog?store=all`, {
@@ -562,7 +568,7 @@ const cachedSuggestions = unstable_cache(
     // Today's ECB rate or no advice (audit, 20 Dec 2026): USD COGS and the €30 spend line are converted with it in every
     // store, so a guessed rate would put guessed prices on the list. Not saved: the next load tries again.
     const fx = await fetchLatestEurRatesStrict().catch(() => null)
-    if (!fx) throw new Incomplete({ suggestions: [], duplicates: [], period: catalog.period })
+    if (!fx) throw new Incomplete({ suggestions: [], duplicates: [], period: catalog.period, not_ready: stores.map((s) => s.store) })
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
@@ -580,18 +586,21 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx, live, slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))).catch(() => [] as PriceSuggestion[])
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    const skip = new Set<string>(catalog.incomplete_sales || [])
+    // Google's ad spend per product not read = the same: with €0 spend a product that should be drafted got a price
+    // change instead (audit, 22 Dec 2026)
+    const noSpend = ((catalog.errors || []) as string[]).some((e) => e.startsWith("Google product spend"))
+    const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(noSpend ? GOOGLE_STORES : [])])
     const all = (x: { store: string }) => !skip.has(x.store)
     const said = (x: PriceSuggestion) => {
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
       return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (#${c.order}, ${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
     }
     const ruled = onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp])
-    const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
+    const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx, live).filter(all), period: catalog.period, not_ready: Array.from(skip) }
     if (skip.size) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v24"], // v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v25"], // v25: bestseller copies on today's live price, no Google advice without its ad spend (audit, 22 Dec 2026); v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -606,18 +615,28 @@ export async function GET(req: NextRequest) {
     const catalog = { period: base.period }
 
     const sb = getServiceClient()
-    // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (then it's a duplicate or Kevin's call)
-    const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at").neq("rule", "duplicate")
-      .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString())
-      .lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString())
-    if (olderRaises?.length) {
-      const raised = new Set(olderRaises.map((c) => `${c.product_name}::${c.store}`))
-      for (let i = suggestions.length - 1; i >= 0; i--) {
-        if (suggestions[i].rule_id === "before_draft" && raised.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) {
-          // Its one raise is done; a live price off …4.95/…9.95 still gets the price-ending fix (the live check below)
-          if (GOOGLE_STORES.includes(suggestions[i].store)) Object.assign(suggestions[i], { rule_id: "price_ending", rule: "Price ending …4.95/…9.95", change_pct: 0 })
-          else suggestions.splice(i, 1)
-        }
+    // What was changed, is on a ladder or was copied before, read in full. One failed read is an error on the page, never
+    // "no price changed this week" (audit, 22 Dec 2026)
+    type Named = { product_name: string; store: string; product_ids?: string[] }
+    const notRead = (e: unknown): never => { throw new Error(`The last price changes, Price Ladders or copies could not be read (${e instanceof Error ? e.message : String(e)}), so there is no price advice now. Reload to try again`) }
+    const [olderRaises, activeLadders, moves, copies] = await Promise.all([
+      // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (then it's a duplicate or Kevin's call)
+      suggestions.some((s) => s.rule_id === "before_draft") ? selectAll<Named>(sb, "price_changes", "product_name,store,created_at", (q) => q.neq("rule", "duplicate")
+        .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString()).lt("created_at", weekAgo()), "created_at") : [],
+      selectAll<Named>(sb, "price_ladders", "id,product_name,store", (q) => q.eq("status", "active"), "id"),
+      priceMoves(weekAgo()),
+      copiesMade(),
+    ]).catch(notRead)
+    // Matched on the Shopify product id, so a renamed product keeps its wait, its ladder and its copy
+    const known = (r: Named) => (r.product_ids || []).map(String)
+    const idsOf = await idsByName([...suggestions, ...(base.duplicates || []), ...olderRaises, ...activeLadders, ...copies].filter((r: Named) => !known(r).length).map((r) => ({ store: r.store, name: r.product_name }))).catch(notRead)
+    const who = (r: Named): Who => ({ store: r.store, name: r.product_name, ids: known(r).length ? known(r) : allIds(idsOf(r.store, r.product_name)) })
+    const raised = olderRaises.map(who), climbing = activeLadders.map(who), copied = copies.map(who)
+    for (let i = suggestions.length - 1; i >= 0; i--) {
+      if (suggestions[i].rule_id === "before_draft" && raised.some((r) => sameProduct(r, who(suggestions[i])))) {
+        // Its one raise is done; a live price off …4.95/…9.95 still gets the price-ending fix (the live check below)
+        if (GOOGLE_STORES.includes(suggestions[i].store)) Object.assign(suggestions[i], { rule_id: "price_ending", rule: "Price ending …4.95/…9.95", change_pct: 0 })
+        else suggestions.splice(i, 1)
       }
     }
 
@@ -625,72 +644,30 @@ export async function GET(req: NextRequest) {
     // price-advance; since 18 Dec 2026 Google ladders too, aimed at the 28-32% price: lib/google-ladder.ts), so the
     // band steps and the BE-1.9 under-market raise don't show again. Kevin's 70%+ and "no sales" still do (one change,
     // which ends the ladder).
-    const { data: activeLadders } = await sb.from("price_ladders").select("product_name, store").eq("status", "active")
-    if (activeLadders?.length) {
+    if (climbing.length) {
       // A ladder waiting for a USAdrop price doesn't step, so its product does get the price-ending fix (owner, 21 Dec
       // 2026: "Add these 4"); applying it ends that ladder, and the 28-32% rule takes over once USAdrop quotes it.
       // Prices or competitor prices not read = no exception: a ladder that does step is never crossed.
       const [quotes, comp] = await Promise.all([loadUsadropPrices(), sb.from("competitor_price_targets").select("store, title")])
-      const waits = (l: { product_name: string; store: string }, s: PriceSuggestion) => !quotes.error && !comp.error &&
-        waitsForQuote(l, String(s.product_ids?.[0] || ""), quotes.rows, (comp.data || []) as { store: string; title: string | null }[], normTitle)
-      const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
+      const waits = (l: Who, s: PriceSuggestion) => !quotes.error && !comp.error &&
+        waitsForQuote({ store: l.store, product_name: l.name }, String(s.product_ids?.[0] || ""), quotes.rows, (comp.data || []) as { store: string; title: string | null }[], normTitle)
       for (let i = suggestions.length - 1; i >= 0; i--) {
-        if ((suggestions[i].rule_id === "under_market" || suggestions[i].rule_id === "cogs_target") && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
-        // Price ending: its next ladder step ends on 4.95/9.95 (the live title can be the GMC SEO name of the ladder's)
-        else if (suggestions[i].rule_id === "price_ending" && activeLadders.some((l) => l.store === suggestions[i].store && (normTitle(l.product_name) === normTitle(suggestions[i].product_name) || shortName(l.product_name) === shortName(suggestions[i].product_name)) && !waits(l, suggestions[i]))) suggestions.splice(i, 1)
+        const s = suggestions[i]
+        // Price ending: its next ladder step ends on 4.95/9.95
+        if (!["under_market", "cogs_target", "price_ending"].includes(s.rule_id)) continue
+        const p = who(s)
+        if (climbing.some((l) => sameProduct(l, p) && !(s.rule_id === "price_ending" && waits(l, s)))) suggestions.splice(i, 1)
       }
     }
 
-    // Fetch recent price changes to add cooldown info
-    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
-    const { data: loggedChanges } = await sb
-      .from("price_changes")
-      .select("product_name, store, created_at")
-      .gte("created_at", sevenDaysAgo)
-      .eq("status", "applied")
-
-    // Owner, 14 Dec 2026: price changes made in Shopify itself (found by the hourly check and logged in the feed
-    // log) start the 7-day wait too, not only changes made through Prices / Product Actions.
-    const { data: feedPrices } = await sb
-      .from("feed_changes")
-      .select("title, store, old_value, new_value, created_at")
-      .eq("kind", "price")
-      .eq("status", "applied")
-      .gte("created_at", sevenDaysAgo)
-    const recentChanges = [...((loggedChanges || []) as { product_name: string; store: string; created_at: string }[])]
-    const first = (v: unknown) => (v == null ? null : String(v).split(",")[0].trim())
-    for (const f of (feedPrices || []) as { title: string | null; store: string; old_value: string | null; new_value: string | null; created_at: string }[]) {
-      // Only a real move: a variant/compare-at alignment that keeps the price isn't a price change
-      if (!f.title || (f.old_value != null && first(f.old_value) === first(f.new_value))) continue
-      recentChanges.push({ product_name: f.title, store: f.store, created_at: f.created_at })
-    }
-
-    if (recentChanges) {
-      const changeMap = new Map<string, string>()
-      for (const c of recentChanges) {
-        const key = `${c.product_name}::${c.store}`
-        const prev = changeMap.get(key)
-        if (!prev || new Date(c.created_at).getTime() > new Date(prev).getTime()) changeMap.set(key, c.created_at) // latest change sets the cooldown
-      }
-      // A price ending's name is the live (GMC SEO) title; a ladder step may be logged under the shorter older name
-      const byShort = new Map<string, string>()
-      for (const [k, at] of Array.from(changeMap.entries())) {
-        const [name, store] = k.split("::")
-        const sk = `${shortName(name)}::${store}`
-        const prev = byShort.get(sk)
-        if (!prev || new Date(at).getTime() > new Date(prev).getTime()) byShort.set(sk, at)
-      }
-      for (const s of suggestions) {
-        const key = `${s.product_name}::${s.store}`
-        const lastChange = changeMap.get(key) ?? (s.rule_id === "price_ending" ? byShort.get(`${shortName(s.product_name)}::${s.store}`) : undefined)
-        // No sales in the last 30 days: no orders to protect, so no 7-day wait (owner, 15 Dec 2026: "skip for
-        // no-sales"). Products with sales keep the wait and the small steps.
-        if (lastChange && !((s.metrics?.units_sold || 0) > 0)) continue
-        if (lastChange) {
-          const cooldownEnd = new Date(new Date(lastChange).getTime() + 7 * 86400000)
-          s.cooldown_until = cooldownEnd.toISOString()
-        }
-      }
+    // The 7-day wait after a price change: made here, or in Shopify itself (owner, 14 Dec 2026: found by the hourly check
+    // and logged in the feed log). The latest change sets it.
+    for (const s of suggestions) {
+      // No sales in the last 30 days: no orders to protect, so no 7-day wait (owner, 15 Dec 2026: "skip for
+      // no-sales"). Products with sales keep the wait and the small steps.
+      if (!((s.metrics?.units_sold || 0) > 0)) continue
+      const last = lastMove(moves, who(s))
+      if (last) s.cooldown_until = new Date(new Date(last.at).getTime() + WAIT_DAYS * 86400000).toISOString()
     }
 
     // Compare-at: read live per store, then what to do with it at the new price
@@ -746,9 +723,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Bestseller duplicates already made (any time) drop off the list
-    const { data: dupDone } = await sb.from("price_changes").select("product_name, store").eq("rule", "duplicate")
-    const made = new Set((dupDone || []).map((d) => `${d.product_name}::${d.store}`))
-    const duplicates = (base.duplicates || []).filter((d) => !made.has(`${d.product_name}::${d.store}`))
+    const duplicates = (base.duplicates || []).filter((d) => !copied.some((c) => sameProduct(c, who(d))))
 
     const increases = suggestions.filter(s => s.change_pct > 0).length
     const decreases = suggestions.filter(s => s.change_pct < 0).length
@@ -767,6 +742,7 @@ export async function GET(req: NextRequest) {
         high_priority: suggestions.filter(s => s.priority === "high").length,
       },
       period: catalog.period,
+      not_ready: base.not_ready, // stores without price advice now: not all their sales, ad spend or the exchange rate were read
       generated_at: new Date().toISOString(),
     })
   } catch (err) {
@@ -777,7 +753,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json()
-  const { product_name, store, old_price, new_price, change_pct, rule, target_price, all_steps, urgent, no_sales } = body
+  // From Approve and apply: price_live = Shopify has the new price already (the 7-day wait was checked before that),
+  // repeat = this same change was tried before
+  const { product_name, store, product_id, old_price, new_price, change_pct, rule, target_price, all_steps, urgent, no_sales, price_live, repeat } = body
 
   if (!product_name || !store || !old_price || !new_price) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
@@ -785,24 +763,28 @@ export async function POST(req: NextRequest) {
 
   const sb = getServiceClient()
 
-  // Check cooldown
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
-  const { data: recent } = await sb
-    .from("price_changes")
-    .select("created_at")
-    .eq("product_name", product_name)
-    .eq("store", store)
-    .eq("status", "applied")
-    .gte("created_at", sevenDaysAgo)
-    .order("created_at", { ascending: false })
-    .limit(1)
+  // The product by its Shopify id, so a change or a ladder under its old name counts too. Not readable = not saved, never
+  // "no change this week" (audit, 22 Dec 2026)
+  let moves: Awaited<ReturnType<typeof priceMoves>>, running: Awaited<ReturnType<typeof laddersOf>>
+  const who: Who = { store, name: String(product_name), ids: product_id ? [String(product_id)] : [] }
+  try {
+    if (!who.ids.length) who.ids = allIds((await idsByName([{ store, name: who.name }]))(store, who.name))
+    moves = await priceMoves(weekAgo(), store)
+    running = await laddersOf(who, ["active", "paused"])
+  } catch (e) {
+    return NextResponse.json({ error: `The last price changes and Price Ladders could not be read (${e instanceof Error ? e.message : String(e)}). Try again.` }, { status: 500 })
+  }
+  // A second try of a change that was saved: saving it again would restart its 7 days and its Price Ladder
+  if (price_live && repeat && alreadySaved(moves, who, Number(new_price))) return NextResponse.json({ success: true, ladder_id: null, message: "Already saved." })
 
+  // Check cooldown
   // Urgent (loses money on every sale) skips the 7-day wait: the Shopify price is already written when this logs it
   // No sales in 30 days skips it too (owner, 15 Dec 2026)
-  if (recent && recent.length > 0 && !urgent && !no_sales) {
-    const cooldownEnd = new Date(new Date(recent[0].created_at).getTime() + 7 * 86400000)
+  const wait = priceWait(moves, who, Number(new_price))
+  if (wait.state !== "free" && !price_live && !urgent && !no_sales) {
+    const cooldownEnd = new Date(new Date(wait.at).getTime() + WAIT_DAYS * 86400000)
     return NextResponse.json({
-      error: `Price was changed on ${new Date(recent[0].created_at).toLocaleDateString()}. Cooldown until ${cooldownEnd.toLocaleDateString()}.`,
+      error: `Price was changed on ${new Date(wait.at).toLocaleDateString()}. Cooldown until ${cooldownEnd.toLocaleDateString()}.`,
       cooldown_until: cooldownEnd.toISOString(),
     }, { status: 429 })
   }
@@ -832,19 +814,16 @@ export async function POST(req: NextRequest) {
 
   // A new price replaces any running ladder for this product (else tomorrow's automatic step would undo it)
   // A paused one too (18 Dec 2026: ladders paused by "only new quotes", restarted by a new step 1 on Product Actions)
-  await sb.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() })
-    .eq("store", store).eq("product_name", product_name).in("status", ["active", "paused"]).then(() => {}, () => {})
+  if (running.length) {
+    const { error: stopErr } = await sb.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() }).in("id", running.map((l) => l.id))
+    if (stopErr) return NextResponse.json({ error: `The price is saved, but its old Price Ladder could not be stopped (${stopErr.message}): cancel it on the Price Ladder page` }, { status: 500 })
+  }
 
   // Multi-step: create a price_ladder entry (the Price Ladder page checks orders after 7 days; you click Next step)
   let ladder_id: number | null = null
   if (Array.isArray(all_steps) && all_steps.length > 1 && target_price) {
     const steps = [old_price, ...all_steps.map((s: { price: number }) => s.price)]
     try {
-      // Cancel any existing active ladder for the same product
-      await sb.from("price_ladders")
-        .update({ status: "cancelled", updated_at: new Date().toISOString() })
-        .eq("store", store).eq("product_name", product_name).eq("status", "active")
-
       const { data: ladderRow } = await sb.from("price_ladders").insert({
         store, product_name, start_price: old_price, target_price,
         steps, current_step: 1, max_drop_pct: 15, status: "active",

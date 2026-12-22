@@ -10,6 +10,7 @@ import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { applyOne, type ApplyItem } from "@/lib/apply-items"
+import { runQueue } from "@/lib/apply-queue"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -23,13 +24,17 @@ const key = (store: string) => `apply-run:${store}`
 const BUDGET_MS = 230_000 // leave room inside the 300 s limit
 const SLOW_MS = 200_000 // a duplicate (2-3 minutes) only starts with this much time left
 
+// Both throw when the database doesn't answer: "no job" would start a second one next to it, and an unsaved step runs
+// twice (audit, 22 Dec 2026)
 async function load(store: string): Promise<Job | null> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", key(store)).maybeSingle()
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", key(store)).maybeSingle()
+  if (error) throw new Error(`job not read: ${error.message}`)
   return (data?.result as Job) || null
 }
 async function save(j: Job) {
   j.updated_at = new Date().toISOString()
-  await getServiceClient().from("sync_status").upsert({ key: key(j.store), ran_at: j.updated_at, ok: !j.failed, result: j }, { onConflict: "key" })
+  const { error } = await getServiceClient().from("sync_status").upsert({ key: key(j.store), ran_at: j.updated_at, ok: !j.failed, result: j }, { onConflict: "key" })
+  if (error) throw new Error(`job not saved: ${error.message}`)
 }
 // Start a worker without waiting for it (the call is received, then we let go)
 function kick(origin: string, store: string) {
@@ -41,6 +46,10 @@ function kick(origin: string, store: string) {
 }
 
 export async function POST(req: NextRequest) {
+  try { return await start(req) }
+  catch (e) { return NextResponse.json({ error: `Could not start or stop, nothing new was applied (${e instanceof Error ? e.message : String(e)}). Try again.` }, { status: 500 }) }
+}
+async function start(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   if (!process.env.CRON_SECRET) return NextResponse.json({ error: "CRON_SECRET is not set in Vercel, so background jobs can't start" }, { status: 500 })
   const b = await req.json().catch(() => null) as { store?: string; items?: ApplyItem[]; stop?: boolean } | null
@@ -69,34 +78,16 @@ export async function PUT(req: NextRequest) {
   const store = req.nextUrl.searchParams.get("store") || ""
   const t0 = Date.now()
   const ctx = { origin: req.nextUrl.origin, auth: { authorization: `Bearer ${secret}` } }
-  let job = await load(store)
-  while (job && !job.finished && job.queued.length) {
-    const left = BUDGET_MS - (Date.now() - t0)
-    const next = job.items.find((x) => x.id === job!.queued[0])
-    if (!next) { job.queued.shift(); continue }
-    if (left <= 0 || (next.kind === "duplicate" && left < SLOW_MS)) break
-    job.queued.shift(); job.busy = [next.id]; await save(job)
-    let r: { ok: boolean; msg: string }
-    try { const x = await applyOne(ctx, next); r = { ok: x.ok, msg: x.msg } }
-    catch (e) { r = { ok: false, msg: e instanceof Error ? e.message : String(e) } }
-    // Re-read: a Stop may have come in meanwhile
-    const fresh = await load(store)
-    job = fresh && !fresh.finished ? fresh : job
-    // A Shopify hiccup (busy, timeout, server error) gets one more try at the end of the queue before it counts as
-    // failed; a real "no" (feed room full, product not found) doesn't
-    const tries = (job.tries ||= {})
-    tries[next.id] = (tries[next.id] || 0) + 1
-    const hiccup = !r.ok && /Shopify (429|5\d\d)|timeout|aborted|fetch failed|ECONN/i.test(r.msg)
-    if (hiccup && tries[next.id] < 2 && !job.stop) { job.queued.push(next.id); job.busy = []; await save(job); continue }
-    job.results[next.id] = r
-    if (r.ok) job.ok++; else job.failed++
+  const { job, error } = await runQueue<ApplyItem, Job>({
+    load: () => load(store), save,
+    apply: (it) => applyOne(ctx, it),
+    room: (it) => { const left = BUDGET_MS - (Date.now() - t0); return left > 0 && !(it.kind === "duplicate" && left < SLOW_MS) },
     // Fresh store data on the next load, so an applied fix doesn't show up again as "To apply"
-    if (r.ok) revalidateTag("listings")
-    job.busy = []
-    if (job.stop) job.queued = []
-    if (!job.queued.length) job.finished = true
-    await save(job)
-  }
+    done: () => revalidateTag("listings"),
+    pause: () => new Promise((r) => setTimeout(r, 1500)),
+  }).catch((e: unknown) => ({ job: null, error: e instanceof Error ? e.message : String(e) }))
+  // Progress not saved: no next worker. The page shows where it stopped, with "Continue … not confirmed"
+  if (error) return NextResponse.json({ error }, { status: 500 })
   if (job && !job.finished && job.queued.length) await kick(req.nextUrl.origin, store) // next worker does the rest
   return NextResponse.json({ ok: true, done: job?.ok ?? 0, failed: job?.failed ?? 0, left: job?.queued.length ?? 0 })
 }

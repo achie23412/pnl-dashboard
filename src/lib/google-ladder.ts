@@ -20,8 +20,10 @@ import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { ladderQuote } from "@/lib/price-ladder-check"
 import { cogsPrice, cogsPctOf, evenSteps, gridPrice, inCogsBand, onGrid } from "@/lib/sale-cap"
+import { liveOf } from "@/lib/product-match"
+import { idsByName } from "@/lib/product-match-server"
 
-type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
+type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null; product_id?: string; renamed?: boolean }
 type LiveMap = Map<string, Map<string, { price: number; compareAt: number | null; id?: string }>>
 export type GoogleLadderNote = { hold?: string; done?: string; cogs_pct?: number }
 
@@ -33,13 +35,15 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
   const g = ladders.filter((l) => l.status === "active" && GOOGLE_STORES.includes(String(l.store)))
   if (!g.length) return notes
   const sb = getServiceClient()
-  const [{ rows }, fx, liveMap, comp] = await Promise.all([
+  const [{ rows }, fx, liveMap, comp, idsOf] = await Promise.all([
     loadUsadropPrices(),
     // Today's ECB rate or null (audit, 20 Dec 2026): never the hard-coded guess, which turned USD quotes into GBP/EUR/AUD
     // COGS and rewrote targets or completed ladders on it
     fetchLatestEurRatesStrict().catch(() => null),
     live ? Promise.resolve(live) : liveCompareAt(g.map((l) => String(l.store))).catch(() => new Map() as LiveMap),
     sb.from("competitor_price_targets").select("store, title"),
+    // The ladder's product by its Shopify id, so a rename doesn't stop its steps (audit, 22 Dec 2026)
+    idsByName(g.map((l) => ({ store: String(l.store), name: l.product_name }))),
   ])
   const competitor = new Set(((comp.data || []) as { store: string; title: string }[]).map((c) => `${c.store}|${normTitle(c.title || "")}`))
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c])
@@ -49,7 +53,9 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     const store = String(l.store)
     const storeLive = liveMap.get(store)
     if (!storeLive || !storeLive.size) { notes.set(l.id, { hold: "Live prices could not be read from Shopify: tried again on the next run" }); continue }
-    const hit = storeLive.get(normTitle(l.product_name))
+    const hit = liveOf(storeLive, idsOf(store, l.product_name).logged, l.product_name)
+    if (hit?.id) l.product_id = hit.id
+    if (hit?.id && storeLive.get(normTitle(l.product_name))?.id !== hit.id) l.renamed = true
     const row = ladderQuote(rows, store, hit?.id, l.product_name, normTitle)
     const usd = row?.price_usd
     if (!(usd && usd > 0)) {

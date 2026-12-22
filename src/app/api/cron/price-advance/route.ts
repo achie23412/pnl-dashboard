@@ -7,6 +7,7 @@ import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { cronLogged } from "@/lib/cron-health"
 import { syncGoogleLadders } from "@/lib/google-ladder"
+import { selectAll } from "@/lib/opportunity-db"
 
 export const maxDuration = 300
 
@@ -38,10 +39,14 @@ async function run(req: NextRequest) {
     return NextResponse.json({ checked: 0, message: "No active ladders" })
   }
 
-  const { data: logs } = await sb
-    .from("price_ladder_log")
-    .select("ladder_id,changed_at")
-    .in("ladder_id", ladders.map((l) => l.id))
+  // When each ladder last stepped. Not readable = no steps today: without it the 7 days count from the day the ladder
+  // started, and a price could go up again after a day or two (audit, 22 Dec 2026). Every page, never cut at 1,000 rows
+  let logs: { ladder_id: number; changed_at: string }[]
+  try {
+    logs = await selectAll(sb, "price_ladder_log", "id,ladder_id,changed_at", (q) => q.in("ladder_id", ladders.map((l) => l.id)), "id")
+  } catch (e) {
+    return NextResponse.json({ error: `Price Ladder history not read: ${e instanceof Error ? e.message : String(e)}. No steps today` }, { status: 500 })
+  }
 
   const units = storeUnits()
   // A price change made outside the ladder restarts its 7 days (audit, 20 Dec 2026). Not readable = no steps today:
@@ -80,7 +85,7 @@ async function run(req: NextRequest) {
       results.push({ product: ladder.product_name, store: ladder.store, status: "hold", reason: `Other price changes couldn't be read (${outsideErr}): tried again tomorrow` })
       continue
     }
-    const check = await checkLadder(ladder, logs || [], units, Date.now(), outside?.get(ladder.id) || null)
+    const check = await checkLadder(ladder, logs, units, Date.now(), outside?.get(ladder.id) || null)
     if (!check) {
       notYet.push(ladder.product_name)
       continue
