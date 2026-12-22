@@ -723,7 +723,7 @@ export async function PATCH(req: NextRequest) {
         if (after?.status !== "ARCHIVED") return NextResponse.json({ error: `Read back from Shopify: still ${String(after?.status || "unknown").toLowerCase()}` }, { status: 500 })
         const { data, error: ue } = await db.from("listing_jobs").update({ status: "rejected", error: "Deleted on Product Launch: archived in Shopify (restore it there if needed).", updated_at: new Date().toISOString() }).eq("id", j.id).select().single()
         if (ue) return NextResponse.json({ error: ue.message }, { status: 500 })
-        return NextResponse.json(data)
+        return NextResponse.json({ ...data, error: null }) // the row's own note is not an error (22 Dec 2026: "Not deleted: Deleted on Product Launch…")
       }
       const a = (body.after || {}) as { title?: unknown; description?: unknown; features?: unknown }
       const title = String(a.title ?? "").replace(/\s+/g, " ").trim()
@@ -740,7 +740,7 @@ export async function PATCH(req: NextRequest) {
       const gmc = j.before ? gmcFor(j.before, next, j.price) : j.gmc
       const { data, error: ue } = await db.from("listing_jobs").update({ after: next, gmc, updated_at: new Date().toISOString() }).eq("id", j.id).select().single()
       if (ue) return NextResponse.json({ error: ue.message }, { status: 500 })
-      return NextResponse.json(data)
+      return NextResponse.json({ ...data, error: null }) // saved: an older note on the row (a Put live that failed) is not this answer
     } catch (x) {
       return NextResponse.json({ error: x instanceof Error ? x.message : String(x) }, { status: 500 })
     }

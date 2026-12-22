@@ -297,6 +297,7 @@ export default function ProductLaunchPage() {
   const publish = (store: string, list: Job[]) => {
     if (!list.length || running) return
     setLiveRun((r) => (r && r.done ? null : r))
+    setDeleteFor(null)
     setConfirmFor(store)
   }
 
@@ -402,11 +403,16 @@ export default function ProductLaunchPage() {
     pickedIds({ ready: idsOf(s.ready), good: idsOf(s.good), back: idsOf(s.back.filter((j) => !backStop(j, ratesUnread))), left: s.left, checked: s.checked, own: picks[s.store], again: againPicks[s.store] })
   const toggle = (s: StoreView, id: number) => {
     const cur = pickedFor(s)
-    if (!cur.includes(id) && cur.length >= s.left) return
     const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
     const back = new Set(idsOf(s.back))
     if (back.has(id)) setAgainPicks((p) => ({ ...p, [s.store]: next.filter((x) => back.has(x)) }))
     else setPicks((p) => ({ ...p, [s.store]: next.filter((x) => !back.has(x)) }))
+  }
+  // Exactly these ticked, nothing by itself (Clear = none)
+  const setTicks = (s: StoreView, ids: number[]) => {
+    const back = new Set(idsOf(s.back))
+    setPicks((p) => ({ ...p, [s.store]: ids.filter((x) => !back.has(x)) }))
+    setAgainPicks((p) => ({ ...p, [s.store]: ids.filter((x) => back.has(x)) }))
   }
   const resetPicks = (store: string) => {
     const without = (p: Record<string, number[]>) => { const n = { ...p }; delete n[store]; return n }
@@ -421,16 +427,46 @@ export default function ProductLaunchPage() {
   // the list; the server reads both back from Shopify.
   const [rowOpen, setRowOpen] = useState<{ id: number; mode: "edit" | "delete" } | null>(null)
   const [removing, setRemoving] = useState<number | null>(null)
+  const archiveDraft = async (j: Job): Promise<string | null> => {
+    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove_draft", id: j.id }) })
+      .then((x) => x.json()).catch(() => ({ error: "no answer from the server; the list is read again" }))
+    if (!r || r.error) return String(r?.error || "no answer from the server; the list is read again")
+    setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, status: "rejected" } : x)))
+    setPicks((p) => (p[j.store] ? { ...p, [j.store]: p[j.store].filter((id) => id !== j.id) } : p))
+    return null
+  }
   const removeDraft = async (j: Job) => {
     setRemoving(j.id)
-    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove_draft", id: j.id }) })
-      .then((x) => x.json()).catch((x) => ({ error: String(x) }))
+    const error = await archiveDraft(j)
     setRemoving(null)
-    if (r?.error) { setMsg({ text: `Not deleted: ${r.error}`, error: true }); return }
+    if (error) { setMsg({ text: `Not deleted: ${error}`, error: true }); return }
     setRowOpen(null)
-    setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, status: "rejected", error: r.error ?? x.error } : x)))
-    setPicks((p) => (p[j.store] ? { ...p, [j.store]: p[j.store].filter((id) => id !== j.id) } : p))
     setMsg({ text: `Deleted: ${titleOf(j)} (archived in Shopify; restore it there if needed)` })
+    window.dispatchEvent(new Event("pnl-launch-changed"))
+  }
+  // Delete N: every ticked product (owner, 22 Dec 2026: "make a delete all button for what i select"), after a confirm that
+  // names each one. One at a time, the same step as the bin; what couldn't be deleted stays ticked, nothing new gets ticked.
+  const [deleteFor, setDeleteFor] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ store: string; done: number; total: number } | null>(null)
+  const removeTicked = async (s: StoreView, list: Job[]) => {
+    if (!list.length || busy || running) return
+    setBusy(`delete:${s.store}`)
+    setMsg(null)
+    setRowOpen(null)
+    setTicks(s, idsOf(list))
+    const fails: string[] = []
+    for (let i = 0; i < list.length; i++) {
+      setDeleting({ store: s.store, done: i, total: list.length })
+      const error = await archiveDraft(list[i])
+      if (error) fails.push(`${titleOf(list[i]).slice(0, 40)}: ${error}`)
+    }
+    const ok = list.length - fails.length
+    setMsg({ text: `${ok} deleted${ok ? ` (archived in Shopify; restore ${ok === 1 ? "it" : "them"} there if needed)` : ""}${fails.length ? `. Not deleted: ${fails.join(" · ")}` : ""}`, error: fails.length > 0 })
+    setDeleting(null)
+    setDeleteFor(null)
+    setBusy(null)
+    window.dispatchEvent(new Event("pnl-launch-changed"))
+    load()
   }
   const [priceEdit, setPriceEdit] = useState<{ id: number; value: string } | null>(null)
   const [priceSaving, setPriceSaving] = useState<number | null>(null)
@@ -583,7 +619,9 @@ export default function ProductLaunchPage() {
       {/* One card per store: how much is coming, what each product still needs (with the page that fixes it), go live */}
       {loaded && shown.map((s) => {
         const picked = pickedFor(s)
-        const pub = [...s.ready, ...s.back].filter((j) => picked.includes(j.id))
+        const sel = [...s.ready, ...s.back].filter((j) => picked.includes(j.id))
+        const today = picked.slice(0, s.left) // more ticked than may go live today: the first ones ticked
+        const pub = sel.filter((j) => today.includes(j.id))
         const priceAll = s.open.filter((j) => step(j) === "price")
         const sup = supply(s)
         const top = s.checked ? Math.min(s.left, s.good.length) : 0
@@ -695,18 +733,41 @@ export default function ProductLaunchPage() {
                       {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}{held > 0 ? ` · ${held} held (red label)` : ""}
                     </span>
                     {s.left > 0 && top > 0 && picks[s.store] && <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[12px] disabled:opacity-40" style={link}>Tick the top {top}</button>}
+                    {picked.length > 0 && <button onClick={() => setTicks(s, [])} disabled={!!busy} className="text-[12px] disabled:opacity-40" style={link}>Clear</button>}
                   </span>
                 )
                 // The one selection bar for the ticked products (owner, 17 Dec 2026: "all same buttons but different places")
-                return s.left > 0 ? (
+                return (
                   <SelectionBar count={picked.length} className="mb-1 !px-4 !rounded-[14px]" left={head}>
-                    <Button size="sm" variant="primary" onClick={() => publish(s.store, pub)} disabled={running || !pub.length || confirmFor === s.store}
-                      title={running ? `${liveRun?.store} is going live: one store at a time` : !pub.length ? "Tick the products to put live" : ""}>
+                    {s.left > 0 && <Button size="sm" variant="primary" onClick={() => publish(s.store, pub)} disabled={running || !!deleting || !pub.length || confirmFor === s.store}
+                      title={running ? `${liveRun?.store} is going live: one store at a time` : !pub.length ? "Tick the products to put live" : sel.length > pub.length ? `${s.left} may still go live today: the first ${pub.length} you ticked` : ""}>
                       {running && liveRun?.store === s.store ? `Putting live: ${liveRun.items.filter((x) => x.state === "live" || x.state === "failed").length}/${liveRun.items.length}…` : `Put ${pub.length} live`}
+                    </Button>}
+                    <Button size="sm" variant="danger" onClick={() => { setConfirmFor(null); setDeleteFor(s.store) }} disabled={!!busy || running || !sel.length || deleteFor === s.store}
+                      title={!sel.length ? "Tick the products to delete" : "Asks first. The Shopify drafts are archived, so you can restore them there"}>
+                      {deleting?.store === s.store ? `Deleting ${deleting.done + 1} of ${deleting.total}…` : `Delete ${sel.length}`}
                     </Button>
                   </SelectionBar>
-                ) : <div className="pb-2">{head}</div>
+                )
               })()}
+              {deleteFor === s.store && (sel.length > 0 || deleting?.store === s.store) && (
+                <div className="mt-2 callout">
+                  <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>{deleting ? `Deleting ${deleting.done + 1} of ${deleting.total}…` : `Delete ${sel.length === 1 ? "this product" : `these ${sel.length} products`} from ${storeLabel(s.store)}?`}</div>
+                  {sel.map((j, i) => (
+                    <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
+                      <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
+                      <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                      {wasLive(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange} title="It was live before and was put back to draft">Was live before</span>}
+                      <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
+                    </div>
+                  ))}
+                  <div className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>They leave this list and the Shopify drafts are archived (you can restore them in Shopify). Not a feed change.</div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button size="sm" variant="danger" onClick={() => removeTicked(s, sel)} disabled={!!busy || running}>{deleting ? "Deleting…" : `Yes, delete ${sel.length}`}</Button>
+                    {!deleting && <button onClick={() => setDeleteFor(null)} className="text-[12px]" style={link}>Cancel</button>}
+                  </div>
+                </div>
+              )}
               {/* The confirm, on the page: every product, its price and quote, the day's limits (owner, 17 Dec 2026:
                   the browser's own box cut the list off) */}
               {confirmFor === s.store && pub.length > 0 && (() => {
@@ -744,8 +805,8 @@ export default function ProductLaunchPage() {
                   return (
                     <div key={j.id} className="todo-row">
                     <div className="flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-1 py-2 text-[13px]">
-                      <PickBox on={on} disabled={!!busy || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)} label={`Put "${titleOf(j)}" live today`}
-                        title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
+                      <PickBox on={on} disabled={locked} onChange={() => toggle(s, j.id)} label={`Select "${titleOf(j)}"`}
+                        title={full ? (s.left ? `Today's ${s.left} are ticked already: untick one to put this live, or tick it to delete it` : "Nothing more can go live today: tick it to delete it") : "Tick it to put it live today or to delete it"} />
                       <span className="w-4 text-right tabular-nums text-[11.5px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
                       <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-11 h-11 !rounded-[10px]" />
                       <div className="min-w-0 flex-1 basis-[55%] md:basis-0">

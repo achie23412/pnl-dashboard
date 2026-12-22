@@ -225,3 +225,28 @@ test("LAUNCH-10: Shopify too busy or saying no = not made, so the next try goes 
   globalThis.fetch = good
   assert.match((await patch({ id: 1, action: "draft" })).error, /try again in 3 minutes/)
 })
+
+test("Delete on Product Launch: a deleted draft is not answered as an error; a live or half-done one is (22 Dec 2026)", async () => {
+  // The owner saw "Not deleted: Deleted on Product Launch: archived in Shopify…" for a product that was deleted
+  db = fakeDb({ listing_jobs: [job(1), job(2), job(3), job(4, { error: "Put live failed yesterday" })] })
+  for (const n of [1, 2, 3, 4]) shop.set(gid(n), product({ status: n === 2 ? "ACTIVE" : "DRAFT" }))
+  let stuck = null
+  app.shopifyGql = async (_s, q, v) => {
+    if (!q.includes("productUpdate")) return { product: { ...shop.get(v.id), descriptionHtml: "" } }
+    const { id, ...change } = v.product
+    if (id !== stuck) Object.assign(shop.get(id), change)
+    return { productUpdate: { userErrors: [] } }
+  }
+  const gone = await patch({ action: "remove_draft", id: 1 })
+  assert.deepEqual([gone.error, gone.status, shop.get(gid(1)).status, row(1).status], [null, "rejected", "ARCHIVED", "rejected"])
+  assert.match(row(1).error, /Deleted on Product Launch: archived in Shopify/) // the reason stays on the Rejected tab
+  assert.match((await patch({ action: "remove_draft", id: 1 })).error, /Not a Shopify draft/)
+  assert.match((await patch({ action: "remove_draft", id: 2 })).error, /active in Shopify, not a draft/)
+  assert.deepEqual([shop.get(gid(2)).status, row(2).status], ["ACTIVE", "in_shopify"])
+  stuck = gid(3)
+  assert.match((await patch({ action: "remove_draft", id: 3 })).error, /still draft/)
+  assert.equal(row(3).status, "in_shopify")
+  // The pencil: saved is saved, also when an older problem is still noted on the product
+  const saved = await patch({ action: "edit_draft", id: 4, after: { title: "Wool Coat for Women", description: "A warm coat.", features: ["Warm"] } })
+  assert.deepEqual([saved.error, saved.after?.title], [null, "Wool Coat for Women"])
+})

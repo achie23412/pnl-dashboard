@@ -36,6 +36,16 @@ test("ticks: the best ready ones by themselves, a was-live one only by hand", ()
   assert.deepEqual(pickedIds({ ...a, own: [] }), [])
 })
 
+test("the owner's own ticks have no maximum: they can be deleted too (22 Dec 2026)", () => {
+  const a = { ready: [1, 2, 3, 4], good: [1, 2, 3], back: [9], left: 2, checked: true }
+  assert.deepEqual(pickedIds(a), [1, 2]) // by itself never more than today's places
+  assert.deepEqual(pickedIds({ ...a, own: [1, 2, 3, 4], again: [9] }), [9, 1, 2, 3, 4])
+  assert.deepEqual(pickedIds({ ...a, own: [4], left: 0 }), [4]) // today's 10 are live: nothing can go live, deleting still works
+  assert.deepEqual(pickedIds({ ...a, left: 0 }), [])
+  // after Delete: what's gone isn't replaced by the next best one
+  assert.deepEqual(pickedIds({ ...a, ready: [3, 4], good: [3, 4], own: [1, 2] }), [])
+})
+
 test("exchange rates not read: a quoted draft doesn't ask for a new sale price", () => {
   const noRate = { ...quoted, quote: { status: "quoted", sale: null } }
   assert.equal(stepOf(noRate, true), "ready")

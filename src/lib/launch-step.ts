@@ -53,9 +53,11 @@ export function stepOf(j: StepJob, ratesUnread = false): Step {
 
 // The products ticked for today. By itself only the best of the ready ones (`good`), up to the day's free places; `own` =
 // the owner changed the ticks. A product that was live before is only in it when the owner ticked it in its own group
-// (`again`), also when it was ticked earlier as a new product.
+// (`again`), also when it was ticked earlier as a new product. The owner's own ticks have no maximum, because ticked
+// products can be deleted too (owner, 22 Dec 2026: "make a delete all button for what i select"); only the first `left` of
+// them go live (the page and the server both stop there).
 export function pickedIds(a: { ready: number[]; good: number[]; back: number[]; left: number; checked: boolean; own?: number[]; again?: number[] }): number[] {
   const again = (a.again || []).filter((id) => a.back.includes(id))
-  const rest = a.own ? a.own.filter((id) => a.ready.includes(id)) : a.checked ? a.good : []
-  return [...again, ...rest].slice(0, a.left)
+  if (a.own) return [...again, ...a.own.filter((id) => a.ready.includes(id))]
+  return [...again, ...(a.checked ? a.good.slice(0, Math.max(0, a.left - again.length)) : [])]
 }
