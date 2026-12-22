@@ -45,6 +45,13 @@ export function channelNameOf(id: string): string | null {
   return null
 }
 
+// Whose chat it is, for the tags in every message (slack-tags.ts). null = no supplier's chat (#cs-angel, the coach)
+export function supplierOfChannel(id: string): Supplier | null {
+  const name = channelNameOf(id)
+  if (!name || TEAM_CHANNELS.includes(name)) return null
+  return name.startsWith("usadrop-") ? "usadrop" : "shipgoods"
+}
+
 // Who ships this order: USAdrop from the store's switch order number on, ShipGoods before it
 export function supplierForOrder(sw: UsadropSwitch, store: string, orderDay: string, orderName: string | null | undefined): Supplier {
   return isUsadropOrder(sw, store, orderDay, orderName) ? "usadrop" : "shipgoods"

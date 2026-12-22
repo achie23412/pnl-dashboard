@@ -171,11 +171,22 @@ export function supplierCost(text: string): number | null {
 }
 
 // The supplier's people tagged in a case message as Slack gets it (owner, 21 Dec 2026: "start tagging them in the
-// messages, ShipGoods it's Cici, USAdrop Celine and Becky"): in front of the answer line while we wait for them, or on
-// a last line of its own for an open announcement. slackText (slack-cases.ts) passes the tags and the case's state.
+// messages, ShipGoods it's Cici, USAdrop Celine and Becky"; 22 Dec: "tag them in each message you sent"): in front of the
+// answer line while we wait for them, else on a last line of its own, so an edit never takes them out again.
 export const ANSWER_LINE = "_Answer in this thread._"
-export function withTags(text: string, tag: string, openNotice: boolean): string {
+export function withTags(text: string, tag: string): string {
   if (!tag) return text
   if (text.endsWith(ANSWER_LINE)) return `${text.slice(0, -ANSWER_LINE.length)}${tag} ${ANSWER_LINE}`
-  return openNotice ? `${text}\n${tag}` : text
+  return `${text}\n${tag}`
+}
+
+// Any other post in a supplier's chat (slack-tags.ts): only the people who aren't in it yet. A message gets them on its
+// last line; an answer in a thread in front, like the reminders ("@Celine @Becky Day 5. Please ship today."), above a list,
+// or behind a text that starts with someone else's tag (the question to Angel that ends with "USAdrop: please hold …").
+export function tagPost(text: string, ids: string[], inThread: boolean): string {
+  const tag = ids.filter((u) => !text.includes(`<@${u}>`)).map((u) => `<@${u}>`).join(" ")
+  if (!tag) return text
+  if (!inThread || text.endsWith(ANSWER_LINE)) return withTags(text, tag)
+  if (text.startsWith("<@")) return `${text} ${tag}`
+  return /^[•-] /.test(text) ? `${tag}\n${text}` : `${tag} ${text}`
 }

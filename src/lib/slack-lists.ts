@@ -288,8 +288,7 @@ async function pushList(list: Case, ms?: Case[]): Promise<{ posted: number; edit
   const all = ms || (await members(list))
   const text = await renderList(list, all)
   // the supplier's people tagged in what Slack gets, not in the saved text (owner, 21 Dec 2026; slackText)
-  const tag = list.data.closed_note ? "" : tagSupplier(list.supplier)
-  const sent = tag ? `${text}\n${tag}` : text
+  const sent = `${text}\n${tagSupplier(list.supplier)}`.trim()
   let cur = list
   try {
     if (!cur.ts) {

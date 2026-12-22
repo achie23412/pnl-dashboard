@@ -161,6 +161,11 @@ export function slackConfigured(): { token: boolean; channel: boolean } {
 }
 
 export async function slackApi(method: string, body: Record<string, unknown>, json: boolean) {
+  // Every new message in a supplier's chat tags their people (owner, 22 Dec 2026: "tag them in each message you sent")
+  if (method === "chat.postMessage") {
+    const [{ supplierOfChannel }, { withSupplierTags }] = await Promise.all([import("./slack-channels"), import("./slack-tags")])
+    body = withSupplierTags(body, supplierOfChannel(String(body.channel || "")))
+  }
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: "POST",
     headers: {

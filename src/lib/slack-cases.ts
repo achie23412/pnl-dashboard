@@ -21,6 +21,7 @@ import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { parseWords, replyWords, plainQuote, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
+import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
@@ -52,16 +53,9 @@ const T = "slack_cases"
 const db = () => getServiceClient()
 const now = () => new Date().toISOString()
 export const SUPPLIER_NAME: Record<Supplier, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
-// The supplier's people, tagged in every reminder line and in the message while we wait for them (owner, 17 and 21 Dec
-// 2026; Slack findings 17 Dec: the suppliers didn't answer bot
-// posts, 0 replies on 21 best-seller checks and 7 price requests, while they did answer when a person tagged them).
-// Override with SLACK_CONTACTS_USADROP / SLACK_CONTACTS_SHIPGOODS = "U…,U…".
-const envIds = (v?: string) => (v || "").split(",").map((x) => x.trim()).filter((x) => /^U[A-Z0-9]{6,}$/.test(x))
-export const SUPPLIER_CONTACTS: Record<Supplier, string[]> = {
-  usadrop: envIds(process.env.SLACK_CONTACTS_USADROP).length ? envIds(process.env.SLACK_CONTACTS_USADROP) : ["U0BHKJW287N" /* Celine-USAdrop */, "U0B8786K4L8" /* Becky-USAdrop */],
-  shipgoods: envIds(process.env.SLACK_CONTACTS_SHIPGOODS).length ? envIds(process.env.SLACK_CONTACTS_SHIPGOODS) : ["U0CM5U2799P" /* Cici */],
-}
-export const tagSupplier = (s: Supplier) => SUPPLIER_CONTACTS[s].map((u) => `<@${u}>`).join(" ")
+// The supplier's people (Celine and Becky, Cici) are tagged in every message: slack-tags.ts. Slack findings, 17 Dec 2026:
+// 0 replies on 21 best-seller checks and 7 price requests of the bot, while they did answer when a person tagged them.
+export { SUPPLIER_CONTACTS, tagSupplier }
 const DAY = 86400000
 
 // ---- Which chat, emoji, deadlines per kind ----
@@ -149,13 +143,10 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
 }
 
 const ANSWER = ANSWER_LINE
-// The supplier's people tagged in the message as Slack gets it, while we wait for them (owner, 21 Dec 2026: "start
-// tagging them in the messages, ShipGoods it's Cici, USAdrop Celine and Becky"). Only in what is sent: the saved text
-// (data.rendered) stays without the tags, so this change edits no open message by itself. A new post pings them; an
-// edit keeps the tags visible without a second ping, and drops them once the case no longer waits for them.
-export function slackText(c: Pick<Case, "kind" | "status" | "supplier"> & Partial<Pick<Case, "closed_at">>, text: string): string {
-  return withTags(text, tagSupplier(c.supplier), (c.kind === "announcement" || c.kind === "overflow") && !c.closed_at && !CLOSED.includes(c.status))
-}
+// The supplier's people tagged in the message as Slack gets it (owner, 21 and 22 Dec 2026: "tag them in each message you
+// sent"). Only in what is sent: the saved text (data.rendered) stays without the tags, so this edits no message by itself.
+// A new post pings them; an edit keeps the tags visible without a second ping.
+export const slackText = (c: Pick<Case, "supplier">, text: string) => withTags(text, tagSupplier(c.supplier))
 
 // ---- Supplier holidays (W13): days in a holiday don't count towards that supplier's deadlines ----
 export type Holiday = { supplier: Supplier | "all"; from: string; to: string; note: string; case_id?: number }
