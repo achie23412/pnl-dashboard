@@ -4,6 +4,7 @@
 // Gender and type come from the product title, with the same rules as Product Opportunities, so a
 // row here matches the gender + category of the candidates in the upload planner.
 import { tokenize, detectCategory, detectGender } from "@/lib/opportunity-engine"
+import { mainNoun } from "@/lib/launch-fit"
 
 export type MixGender = "men" | "women" | "unknown"
 
@@ -55,7 +56,11 @@ export function productCategory(title: string): string {
   return "Other"
 }
 
-export function salesMix(products: MixProduct[], store: string): SalesMix {
+// The type of the product itself, for picking products: "Floral Midi Dress and Cropped Jacket Set" = dress (productCategory
+// says Coats & Jackets, the first noun of its list)
+export const exactType = (title: string): string => mainNoun(title)?.type || productCategory(title)
+
+export function salesMix(products: MixProduct[], store: string, typeOf: (title: string) => string = productCategory): SalesMix {
   const by = new Map<string, MixRow>()
   let units = 0
   let revenue = 0
@@ -65,7 +70,7 @@ export function salesMix(products: MixProduct[], store: string): SalesMix {
     const spend = p.eur?.ad_spend ?? p.ad_spend ?? 0
     if (p.units_sold <= 0 && spend <= 0) continue
     const gender = productGender(p.product_name)
-    const category = productCategory(p.product_name)
+    const category = typeOf(p.product_name)
     const k = `${gender}|${category}`
     const r = by.get(k) || { gender, category, products: 0, units: 0, revenue: 0, spend: 0, roas: null, share: 0 }
     if (p.units_sold > 0) r.products++

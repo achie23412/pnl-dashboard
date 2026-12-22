@@ -46,6 +46,8 @@ import { ZoomThumb } from "@/components/PhotoZoom"
 import { checkListing } from "@/lib/gmc-check"
 import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
+import type { SearchKind } from "@/lib/launch-fit"
+import { scheduleFor } from "@/lib/season-schedule"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const MARKET: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
@@ -153,7 +155,7 @@ export default function ProductLaunchPage() {
     setLoaded(true)
   }, [])
   useEffect(() => { load() }, [load])
-  const [rankData, setRankData] = useState<{ catalog: MixProduct[] | null; missing: string[]; seasons: Record<string, CategorySeason[] | null> } | null>(null)
+  const [rankData, setRankData] = useState<{ catalog: MixProduct[] | null; missing: string[]; seasons: Record<string, CategorySeason[] | null>; kinds: Record<string, SearchKind[] | null>; noSeason: string[] } | null>(null)
   const loadRanks = useCallback(() => {
     // Last 30 days (the catalog's own default, kept warm by the hourly job, so this answers at once instead of ~30 s)
     const json = (u: string) => fetch(u).then((r) => r.json()).catch(() => null)
@@ -162,6 +164,8 @@ export default function ProductLaunchPage() {
         catalog: Array.isArray(cat?.products) ? completeSales<MixProduct>(cat).products : null,
         missing: completeSales<MixProduct>(cat).missing.filter((s) => STORES.includes(s)),
         seasons: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.categories?.length ? sea[i].categories : null])),
+        kinds: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.kinds?.length ? sea[i].kinds : null])),
+        noSeason: STORES.filter((_, i) => !Array.isArray(sea[i]?.categories)), // the season check didn't load
       }))
   }, [])
   useEffect(() => { loadRanks() }, [loadRanks])
@@ -169,7 +173,7 @@ export default function ProductLaunchPage() {
   const salesMissing = !!rankData && (!rankData.catalog || rankData.missing.length > 0)
   // Not while Put live runs (audit, 20 Dec 2026: each round's change event reloaded the whole list with its Shopify
   // check mid-run); the run reloads once at its end
-  useLiveReload(() => { if (!busy && !runningRef.current) { load(); if (salesMissing) loadRanks() } })
+  useLiveReload(() => { if (!busy && !runningRef.current) { load(); if (salesMissing || rankData?.noSeason.length) loadRanks() } })
 
   const today = ams()
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today])
@@ -180,11 +184,15 @@ export default function ProductLaunchPage() {
     for (const j of open) count[stepOf(j)]++
     const items = sched.filter((i) => i.store === store)
     const plannedOn = (d: string) => items.filter((i) => i.date === d).length
-    // Ranked best first (Product Ideas × own sales of the type × season)
-    const ranks = rankLaunch({ store, items: open.map((j) => ({ id: j.id, title: titleOf(j), idea: j.idea })), catalog: rankData?.catalog ?? null, seasons: rankData?.seasons[store] ?? null })
+    // Ranked best first (Product Ideas × own sales of the type × season); out of season or priced far above what sells
+    // here = held: at the bottom, never ticked by itself (lib/launch-fit.ts, owner, 22 Dec 2026: "make that bulletproof")
+    const ranks = rankLaunch({ store, items: open.map((j) => ({ id: j.id, title: titleOf(j), price: priceNow(j), idea: j.idea })), catalog: rankData?.catalog ?? null, seasons: rankData?.seasons[store] ?? null, kinds: rankData?.kinds[store] ?? null, dates: scheduleFor(MARKET[store]), today })
     const sorted = open.slice().sort(byRank(ranks))
     // Ready: best first, mixed by type so the day's 10 aren't all one type (owner, 19 Dec 2026)
     const ready = mixedByRank(sorted.filter((j) => stepOf(j) === "ready"), ranks)
+    const good = ready.filter((j) => !ranks.get(j.id)?.hold)
+    // Ticks appear by themselves only when every check could run: this store's season data and its sales
+    const checked = !!rankData && !!rankData.catalog && !rankData.missing.includes(store) && !rankData.noSeason.includes(store)
     const coming = ORDER.filter((st) => st !== "ready").map((st) => ({ step: st, jobs: sorted.filter((j) => stepOf(j) === st) })).filter((g) => g.jobs.length)
     const lastPlanned = items.map((i) => i.date).filter((d) => d >= today).sort().pop() || null
     // A batch planned now can't be live today: the next batch is needed from the first empty day from tomorrow on
@@ -201,7 +209,7 @@ export default function ProductLaunchPage() {
     const room = feed[store] || null
     const left = Math.max(0, Math.min(limit - liveToday, room ? room.hardLeft : Infinity))
     return {
-      store, open, count, ranks, ready, coming, recent, liveTotal, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
+      store, open, count, ranks, ready, good, checked, coming, recent, liveTotal, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
       feedCapped: !!room && room.hardLeft < limit - liveToday, unquoted: ready.filter(noQuote).length,
       waiting: (waiting[store] || []).length, gaps: short[store]?.items || [], currency: STORE_CURRENCY[store] || "USD",
     }
@@ -390,13 +398,14 @@ export default function ProductLaunchPage() {
     setBusy(null)
     load()
   }
-  // Ticks per store: the day's free places (10 a day) from the top of the ranking, until the owner changes them
+  // Ticks per store: the day's free places (10 a day) from the top of the ranking, never a held product, until the owner
+  // changes them
   const [picks, setPicks] = useState<Record<string, number[]>>({})
   type StoreView = (typeof stores)[number]
   const pickedFor = (s: StoreView): number[] => {
     const ids = new Set(s.ready.map((j) => j.id))
     const own = picks[s.store]
-    return own ? own.filter((id) => ids.has(id)).slice(0, s.left) : s.ready.slice(0, s.left).map((j) => j.id)
+    return own ? own.filter((id) => ids.has(id)).slice(0, s.left) : s.checked ? s.good.slice(0, s.left).map((j) => j.id) : []
   }
   const toggle = (s: StoreView, id: number) => {
     const cur = pickedFor(s)
@@ -472,7 +481,8 @@ export default function ProductLaunchPage() {
       <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
-      {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "the best-first order leaves out own sales for now")}</Notice>}
+      {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "nothing is ticked by itself until they are complete")}</Notice>}
+      {!!rankData?.noSeason.length && <Notice tone="warning">The season data of {rankData.noSeason.map(storeLabel).join(", ")} didn&apos;t load, so nothing is ticked by itself there. The page tries again.</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}
       {priceRun && (() => {
         const set = priceRun.rows.filter((r) => r.state === "done").length
@@ -571,7 +581,8 @@ export default function ProductLaunchPage() {
         const pub = s.ready.filter((j) => picked.includes(j.id))
         const priceAll = s.open.filter((j) => stepOf(j) === "price")
         const sup = supply(s)
-        const top = Math.min(s.left, s.ready.length)
+        const top = s.checked ? Math.min(s.left, s.good.length) : 0
+        const held = s.ready.length - s.good.length
         const comingN = s.coming.reduce((n, g) => n + g.jobs.length, 0)
         const store = encodeURIComponent(s.store)
         const link = { color: "#64b5ff" }
@@ -675,10 +686,10 @@ export default function ProductLaunchPage() {
                 const head = (
                   <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                     <span className="text-[14.5px] font-medium" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
-                    <span className="text-[12px]" style={{ color: "var(--text-dim)" }} title={"Best first: Product Ideas score × this store's own results for the type (ROAS, what sells) × season. Hover a label for the numbers.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
-                      {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}
+                    <span className="text-[12px]" style={{ color: "var(--text-dim)" }} title={"Best first: Product Ideas score × this store's own results for the type, men and women apart (ROAS, what sells) × searches for this kind of product. Hover a label for the numbers.\nHeld (red label, at the bottom): out of season, season over, or a price over 2x the most paid here in 30 days. Never ticked by itself; you can still tick it.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
+                      {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}{held > 0 ? ` · ${held} held (red label)` : ""}
                     </span>
-                    {s.left > 0 && picks[s.store] && <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[12px] disabled:opacity-40" style={link}>Tick the top {top}</button>}
+                    {s.left > 0 && top > 0 && picks[s.store] && <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[12px] disabled:opacity-40" style={link}>Tick the top {top}</button>}
                   </span>
                 )
                 // The one selection bar for the ticked products (owner, 17 Dec 2026: "all same buttons but different places")
@@ -703,6 +714,7 @@ export default function ProductLaunchPage() {
                       <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
                         <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                        {s.ranks.get(j.id)?.hold && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={s.ranks.get(j.id)?.hold || ""}>{s.ranks.get(j.id)?.why[0]?.tag}</span>}
                         {noQuote(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange}>No quote yet</span>}
                         <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       </div>

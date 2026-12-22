@@ -14,8 +14,10 @@ import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } from "@/lib/opportunity-engine"
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
-import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
+import { salesMix, exactType, productGender, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
+import { seasonFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
+import { scheduleFor } from "@/lib/season-schedule"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
 import { completeSales } from "@/lib/sales-complete"
@@ -331,7 +333,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   if (!Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
   const have = new Set(a.opps.map((o) => o.id))
   const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
@@ -356,7 +358,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   return p
 }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; salesMissing?: boolean; live: LiveRow[]; seasons: CategorySeason[]; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; salesMissing?: boolean; live: LiveRow[]; seasons: CategorySeason[]; kinds: SearchKind[]; dates: SeasonDates; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
@@ -364,7 +366,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const markets = PLANNER_STORES[store]
   const windowEnd = a.windowEnd // the last publishing day you picked
   const notes: string[] = [...notes0]
-  const catOf = (title: string, pt = "") => detectCategory(tokenize(title), pt || null) || "Other"
+  const catOf = (title: string, pt = "") => { const t = exactType(title); return t !== "Other" ? t : detectCategory(tokenize(title), pt || null) || "Other" }
 
   // Capacity vs pipeline
   const capacity = PUBLISH_PER_DAY * days
@@ -383,7 +385,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   ]
   const isShared = (o: PlannerOpp) => !!a.shared?.has(o.id)
   const sharedIn = opps.filter((o) => isShared(o) && !!o.category && isFashion(o.category) && !jobLinks.has(normUrl(a.shared!.get(o.id))) && !catalogueMatch(signature(o.title), o.category, inStore, store))
-  const cands = [...sharedIn, ...opps.filter((o) =>
+  const fits = [...sharedIn, ...opps.filter((o) =>
     !isShared(o) &&
     (o.status === "new" || o.status === "under_review") &&
     (o.target_store === store || (!o.target_store && o.markets.some((m) => markets.includes(m)))) &&
@@ -391,20 +393,33 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     !!o.category && isFashion(o.category) &&
     (o.priority === "high" || o.priority === "medium"),
   )]
+  // Each product on its own season, not only its type's (lib/launch-fit.ts, owner, 22 Dec 2026: linen summer trousers were
+  // picked in December because trousers sell all year). Judged on the last publishing day; the type comes from the product
+  // itself (a dress + jacket set is a dress)
+  const outOfSeason: string[] = []
+  const cands: PlannerOpp[] = []
+  for (const o of fits) {
+    const f = seasonFit({ title: o.title, kinds: a.kinds, dates: a.dates, today: windowEnd })
+    if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
+    else cands.push({ ...o, category: catOf(o.title) === "Other" ? o.category : catOf(o.title) })
+  }
+  if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Run a new competitor scan to find more.`) }
   else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
   if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
 
-  // Your own results per category (last 30 days)
+  // Your own results per category, and per gender + category (last 30 days, EUR)
   const own = new Map<string, { spend: number; revenue: number }>()
   for (const p of a.catalog.filter((p) => p.store === store)) {
     const c = catOf(p.product_name)
-    const o = own.get(c) || { spend: 0, revenue: 0 }
-    o.spend += p.ad_spend || 0
-    o.revenue += p.sales_revenue || 0
-    own.set(c, o)
+    for (const k of [c, `${productGender(p.product_name)}|${c}`]) {
+      const o = own.get(k) || { spend: 0, revenue: 0 }
+      o.spend += p.eur?.ad_spend ?? p.ad_spend ?? 0
+      o.revenue += p.eur?.revenue ?? p.sales_revenue ?? 0
+      own.set(k, o)
+    }
   }
   if (a.salesMissing) notes.push(`Shopify didn't give all sales of ${store} just now, so your own results and "what sells" are not used this time. Plan again in a minute to use them.`)
   else if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
@@ -415,7 +430,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const liveTotal = liveStore.length || 1
 
   // What sells: units per gender + type, and per type over all genders
-  const mix = salesMix(a.catalog, store)
+  const mix = salesMix(a.catalog, store, exactType)
   const mixRow = new Map(mix.rows.map((r) => [`${r.gender}|${r.category}`, r]))
   const typeSold = new Map<string, { units: number; share: number }>()
   for (const r of mix.rows) {
@@ -442,7 +457,9 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const cats: CatPlan[] = []
   byCat.forEach((list, category) => {
     const demand = list.reduce((s, o) => s + ((o.commercial_score || 0) / 100) * ((o.evidence_score || 0) / 100) * (o.priority === "high" ? 1.5 : 1), 0)
-    const ow = own.get(category) || { spend: 0, revenue: 0 }
+    // This gender's own results when it has enough spend, else the type's
+    const og = g ? own.get(`${g}|${category}`) : undefined
+    const ow = (og && og.spend >= 20 ? og : own.get(category)) || { spend: 0, revenue: 0 }
     const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
     const live = liveCount.get(category) || 0
     const why: string[] = []

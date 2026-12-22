@@ -4,6 +4,7 @@
 // first month demand crosses 15% of its peak. List by = onset minus a 1-month buffer
 // (get indexed with low spend); Push budget = from the onset month.
 import { tokenize, detectCategory } from "@/lib/opportunity-engine"
+import { termWords, type SearchKind } from "@/lib/launch-fit"
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 export const ONSET_SHARE = 0.15
@@ -197,10 +198,40 @@ export function categorySeasons(keywords: { keyword: string; category?: string |
   return out.sort((a, b) => Number(b.inSeason) - Number(a.inSeason) || b.next - a.next)
 }
 
+// The market's searches per kind of product (lib/launch-fit.ts picks the kind of one product). Search terms with the same
+// monthly pattern are one kind (the pattern comes from Google Trends per kind); only its shortest terms are kept.
+const MIN_TERMS = 3 // a pattern only one or two terms have is noise
+export function searchKinds(keywords: { keyword: string; months: number[] }[], month: number, minVol = 1000): SearchKind[] {
+  const by = new Map<string, { keyword: string; months: number[] }[]>()
+  for (const k of keywords) {
+    const top = Math.max(0, ...(k.months || []))
+    if (top <= 0 || k.months.length !== 12) continue
+    const shape = k.months.map((v) => Math.round((v / top) * 50)).join(",")
+    by.set(shape, [...(by.get(shape) || []), k])
+  }
+  const out: SearchKind[] = []
+  by.forEach((list) => {
+    if (list.length < MIN_TERMS) return
+    const months = MONTHS.map((_, i) => list.reduce((n, k) => n + k.months[i], 0))
+    if (months.reduce((n, v) => n + v, 0) / 12 < minVol) return
+    const terms = list.map((k) => ({ k: k.keyword, w: termWords(k.keyword) })).filter((x) => x.w.length).sort((x, y) => x.w.length - y.w.length || x.k.length - y.k.length)
+    const keep: typeof terms = []
+    for (const t of terms) if (!keep.some((o) => o.w.every((x) => t.w.includes(x)))) keep.push(t)
+    if (!keep.length) return
+    out.push({ terms: keep.map((x) => x.k), size: list.length, status: statusFor(timing(months), month, false), growth: months[month] > 0 ? months[mod(month + 1)] / months[month] - 1 : 0, next: months[mod(month + 1)] / (months.reduce((n, v) => n + v, 0) / 12) })
+  })
+  return out.sort((x, y) => y.size - x.size)
+}
+
 // How much the season should weigh when picking products of a type to list now.
 export function seasonWeight(s: CategorySeason | undefined): { mult: number; why: string } {
   if (!s) return { mult: 1, why: "no season data for this type" }
-  if (s.status === "list_now" || s.status === "indexing") return { mult: 1.6, why: "season starts next month: list now" }
+  // The status is the most common one of the type's search terms; the type's total can already be falling (Dec 2026: Shoes in
+  // Ireland "in season" with 37% fewer searches in January, Tops in the UK "starts next month" with 25% fewer), so only a
+  // type that really goes up gets the lift
+  const starts = s.status === "list_now" || s.status === "indexing"
+  if ((starts || s.status === "push_budget") && s.growth < 0) return { mult: 1, why: `${starts ? "season starts soon" : "in season"}, but searches ${Math.round(s.growth * 100)}% next month` }
+  if (starts) return { mult: 1.6, why: "season starts next month: list now" }
   if (s.status === "push_budget") return { mult: 1.4, why: "in season, searches going up" }
   if (s.status === "evergreen") return { mult: 1, why: "sells all year" }
   if (s.status === "at_peak") return { mult: 0.7, why: `at its peak now (${MONTHS[s.peakMonth]}): late to list` }

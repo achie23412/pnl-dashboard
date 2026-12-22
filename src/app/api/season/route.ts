@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
 import { memo, forget } from "@/lib/memo"
-import { categoryOf, timing, MONTHS, COUNTRY_STORES, indexTitles, coveredBy, categorySeasons } from "@/lib/season-keywords"
+import { categoryOf, timing, MONTHS, COUNTRY_STORES, indexTitles, coveredBy, categorySeasons, searchKinds } from "@/lib/season-keywords"
 import { liveTitles } from "@/lib/live-titles"
 import { isFashionKeyword, titleWordSet } from "@/lib/fashion-words"
 
@@ -55,9 +55,11 @@ const cachedCountry = unstable_cache(buildCountry, ["season-country-v1"], { reva
 // 15 Dec 2026): a whole country's keywords are over the shared cache's 2 MB limit, so cachedCountry was never kept for
 // the big markets and every page tick re-read thousands of keywords. Also kept in memory for one server instance.
 async function buildCategories(country: string, month: number) {
-  return categorySeasons((await buildCountry(country)).keywords || [], month, 1000)
+  const kws = (await buildCountry(country)).keywords || []
+  // kinds: searches per kind of product ("ankle boots"), for picking single products (lib/launch-fit.ts)
+  return { categories: categorySeasons(kws, month, 1000), kinds: searchKinds(kws, month) }
 }
-const cachedCategories = unstable_cache(buildCategories, ["season-categories-v1"], { revalidate: 3600, tags: [SEASON_TAG] })
+const cachedCategories = unstable_cache(buildCategories, ["season-categories-v2"], { revalidate: 3600, tags: [SEASON_TAG] })
 
 // "List by" / "push" events per country and month, for the Calendar and the to-do list
 async function buildCalendar() {
@@ -103,8 +105,8 @@ export async function GET(req: NextRequest) {
     // Season per clothing type for this month (Product Ideas and the upload planner)
     if (p.get("view") === "categories") {
       const month = Number(new Date().toLocaleString("en-US", { timeZone: "Europe/Amsterdam", month: "numeric" })) - 1
-      const categories = await memo(`season-cat:${country}:${month}`, 3_600_000, () => cachedCategories(country, month))
-      return NextResponse.json({ country, month, categories })
+      const { categories, kinds } = await memo(`season-cat:${country}:${month}`, 3_600_000, () => cachedCategories(country, month))
+      return NextResponse.json({ country, month, categories, kinds })
     }
     const [data, sug] = await Promise.all([
       memo(`season-country:${country}`, 30 * 60_000, () => cachedCountry(country)),

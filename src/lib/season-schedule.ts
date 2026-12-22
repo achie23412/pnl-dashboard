@@ -51,7 +51,7 @@ const pad = (n: number) => String(n).padStart(2, "0")
 
 const SH_COUNTRIES = new Set(["AU"])
 
-function scheduleFor(country?: string): SeasonDef[] {
+export function scheduleFor(country?: string): SeasonDef[] {
   return country && SH_COUNTRIES.has(country) ? SEASON_SCHEDULE_SH : SEASON_SCHEDULE
 }
 

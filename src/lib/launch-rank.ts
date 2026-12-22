@@ -9,15 +9,21 @@
 //    (owner, 19 Dec 2026: "fix the most optimal ranking"; S&A tops at ROAS 1.3 above a jumper that sells)
 //  - what sells in the store: this gender + type's share of the store's units sold, last 30 days (sellsBoost ×1 to ×1.9,
 //    from 3 units)
-//  - season timing in the store's market (Seasons page: starts next month ×1.6, in season ×1.4, at peak ×0.7,
-//    off-season ×0.4, ending ×0.3)
+//    ROAS and what sells are per gender + type when that has €20 spend, else per type (22 Dec 2026: W&F men's trousers
+//    3.09, women's 0.58)
+//  - season (lib/launch-fit.ts, 22 Dec 2026): the searches for this exact kind of product; no search data for it = the
+//    season of its type (Seasons page)
+//  - held (lib/launch-fit.ts): out of season, season over or a price far above what sells here = at the bottom with a red
+//    label and never ticked by itself
+//  - a tie = the one more competitors sell first (the evidence score stops counting at 4 competitors)
 //  - then mixed (lib/launch-mix.ts): the next product of a type already higher up counts ×0.6 per earlier one, so the
 //    day's 10 aren't all jackets (owner, 19 Dec 2026: "still mix and match")
 // Missing data is left out, never guessed: a product without a Product Ideas record has no idea score and is ranked
 // after the ones that have one (by the other signals).
-import { salesMix, sellsBoost, productCategory, productGender, GENDER_LABEL, type MixProduct, type MixGender } from "@/lib/sales-mix"
+import { salesMix, sellsBoost, exactType, productGender, GENDER_LABEL, type MixProduct, type MixGender } from "@/lib/sales-mix"
 import { seasonWeight, type CategorySeason } from "@/lib/season-keywords"
 import { mixOrder, signalTone, type SignalTone } from "@/lib/launch-mix"
+import { seasonFit, priceFit, PRICE_TIMES, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 
 export type LaunchIdea = {
   id: number; priority: "high" | "medium" | "low" | null; priority_reason: string | null
@@ -25,24 +31,29 @@ export type LaunchIdea = {
   category: string | null; gender: string | null; launch_by: string | null
 }
 // tag = the short word shown on Product Launch, in its tone (signalTone); text + tip = the numbers on hover
-export type LaunchRank = { idea: number | null; mult: number; score: number; category: string; why: { tag: string; text: string; tone: SignalTone; tip?: string }[] }
+// hold = why it isn't ticked by itself (null = fine)
+export type LaunchRank = { idea: number | null; mult: number; score: number; category: string; competitors: number; hold: string | null; why: { tag: string; text: string; tone: SignalTone; tip?: string }[] }
 
 const TARGET_ROAS = 2.5
 const x = (n: number) => `×${n.toFixed(1).replace(/\.0$/, "")}`
 
-export function rankLaunch(a: { store: string; items: { id: number; title: string; idea?: LaunchIdea | null }[]; catalog: MixProduct[] | null; seasons: CategorySeason[] | null }): Map<number, LaunchRank> {
+export function rankLaunch(a: { store: string; items: { id: number; title: string; price?: number | null; idea?: LaunchIdea | null }[]; catalog: MixProduct[] | null; seasons: CategorySeason[] | null; kinds: SearchKind[] | null; dates: SeasonDates; today: string }): Map<number, LaunchRank> {
   const out = new Map<number, LaunchRank>()
   const rows = (a.catalog || []).filter((p) => p.store === a.store)
   // Own Google results per product type (EUR when the catalog has it)
   const own = new Map<string, { spend: number; revenue: number }>()
   for (const p of rows) {
-    const c = productCategory(p.product_name)
-    const o = own.get(c) || { spend: 0, revenue: 0 }
-    o.spend += p.eur?.ad_spend ?? p.ad_spend ?? 0
-    o.revenue += p.eur?.revenue ?? p.sales_revenue ?? 0
-    own.set(c, o)
+    const c = exactType(p.product_name)
+    for (const k of [c, `${productGender(p.product_name)}|${c}`]) {
+      const o = own.get(k) || { spend: 0, revenue: 0 }
+      o.spend += p.eur?.ad_spend ?? p.ad_spend ?? 0
+      o.revenue += p.eur?.revenue ?? p.sales_revenue ?? 0
+      own.set(k, o)
+    }
   }
-  const mix = salesMix(rows, a.store)
+  const mix = salesMix(rows, a.store, exactType)
+  // What customers paid per product, in the store's own currency (as the draft's price)
+  const sold = rows.filter((p) => p.units_sold > 0).map((p) => ({ price: p.sales_revenue / p.units_sold, units: p.units_sold }))
   const mixRow = new Map(mix.rows.map((r) => [`${r.gender}|${r.category}`, r]))
   const seasonOf = new Map((a.seasons || []).map((s) => [s.category, s]))
   for (const it of a.items) {
@@ -53,45 +64,63 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
       idea = (o.commercial_score / 100) * (o.evidence_score / 100) * (o.priority === "high" ? 1.5 : 1)
       why.push({ tag: o.priority === "high" ? "Strong idea" : o.priority === "low" ? "Weak idea" : "Medium idea", text: `Idea ${o.priority || "-"} · ${o.competitor_count ?? 0} competitor${o.competitor_count === 1 ? "" : "s"}`, tone: o.priority === "high" ? "green" : o.priority === "low" ? "red" : "orange", tip: o.priority_reason || `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100` })
     } else why.push({ tag: "No idea data", text: "No Product Ideas data", tone: "orange", tip: "Not found on Product Ideas, so no idea score: ranked after the products that have one" })
-    const category = o?.category || productCategory(it.title)
+    const byTitle = exactType(it.title)
+    const category = byTitle !== "Other" ? byTitle : o?.category || byTitle
     const g: MixGender = o?.gender === "men" || o?.gender === "women" ? o.gender : productGender(it.title)
     let mult = 1
-    const ow = own.get(category)
+    let hold: string | null = null
+    const og = g === "unknown" ? undefined : own.get(`${g}|${category}`)
+    const exact = !!og && og.spend >= 20
+    const ow = exact ? og : own.get(category)
+    const name = exact ? `${GENDER_LABEL[g]}'s ${category.toLowerCase()}` : category
     if (ow && ow.spend >= 20) {
       const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
-      if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ tag: "Good ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: signalTone(1.4), tip: `Your Google results for ${category.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
-      else if (ow.revenue === 0) { mult *= 0.4; why.push({ tag: "No sales here", text: `${category}: €${Math.round(ow.spend)} spent, no sales ${x(0.4)}`, tone: signalTone(0.4), tip: `Last 30 days in ${a.store}` }) }
-      else if (roas != null && roas < 1.8) { mult *= 0.5; why.push({ tag: "Low ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(0.5)}`, tone: signalTone(0.5), tip: `Last 30 days in ${a.store}: under 1.8, the SOP's exclude line` }) }
+      if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ tag: "Good ROAS here", text: `${name}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: signalTone(1.4), tip: `Your Google results for ${name.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
+      else if (ow.revenue === 0) { mult *= 0.4; why.push({ tag: "No sales here", text: `${name}: €${Math.round(ow.spend)} spent, no sales ${x(0.4)}`, tone: signalTone(0.4), tip: `Last 30 days in ${a.store}` }) }
+      else if (roas != null && roas < 1.8) { mult *= 0.5; why.push({ tag: "Low ROAS here", text: `${name}: ROAS ${roas.toFixed(1)} here ${x(0.5)}`, tone: signalTone(0.5), tip: `Last 30 days in ${a.store}: under 1.8, the SOP's exclude line` }) }
     }
-    const sold = mixRow.get(`${g}|${category}`)
-    const boost = sellsBoost(sold)
-    if (boost > 1 && sold) { mult *= boost; why.push({ tag: "Sells well here", text: `Sells: ${sold.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: signalTone(boost), tip: `${Math.round(sold.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
-    if (a.seasons?.length) {
-      const sw = seasonWeight(seasonOf.get(category))
-      mult *= sw.mult
-      if (sw.mult !== 1) why.push({ tag: sw.mult >= 1.6 ? "Season starts soon" : sw.mult > 1 ? "In season" : sw.mult >= 0.7 ? "Season at peak" : sw.mult >= 0.4 ? "Off-season" : "Season ending", text: `Season: ${sw.why} ${x(sw.mult)}`, tone: signalTone(sw.mult), tip: `${category} in ${a.store}'s market (Seasons page)` })
+    const sells = mixRow.get(`${g}|${category}`)
+    const boost = sellsBoost(sells)
+    if (boost > 1 && sells) { mult *= boost; why.push({ tag: "Sells well here", text: `Sells: ${sells.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: signalTone(boost), tip: `${Math.round(sells.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
+    const fit = seasonFit({ title: it.title, kinds: a.kinds, dates: a.dates, today: a.today })
+    const pf = priceFit(it.price, sold)
+    if (pf?.hold) { hold = "Price far above what sells here"; why.unshift({ tag: "Price too high here", text: `${Number(it.price).toFixed(2)}, the most paid for one product here in 30 days is ${pf.top.toFixed(2)}`, tone: "red", tip: `Over ${PRICE_TIMES}x that price: not ticked by itself. Tick it yourself if you want to try it.` }) }
+    if (fit?.hold) { hold = fit.text; why.unshift({ tag: fit.tag, text: fit.text, tone: "red", tip: "Not ticked by itself. Tick it yourself if you want it live anyway." }) }
+    else if (fit) {
+      mult *= fit.mult
+      if (fit.mult !== 1) why.push({ tag: fit.tag, text: `${fit.text} ${x(fit.mult)}`, tone: signalTone(fit.mult), tip: `Google searches in ${a.store}'s market (Seasons page)` })
+    } else if (a.seasons?.length) {
+      // No searches for this exact product: its type's season, with the same mild cut as above (22 Dec 2026: "off-season"
+      // and "ending" types sold as well as the rest, so ×0.4 and ×0.3 put hoodies at the bottom for nothing)
+      const ty = seasonOf.get(category)
+      const sw = seasonWeight(ty)
+      const m = sw.mult >= 1 ? sw.mult : ty && ty.growth <= -0.1 ? 0.7 : 1
+      mult *= m
+      if (m !== 1) why.push({ tag: m >= 1.6 ? "Season starts soon" : m > 1 ? "In season" : "Searches falling", text: `Season of ${category.toLowerCase()}: ${sw.why} ${x(m)}`, tone: signalTone(m), tip: `${category} in ${a.store}'s market (Seasons page)` })
     }
-    out.set(it.id, { idea, mult, score: (idea ?? 0) * mult, category, why })
+    out.set(it.id, { idea, mult, score: (idea ?? 0) * mult, category, competitors: o?.competitor_count ?? 0, hold, why })
   }
   return out
 }
 
-// Best first: products with an idea score by score × the other signals, then the ones without, by the other signals
+// Best first: held products last; then products with an idea score by score × the other signals, then the ones without, by the other signals
 export function byRank(r: Map<number, LaunchRank>) {
   return (a: { id: number }, b: { id: number }) => {
     const x1 = r.get(a.id), y1 = r.get(b.id)
     if (!x1 || !y1) return x1 ? -1 : y1 ? 1 : 0
+    if (!x1.hold !== !y1.hold) return x1.hold ? 1 : -1
     if ((x1.idea == null) !== (y1.idea == null)) return x1.idea == null ? 1 : -1
-    return y1.score - x1.score || y1.mult - x1.mult || a.id - b.id
+    return y1.score - x1.score || y1.mult - x1.mult || y1.competitors - x1.competitors || a.id - b.id
   }
 }
 
-// Best first and mixed: sorted by byRank, then the products with an idea score are mixed by type on score, and after
+// Best first and mixed: sorted by byRank, held products at the bottom, then the products with an idea score are mixed by type on score, and after
 // them the ones without, mixed on the other signals
 export function mixedByRank<T extends { id: number }>(list: T[], r: Map<number, LaunchRank>): T[] {
   const sorted = list.slice().sort(byRank(r))
   const type = (t: T) => r.get(t.id)?.category || "Other"
-  const withIdea = sorted.filter((t) => r.get(t.id)?.idea != null)
-  const without = sorted.filter((t) => r.get(t.id)?.idea == null)
-  return [...mixOrder(withIdea, (t) => r.get(t.id)!.score, type), ...mixOrder(without, (t) => r.get(t.id)?.mult ?? 0, type)]
+  const free = sorted.filter((t) => !r.get(t.id)?.hold)
+  const withIdea = free.filter((t) => r.get(t.id)?.idea != null)
+  const without = free.filter((t) => r.get(t.id)?.idea == null)
+  return [...mixOrder(withIdea, (t) => r.get(t.id)!.score, type), ...mixOrder(without, (t) => r.get(t.id)?.mult ?? 0, type), ...sorted.filter((t) => r.get(t.id)?.hold)]
 }
