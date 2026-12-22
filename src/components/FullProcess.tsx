@@ -11,11 +11,13 @@
 //   Then on the server (the page can be closed): every listing written, GMC-checked and approved, which makes the
 //   Shopify DRAFT (price, sizes, size chart, collections); USAdrop's quote sheet gets every product waiting for a quote.
 // Nothing goes live here: the store cards below put them live, 10 a day per store.
+import Link from "next/link"
 import { FoldLine } from "@/components/Section"
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
 import { useLiveReload } from "@/lib/live"
+import { hasIdeas, emptyListText } from "@/lib/idea-list"
 import { Button, Notice } from "@/components/ui"
 
 type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
@@ -37,6 +39,8 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const [run, setRun] = useState<Run | null>(null)
   const [planning, setPlanning] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false) // reading Product Ideas, nothing started yet
+  const [empty, setEmpty] = useState<string | null>(null) // why there was nothing to pick from
   const [hidden, setHidden] = useState<string | null>(null) // the run whose result was hidden (Hide result)
   useEffect(() => { try { setHidden(localStorage.getItem("fullprocess-hidden")) } catch { /* private mode */ } }, [])
   const wasActive = useRef(false)
@@ -88,16 +92,24 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const toRound = STORES.filter((st) => stores.includes(st) && (newFor(st, true) || 0) > 0)
 
   const start = async (round = false) => {
-    if (!stores.length || planning || !coming) return
+    if (!stores.length || planning || checking || !coming) return
     setErr(null)
+    setEmpty(null)
+    setChecking(true)
     try {
-      await post({ action: "start", stores, batches: round ? 0 : batches })
-      setOpen(true)
-      setPlanning("Reading Product Ideas…")
+      // The list first: nothing on it = nothing is started, and one line says why
       const text = await fetch("/api/opportunities", { cache: "no-store" }).then((r) => r.text())
       let ideas: { opportunities?: PlannerOpp[]; error?: string } = {}
       try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
       if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
+      if (!hasIdeas(ideas.opportunities)) {
+        setEmpty(emptyListText(await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)))
+        setChecking(false)
+        return
+      }
+      await post({ action: "start", stores, batches: round ? 0 : batches })
+      setOpen(true)
+      setPlanning("Reading our stores' products…")
       // An idea picked for one store may go in the next stores too, where their own plan gives it a place and they don't
       // have it yet (owner + Kevin, 18 Dec 2026: "if a product is good for multiple stores list them on multiple";
       // one USAdrop quote then covers every store). shared: idea → its checked product link
@@ -161,6 +173,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
       setErr(e instanceof Error ? e.message : String(e))
     }
     setPlanning(null)
+    setChecking(false)
     load()
   }
 
@@ -191,8 +204,8 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
           {BATCHES.map((n) => <button type="button" className="chip" aria-pressed={batches === n} key={n} onClick={() => setBatches(n)}>{n}</button>)}
-          <Button size="sm" variant="primary" className="ml-auto" onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"}>
-            Run the full process
+          <Button size="sm" variant="primary" className="ml-auto" onClick={() => start(false)} disabled={!stores.length || !coming || checking} title={coming ? undefined : "Loading the store counts…"}>
+            {checking ? "Checking Product Ideas…" : "Run the full process"}
           </Button>
           {/* What each store gets: always ends on a round 10/20/30 (coming → coming + new) */}
           <div className="basis-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>
@@ -202,11 +215,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
             <div className="basis-full flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               <span>Round up only:</span>
               <span>{toRound.length ? toRound.map((st) => `${st} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
-              <Button size="sm" onClick={() => start(true)} disabled={!toRound.length} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</Button>
+              <Button size="sm" onClick={() => start(true)} disabled={!toRound.length || checking} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</Button>
             </div>
           )}
         </div>
       )}
+      {empty && <div className="mt-3"><Notice tone="warning">{empty} <Link href="/opportunities" style={{ color: "#64b5ff" }}>Open Product Ideas →</Link></Notice></div>}
       {err && <div className="mt-3"><Notice tone="error">{err}</Notice></div>}
       {readErr && !err && <div className="mt-3"><Notice tone="warning">{readErr.slice(0, 160)}. It tries again by itself.</Notice></div>}
 
