@@ -5,6 +5,7 @@ import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { openCase, patchCase, getCase, openCases, setCaseData, claim as claimOrThrow, loadHolidays, saveHolidays, channelNameFor, SUPPLIER_NAME, isInternal, sideOf, knowPeople, CLOSED, type Case, type Supplier, type Holiday } from "./slack-cases"
 import { brand } from "./case-sources"
+import { joinSameClick } from "./case-rules"
 
 const now = () => new Date().toISOString()
 const db = () => getServiceClient()
@@ -69,7 +70,9 @@ export async function syncIssueCases(origin: string, onlyId?: number): Promise<{
       }
       let c = r.case
       // Page → Slack: new page messages (not the ones that came from Slack), the decision, resolved
-      for (const m of it.messages || []) {
+      // One click can save more lines at the same time (Rejected + the link + your reason): together in one thread line,
+      // before only the first of them was posted (audit, 22 Dec 2026)
+      for (const m of joinSameClick(it.messages || [])) {
         if (m.by === "Slack") continue
         if (await claim(`slack:issue:${it.id}:msg:${m.at}`, `USAdrop issue #${it.id} message`)) { c = await patchCase(c, { line: `${m.by}: ${m.text}`, status: m.by === "USAdrop" ? "waiting_keano" : "waiting_supplier" }); lines++ }
       }

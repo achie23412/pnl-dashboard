@@ -86,6 +86,7 @@ export type OpenOrder = {
   delivered: boolean
   last_update: string | null // the carrier's last real scan (17TRACK)
   issue: "no_tracking" | "stuck" | null // null = fine now
+  judged?: boolean // 17TRACK answered for every number this run; without it "no issue" only means not checked (audit, 22 Dec 2026)
   numbers: string[]
   shipped_at: string | null // first fulfillment with tracking
   carrier: CarrierTrack | null // 17TRACK's view (worst of the order's numbers)
@@ -134,6 +135,7 @@ export async function openOrderIssues(register = false): Promise<{ orders: OpenO
     for (const o of cand) {
       const ts = o.numbers.map((n) => tracks.get(n)).filter((t): t is CarrierTrack => !!t)
       if (!ts.length || ts.length < o.numbers.length) continue // a number without carrier data: not judged
+      o.judged = true
       if (ts.every((t) => t.status === "Delivered")) { o.delivered = true; continue }
       const open = ts.filter((t) => t.status !== "Delivered")
       const bad = open.find((t) => BAD.has(t.status))

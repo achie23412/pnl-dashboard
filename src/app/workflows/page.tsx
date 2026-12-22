@@ -134,7 +134,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-price-deductions · #price-deductions",
         what: "Better prices: products that cost us too much (COGS above 32%), products that sell 20+ in 30 days, and (USAdrop) Coach Kevin's quotation alert for products without a price.",
-        bot: "HIGH COST and PRICE REQUEST (20 sold, again at 60): one message per product, max 15 new a day. Keano decides on the dashboard. Agreed prices are checked on every invoice. USAdrop: \"N products ready for quotation\" at most once a day.",
+        bot: "PRICE REQUEST (20 sold, again at 60) and OLD SUPPLIER QUOTED LESS: one message per product, max 15 new a day. HIGH COST is not posted any more (since 21 Dec 2026): it waits on Supplier Cases. Keano decides on the dashboard. Agreed prices are checked on every invoice. USAdrop: \"N products ready for quotation\" at most once a day.",
         steps: ["Nothing to do for Angel. A supplier question here: tag Keano."],
         done: "Keano decided.",
         check: "Owner: once a day",
@@ -748,7 +748,7 @@ export default function WorkflowsPage() {
           <div id="supplier-cases" />
           <SupplierCasesPanel />
           <SlackThreadsPanel title="Old Slack threads (before the case system)" />
-          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." right={<PinnedButton />} pad={false} className="mb-4">
+          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, price requests, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." right={<PinnedButton />} pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full table-steps">
                 <thead>

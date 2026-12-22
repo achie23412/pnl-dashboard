@@ -3,7 +3,7 @@
 // bot once misread is a case here, with where it came from. When a new wording is missed: add it to slack-words.ts AND here.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { parseWords, orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, productKeys, supplierCost } from "../src/lib/slack-words.ts"
+import { parseWords, replyWords, plainQuote, orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, productKeys, supplierCost } from "../src/lib/slack-words.ts"
 
 const stock = (t) => parseWords(t).problem === "out of stock"
 const sizeGone = (t) => parseWords(t).size_missing === "1"
@@ -141,4 +141,45 @@ test("the supplier's own cost, never our selling price (#51124, USAdrop, 18 Dec 
   assert.equal(supplierCost("product cost $27"), 27)
   assert.equal(supplierCost("The cost of this product is $44.10"), 44.1)
   for (const t of ["the selling price is $59", "resend cost 8.50", "your price is 59.95", "price 19.44", "please adjust the price in time", ""]) assert.equal(supplierCost(t), null, t)
+})
+
+// ---- Audit, 22 Dec 2026 ----
+test("a question or a condition with 'cancelled' is not a cancelled order (#1169, #1145)", () => {
+  for (const t of [
+    "#1169 should this order be cancelled?", "#1145 the flight was cancelled, parcel is delayed 3 days", "#1145 if the order is cancelled please tell us",
+    "#1169 cancelled?", "Do you want this order to be cancelled",
+  ]) assert.ok(!saysCancelled(t), t)
+  // a real cancel next to a question stays a cancel
+  for (const t of ["Order 1169 has been cancelled", "#1169 we cancelled it. Do you want a refund?", "#1169 cancelled. Should we refund you?", "#1169 cancelled\nshould we refund you?", "cancellation done"]) assert.ok(saysCancelled(t), t)
+  // the same for "Supplier confirmed: Yes" on a cancel request (then customer service refunds the order)
+  for (const t of ["#1145 if the order is cancelled please tell us", "the flight has been cancelled, 3 days later", "is the order is cancelled?"]) assert.equal(parseWords(t).supplier_confirmed, undefined, t)
+  for (const t of ["cancelled", "Order 1169 has been cancelled", "done", "the size is changed"]) assert.equal(parseWords(t).supplier_confirmed, "Yes", t)
+})
+
+test("a size or a number after 'ship' is not a ship date", () => {
+  for (const t of ["can we ship size 45 instead?", "We can ship size 40 only", "please ship these 2"]) assert.equal(parseWords(t).ship_date, undefined, t)
+  assert.equal(parseWords("ship 16 Dec").ship_date, "16 dec")
+  assert.equal(parseWords("will ship December 16th").ship_date, "december 16th")
+  assert.equal(parseWords("we ship on 3 january").ship_date, "3 january")
+  assert.equal(parseWords("will ship tomorrow").ship_date, "tomorrow")
+})
+
+test("'not out of stock' is not out of stock", () => {
+  const r = parseWords("not out of stock, will ship tomorrow")
+  assert.equal(r.problem, undefined)
+  assert.equal(r.ship_date, "tomorrow")
+  assert.ok(stock("black is not out of stock, white is sold out"))
+})
+
+test("our own team's question in a thread is not the supplier's answer", () => {
+  for (const t of ["Hi Celine, is this out of stock?", "Did you ship today?", "Is it delivered or lost?", "is it #1145, shipped UL756843338YP?"]) {
+    assert.deepEqual(replyWords(t, false), { raw: t }, t)
+    assert.ok(Object.keys(replyWords(t, true)).length > 1, t) // the same words from the supplier are still read
+  }
+  assert.equal(replyWords("please resend", false).fix, "Resend")
+})
+
+test("USAdrop's price for an order, as they write it", () => {
+  for (const [t, n] of [["23.50", "23.50"], ["quote: $23.50", "23.50"], ["order quote 23,50", "23.50"], ["price 23.50", "23.50"], ["The price is $23.50.", "23.50"], ["cost is 18 usd incl. shipping", "18"], ["$23.50 including shipping.", "23.50"]]) assert.equal(plainQuote(t), n, t)
+  for (const t of ["#1145", "UL756843338YP", "ship 16 Dec", "1145 price 23.50", "51124 is 23.50", ""]) assert.equal(plainQuote(t), null, t)
 })

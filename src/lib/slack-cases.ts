@@ -20,8 +20,9 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { parseWords, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
+import { parseWords, replyWords, plainQuote, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
 import { mergeFields, nextStamp } from "./case-merge"
+import { latest, priceIsResendFee, tickStep } from "./case-rules"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
@@ -317,6 +318,8 @@ export async function patchCase(c: Case, p: Patch): Promise<Case> {
     const status = p.status || cur.status
     const data: CaseData = { ...cur.data, ...(p.data || {}) }
     if (p.note !== undefined) data.note = p.note
+    // The newest supplier reply: "overdue" counts from here (supplier_replied_at keeps the first one, for the scorecard)
+    if (p.supplier_replied_at) data.last_reply_at = latest(p.supplier_replied_at, cur.data.last_reply_at)
     // When the status last changed: the clock for "waiting for the customer / customer service" (tickDeadlines)
     if (status !== cur.status) { data.status_at = now(); delete data.customer_late }
     if (p.line) data.outbox = [...(data.outbox || []), p.line]
@@ -521,7 +524,10 @@ export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
     await db().from(T).update({ reminders: due.length, last_reminder_at: now() }).eq("id", cur.id)
     cur = { ...cur, reminders: due.length, last_reminder_at: now() }
   }
-  if (meta.overdueAfterHours && h >= meta.overdueAfterHours && !cur.overdue) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
+  // Overdue = this long without a word from the supplier: from their newest reply, not from the opening date (audit,
+  // 22 Dec 2026: an answered case was put back on "hasn't answered" in the same run). The reminders still use h.
+  const quiet = workHours(latest(base, cur.supplier_replied_at, cur.data.last_reply_at), c.supplier, hol, !!meta.calendar)
+  if (meta.overdueAfterHours && quiet >= meta.overdueAfterHours && !cur.overdue) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
   return cur
 }
 
@@ -644,7 +650,7 @@ export async function knowPeople(msgs: Writer[]): Promise<{ learned: number; err
   return { learned, error }
 }
 
-type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
+type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string; count?: number }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
 const DONE = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
 
 // What a reply means for each kind. Returns the patch (or null = free text, needs a look)
@@ -735,11 +741,10 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
       // USAdrop answers with the price ("23.50", "quote 23.50"): kept on the case; it counts once it's in their order
       // list or on the invoice (the case closes by itself then)
       const raw = String((r as Record<string, unknown>).raw || "")
-      // only a plain price ("23.50", "quote: $23.50"), so an order number or a tracking code is never read as a quote
-      const m = raw.trim().match(/^(?:(?:order\s+)?quote\s*:?\s*)?\$?\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:usd|\$)?$/i)
+      const plain = plainQuote(raw)
       // or in a sentence: "The COG for this product is $52.90" (#51124, 21 Dec 2026)
       const cost = supplierCost(raw)
-      const n = m ? m[1].replace(",", ".") : cost ? cost.toFixed(2) : ""
+      const n = plain || (cost ? cost.toFixed(2) : "")
       if (!n) return null
       return { set: { Quote: `$${n}` }, status: "checking", note: "quote sent: it counts once it's in your order list or on the invoice", by }
     }
@@ -772,7 +777,7 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
   }
   if (r.not_ours) return { status: "waiting_keano", note: "supplier says another supplier shipped this order", by }
   if (r.need_photo) return { status: "waiting_cs", note: "supplier needs a photo: add it in the thread", by }
-  if (r.fee && isOrderKind(c.kind)) return { set: { "Resend cost": r.fee }, status: "waiting_cs", note: `resend costs ${r.fee}: send the customer the payment link`, data: { fee: r.fee }, by }
+  if (r.fee && isOrderKind(c.kind) && priceIsResendFee(c.kind, c.fields)) return { set: { "Resend cost": r.fee }, status: "waiting_cs", note: `resend costs ${r.fee}: send the customer the payment link`, data: { fee: r.fee }, by }
   if (c.kind === "change" && r.supplier_confirmed === "intercept") return { set: { "Supplier confirmed": "can intercept" }, status: "waiting_cs", note: "can intercept: decide on the dashboard", by }
   if ((c.kind === "stuck" || c.kind === "bad_item" || c.kind === "not_shipped") && r.tracking && c.fields.some((f) => f.k === "Fix" && f.v === "Resend"))
     return { set: { "New tracking": r.tracking }, status: "resolved", note: `resent, ${r.tracking}`, by }
@@ -851,13 +856,13 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
       const no = (m.text || "").match(/#\s?(\d{3,7})/)?.[1]
       const target = no ? (await db().from(T).select("*").eq("channel", c.channel).eq("data->>overflow_of", String(c.id)).eq("order_number", no).maybeSingle()).data as Case | null : null
       if (target) {
-        const p = applyReplyTo(target, { ...parseWords(m.text || ""), ...parseReply(m.text || "") }, fromSupplier, m.files)
+        const p = applyReplyTo(target, { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || "") }, fromSupplier, m.files)
         await patchCase(target, { ...(p || { needs_look: true, log: `reply: ${(m.text || "").slice(0, 300)}` }), by: p?.by || (fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"), ...(fromSupplier ? { supplier_replied_at: at } : {}) })
         changed = true
       }
       continue
     }
-    const p = applyReplyTo(cur, { ...parseWords(m.text || ""), ...parseReply(m.text || "") }, fromSupplier, m.files)
+    const p = applyReplyTo(cur, { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || "") }, fromSupplier, m.files)
     const who = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
     cur = await patchCase(cur, {
       ...(p || {}),
@@ -869,9 +874,12 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
     changed = true
   }
   const last = msgs.filter((m) => !stopAt || Number(m.ts) < Number(stopAt)).reduce((x, m) => (Number(m.ts) > Number(x) ? m.ts : x), c.data.read_until || c.ts)
-  // ✅ on the message = solved (by a person)
-  const ticked = (root?.reactions || []).some((r) => DONE.includes(r.name))
-  if (ticked && !cur.closed_at) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick" }); changed = true }
+  // ✅ on the message = solved (by a person). Each tick counts once (audit, 22 Dec 2026): last week's tick closed a credits
+  // message again right after new orders were added to it
+  const used = Number(cur.data.tick_used || 0)
+  const tick = tickStep(root ? (root.reactions || []).filter((r) => DONE.includes(r.name)).reduce((n, r) => n + (r.count ?? 1), 0) : null, used, !!cur.closed_at)
+  if (tick.close) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used } }); changed = true }
+  else if (tick.used !== used) await setCaseData(cur.id, { tick_used: tick.used })
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }
 }

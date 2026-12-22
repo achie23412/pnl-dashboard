@@ -24,6 +24,9 @@ import { billedWithQuotes } from "./usadrop-invoice-prices"
 import { readInvoiceCredits, readInvoiceOrders } from "./usadrop-invoices"
 import { loadOrderQuotes } from "./usadrop-order-quotes"
 import { loadUsadropPrices } from "./usadrop-prices"
+import { carrierTracks, type CarrierTrack } from "./seventeen-track"
+import { selectAll } from "./opportunity-db"
+import { fullyRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState } from "./case-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -60,7 +63,7 @@ export async function shopOrder(store: string, number: string): Promise<ShopOrde
 }
 const trackingOf = (o: ShopOrder) => (o.fulfillments || []).filter((f) => f.status !== "cancelled").flatMap((f) => (f.tracking_numbers || []).map((n) => `${f.tracking_company ? `${f.tracking_company} ` : ""}${n}`)).join(", ")
 const itemsOf = (o: ShopOrder) => (o.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ") || "-"
-const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || /refunded|voided/i.test(String(o.financial_status || ""))
+const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || fullyRefunded(o.financial_status)
 
 // ======================= W1 + W2: not shipped / tracking stuck =======================
 const SHIP_AFTER_H = 72 // SA-SCM-01: no tracking 3 days after the order
@@ -104,6 +107,7 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
     } catch (e) { errors.push(`#${o.order}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // Close what the data says is done
+  const older: { c: Case; numbers: string[] }[] = []
   for (const c of await openCases(["not_shipped", "stuck"])) {
     const o: OpenOrder | undefined = byKey.get(c.key)
     try {
@@ -112,10 +116,26 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
         if (!o) closed += await closeIfGone(c)
       } else {
         if (o?.delivered) { await patchCase(c, { status: "resolved", note: "delivered" }); closed++; continue }
-        if (o && o.issue !== "stuck" && o.tracking && c.status !== "waiting_cs") { await patchCase(c, { status: "resolved", note: "moving again: new carrier scan" }); closed++; continue }
-        if (!o) closed += await closeIfGone(c)
+        if (movingAgain(o, c.status)) { await patchCase(c, { status: "resolved", note: "moving again: new carrier scan" }); closed++; continue }
+        if (!o) {
+          const gone = await closeIfGone(c)
+          closed += gone
+          const numbers = trackingNumbers(c.fields.find((f) => f.k === "Tracking")?.v)
+          if (!gone && numbers.length) older.push({ c, numbers })
+        }
       }
     } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // Stuck parcels of orders older than the 30 days read above (audit, 22 Dec 2026: they stayed open after delivery). Only
+  // reads numbers 17TRACK already follows (no quota); no answer = the case stays open
+  if (older.length) {
+    const { tracks, errors: e17 } = await carrierTracks(older.flatMap((x) => x.numbers), false).catch((e) => ({ tracks: new Map<string, CarrierTrack>(), errors: [String(e)] }))
+    errors.push(...e17)
+    for (const { c, numbers } of older) {
+      if (!allDelivered(numbers, tracks)) continue
+      try { await patchCase(c, { status: "resolved", note: "delivered" }); closed++ }
+      catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+    }
   }
   return { opened, closed, errors }
 }
@@ -228,7 +248,8 @@ export async function syncAddressCases(origin: string, headers: Record<string, s
   // CommsLayer (owner, 18 Dec 2026): customer service emails from CommsLayer, so the dashboard reads there whether the
   // customer was emailed about the address (then "Customer contacted" = Yes by itself) and whether they answered
   // (then it waits for a look: the new address is in CommsLayer). Never a new Slack message.
-  const waiting = (await openCases(["address"])).filter((c) => c.status === "waiting_customer" && !c.data.replied_at && typeof c.data.email === "string")
+  // Also after day 5 (waiting for customer service): a late answer still counts (audit, 22 Dec 2026)
+  const waiting = (await openCases(["address"])).filter((c) => (c.status === "waiting_customer" || c.status === "waiting_cs") && !c.data.replied_at && typeof c.data.email === "string")
   const comms = await addressCaseComms(waiting.map((c) => ({ id: c.id, email: String(c.data.email), order: String(c.order_number || ""), since: c.opened_at })))
   if (comms.error) errors.push(`CommsLayer: ${comms.error}`)
   for (const c of waiting) {
@@ -240,7 +261,7 @@ export async function syncAddressCases(origin: string, headers: Record<string, s
       if (!contacted || !c.data.emailed_at) await patchCase(c, { set: { "Customer contacted": "Yes" }, data: { emailed_at: f.emailed_at, comms_url: f.url }, log: `customer emailed ${d(f.emailed_at)} (seen in CommsLayer)`, by: "CommsLayer" })
       if (f.replied_at) {
         const cur = (await getCase("address", c.key)) || c
-        await patchCase(cur, { data: { replied_at: f.replied_at }, needs_look: true, log: `customer replied ${d(f.replied_at)} in CommsLayer: take the new address from there` })
+        await patchCase(cur, { ...lateReply(cur.data.note), data: { replied_at: f.replied_at }, needs_look: true, log: `customer replied ${d(f.replied_at)} in CommsLayer: take the new address from there` })
       }
     } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
@@ -248,11 +269,11 @@ export async function syncAddressCases(origin: string, headers: Record<string, s
   for (const c of await openCases(["address"])) {
     try {
       const s = c.store && c.order_number ? await shopOrder(c.store, c.order_number) : null
-      if (s && refundedOrCancelled(s)) { await patchCase(c, { status: "refunded", note: "refunded in Shopify" }); await stopOrder(c, "address problem, no answer from the customer"); closed++; continue }
+      if (s && refundedOrCancelled(s)) { await patchCase(c, { status: "refunded", note: "refunded in Shopify" }); if (!trackingOf(s)) await stopOrder(c, "address problem, no answer from the customer"); closed++; continue } // already shipped: nothing left to cancel (as in closeIfGone)
       if (s && trackingOf(s)) { await patchCase(c, { status: "resolved", note: `shipped, ${trackingOf(s)}`, set: { Tracking: trackingOf(s) } }); closed++; continue }
       const days = (Date.now() - Date.parse(c.opened_at)) / (24 * H)
       const gotAddress = (c.fields.find((f) => f.k === "Correct address")?.v || "-") !== "-"
-      if (!gotAddress && days >= 5 && c.status !== "waiting_cs") await patchCase(c, { status: "waiting_cs", note: "day 5: no answer from the customer, refund and cancel" })
+      if (noAnswerDay5({ days, status: c.status, gotAddress, repliedAt: c.data.replied_at })) await patchCase(c, { status: "waiting_cs", note: "day 5: no answer from the customer, refund and cancel" })
     } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // What both address checks saw this run (owner, 21 Dec 2026): saved for Supplier Cases, and a failed check is an error
@@ -277,15 +298,22 @@ const SUPPLIER_FAULT = new Set(["damaged", "quality_defect", "not_as_described",
 export async function syncCsLogCases(): Promise<{ opened: number; lines: number; errors: string[] }> {
   const db = getServiceClient()
   const errors: string[] = []
+  // Every row, page by page (audit, 22 Dec 2026): with a limit of 500, oldest first, newer refunds were never read
+  const readLog = <X,>(table: string, cols: string, what: string) => selectAll<X>(db, table, cols, (q) => q.gte("created_at", SINCE))
+    .catch((e) => { errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`); return [] as X[] })
   const [r, c] = await Promise.all([
-    db.from("cs_refunds").select("id,created_at,store,order_number,reason,reason_note,logged_by,items").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
-    db.from("cs_store_credits").select("id,created_at,store,order_number,reason,reason_note,logged_by").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
+    readLog<Omit<Row, "kind">>("cs_refunds", "id,created_at,store,order_number,reason,reason_note,logged_by,items", "refunds"),
+    readLog<Omit<Row, "kind" | "items">>("cs_store_credits", "id,created_at,store,order_number,reason,reason_note,logged_by", "store credits"),
   ])
-  if (r.error) errors.push(`refunds: ${r.error.message}`)
-  if (c.error) errors.push(`store credits: ${c.error.message}`)
+  // The log rows that already have their case, read once (not one database call per row)
+  const handled = new Set<string>()
+  try {
+    for (const k of await selectAll<Pick<Case, "id" | "kind" | "key" | "data">>(db, "slack_cases", "id,kind,key,data", (q) => q.in("kind", ["bad_item", "sizing", "stuck", "change"])))
+      for (const rowKey of (k.data?.rows as string[] | undefined) || []) handled.add(`${k.kind}|${k.key}|${rowKey}`)
+  } catch (e) { return { opened: 0, lines: 0, errors: [...errors, `cases: ${e instanceof Error ? e.message : String(e)}`] } }
   const rows: Row[] = [
-    ...((r.data || []) as Omit<Row, "kind">[]).map((x) => ({ ...x, kind: "refund" as const, items: Array.isArray(x.items) ? x.items : [] })),
-    ...((c.data || []) as Omit<Row, "kind" | "items">[]).map((x) => ({ ...x, kind: "credit" as const, items: [] })),
+    ...r.map((x) => ({ ...x, kind: "refund" as const, items: Array.isArray(x.items) ? x.items : [] })),
+    ...c.map((x) => ({ ...x, kind: "credit" as const, items: [] })),
   ].filter((x) => digits(x.order_number) && !STOPPED_STORES[x.store] && SHOPIFY_STORES[x.store])
     // never a guess: auto-imported refunds wait until CS checked the reason
     .filter((x) => !(x.logged_by === IMPORTED_BY && /reason guessed/i.test(x.reason_note || "")))
@@ -317,6 +345,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
     if (!kind) continue
     try {
       const key = `${x.store}|${order}`
+      if (handled.has(`${kind}|${key}|${rowKey}`)) continue
       const prev = await getCase(kind, key)
       const done = (prev?.data.rows as string[] | undefined) || []
       if (done.includes(rowKey)) continue
@@ -521,7 +550,10 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   // once"): one order line is posted once, however it was found (invoice, pasted order quote, saved quote), and a
   // product's quote without an order is skipped once that product is already listed for an order.
   const db = getServiceClient()
-  const { data: all } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
+  // Not readable = we don't know what was asked before: nothing is added this run, or every order would be asked back a
+  // second time (audit, 22 Dec 2026)
+  const { data: all, error: allErr } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
+  if (allErr) errors.push(`earlier credits messages: ${allErr.message}`)
   const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => creditId(i.key))))
   const listedProducts = new Set(Array.from(listed).map(productOf).filter(Boolean) as string[])
   // An order already asked back another way (agreed price, order quote) is not asked twice
@@ -544,7 +576,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   }).filter((i) => !i.key.startsWith("cancel:") || (i.amount || 0) > 0.5)
   items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
   let added = 0
-  for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
+  for (const s of (allErr ? [] : ["usadrop", "shipgoods"]) as Supplier[]) {
     const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
     const fresh = items[s].filter((i) => {
       const id = creditId(i.key)
@@ -633,11 +665,14 @@ async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
     const check: CreditCheck = { owed, seen, files: Array.from(files), checked_upload: prev?.checked_upload ?? null, at: new Date().toISOString() }
     if (CLOSED.includes(c.status)) continue
     const said = c.fields.find((f) => f.k === "Credited")?.v
-    if (seen >= owed - 0.5) {
+    // Refunds to credit have no amount until the supplier says it: paying back the overpaid part doesn't finish those
+    // (audit, 22 Dec 2026). The case then stays open for Keano's "Credit received".
+    const { covered, done } = creditState((c.data.items as CreditItem[] | undefined) || [], seen, owed)
+    if (done) {
       await patchCase(c, { status: "resolved", note: `credit seen on the invoice: ${usd(seen)}`, data: { credit_check: check }, line: `We see ${usd(seen)} taken off on your invoice (${check.files.join(", ")}). That covers the ${usd(owed)}. Thank you.` })
       continue
     }
-    if (c.status === "checking" && said) {
+    if (c.status === "checking" && said && !covered) {
       const since = [...(c.history || [])].reverse().find((h) => /checking the next invoice/.test(h.text))?.at || c.supplier_replied_at || c.opened_at
       // An invoice came in after "credited" and it doesn't show the money: ask again, once per invoice. ShipGoods bills
       // daily, so it gets one full day after its reply before we ask again.
@@ -669,6 +704,8 @@ const productOf = (id: string): string | null => {
 }
 
 async function recentClosed(kinds: Case["kind"][]): Promise<Case[]> {
-  const { data } = await getServiceClient().from("slack_cases").select("*").in("kind", kinds).gte("closed_at", new Date(Date.now() - 14 * 86400000).toISOString()).limit(500)
-  return (data || []) as Case[]
+  // By last change, not by closing date (audit, 22 Dec 2026): a refund logged on a case that closed weeks ago was missed.
+  // Closed ones only: the open ones are read by openCases, and twice = the same refund asked back twice
+  const since = new Date(Date.now() - 14 * 86400000).toISOString()
+  return selectAll<Case>(getServiceClient(), "slack_cases", "*", (q) => q.in("kind", kinds).not("closed_at", "is", null).gte("updated_at", since))
 }

@@ -26,6 +26,10 @@ export const SIZE_GONE = new RegExp([
 // The order isn't theirs (owner, 17 Dec 2026: USAdrop wrote "might not be fulfilled by us", "not within our scope",
 // "couldn't find this order" about old orders that ShipGoods ships)
 export const NOT_OURS = /not\s*ours|not\s*(?:shipped|fulfill?ed|sent|handled|processed)\s*by\s*us|other\s*supplier|(?:might|may)\s*not\s*(?:be\s*)?(?:fulfill?ed|shipped|sent)\s*by\s*us|not\s*(?:within|in)\s*our\s*scope|(?:can'?t|cannot|couldn'?t|could\s*not|unable\s*to)\s*find\s*(?:this|the|that|your)\s*order|no\s*(?:such|this)\s*order|not\s*(?:in|on)\s*our\s*(?:system|list|dashboard|order\s*list)/
+// "ship 16 Dec", "ship Dec 16th", "ship tomorrow". Only month names: "ship size 45" and "ship these 2" were read as a
+// promise to ship, and the reminders stopped (audit, 22 Dec 2026)
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+const SHIP_DATE = new RegExp(String.raw`\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}(?:st|nd|rd|th)?\s*${MONTH}|${MONTH}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b`)
 export function parseWords(text: string): Record<string, string> {
   const t = text.replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
   // Links are not words: a 1688 product link's number was read as a tracking code (#51037/#51066/#51071/#51097,
@@ -36,10 +40,12 @@ export function parseWords(text: string): Record<string, string> {
   const tr = bare.match(TRACK)?.[0]
   if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
   else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
-  else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)) out.supplier_confirmed = "Yes"
+  else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)
+    && (!IS_CANCELLED.test(low) || saysCancelled(bare))) out.supplier_confirmed = "Yes" // "if the order is cancelled, tell us" confirms nothing (audit, 22 Dec 2026)
   if (NOT_OURS.test(low)) out.not_ours = "1"
   if (/need(s)?\s*(a\s*)?(photo|picture|proof)|send\s*(a\s*)?photo|circle/.test(low)) out.need_photo = "1"
-  if (STOCK.test(low)) out.problem = "out of stock"
+  // "not out of stock, will ship tomorrow" is the opposite (audit, 22 Dec 2026)
+  if (STOCK.test(low.replace(/\bnot\s+out\s*of\s*stock|\bback\s+in\s+stock/g, " "))) out.problem = "out of stock"
   if (SIZE_GONE.test(low)) out.size_missing = "1"
   const fee = low.match(/\b(price|cost|fee|charge)\b[^0-9]{0,12}(\d+(?:[.,]\d{1,2})?)/)
   if (fee && !/old|new/.test(low)) out.fee = fee[2].replace(",", ".")
@@ -49,10 +55,24 @@ export function parseWords(text: string): Record<string, string> {
   else if (/on\s*the\s*way|in\s*transit|moving/.test(low)) out.parcel_status = "On the way"
   if (/re-?send|re-?ship|send\s*(it\s*)?again|replacement/.test(low)) out.fix = "Resend"
   if (tr && !out.supplier_confirmed) out.tracking = tr
-  const ship = low.match(/\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}\s*[a-z]{3,9}|[a-z]{3,9}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/)
+  const ship = low.match(SHIP_DATE)
   if (ship && !tr) out.ship_date = ship[1]
   if (/^shipped\b|\bhas\s*(been\s*)?shipped|sent\s*out/.test(low) && tr) out.tracking = tr
   return out
+}
+
+// A reply in a case's thread, by who wrote it. The word list is for the supplier's answers: our own "is this out of
+// stock?" or "did you ship today?" is a question, not an answer (audit, 22 Dec 2026). "Please resend" still counts.
+export function replyWords(text: string, fromSupplier: boolean): Record<string, string> {
+  const w = parseWords(text)
+  return fromSupplier ? w : { raw: w.raw, ...(w.fix ? { fix: w.fix } : {}) }
+}
+
+// USAdrop's price for an order without a quote: only a plain price ("23.50", "quote: $23.50", "The price is $23.50
+// including shipping."), so an order number or a tracking code is never read as one. null = no plain price.
+export function plainQuote(raw: string): string | null {
+  const m = raw.trim().match(/^(?:(?:the\s+|order\s+)?(?:quote|price|cost)\s*(?:is)?\s*:?\s*)?\$?\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:usd|\$)?\s*(?:incl\w*\.?\s*shipping|with shipping)?\s*\.?$/i)
+  return m ? m[1].replace(",", ".") : null
 }
 
 // ---- Order numbers and cancels in a message (moved from slack-channel-read.ts) ----
@@ -69,10 +89,14 @@ export function orderNumbersIn(text: string): string[] {
 }
 
 // The supplier says the order IS cancelled (not "can't cancel", "not cancelled yet", "already shipped")
+// Judged per sentence (audit, 22 Dec 2026): "should this order be cancelled?", "if the order is cancelled please tell us"
+// and "the flight was cancelled" are not a cancelled order; "we cancelled it. Do you want a refund?" is one.
+const IS_CANCELLED = /\bcancel+ed\b|\bcancel+ation (is |was )?(done|completed)\b/
+const CANCELLED_IF = /\b(should|shall|if|whether|do you want|needs? to be|wants? (it|this)( to be)?)\b.*\bcancel+ed\b|\b(flight|pickup|shipment|delivery)\s+(was|is|got|has been)\s+cancel+ed/
 export function saysCancelled(text: string): boolean {
   const t = lowq(text)
-  if (!/\bcancel+ed\b|\bcancel+ation (is |was )?(done|completed)\b/.test(t)) return false
-  return !/(can't|cannot|can not|unable to|not able to|couldn't|could not|won't|will not)\s+(be\s+)?cancel|\bnot\s+(been\s+|yet\s+)?cancel+ed|\b(isn't|wasn't|hasn't been|has not been|haven't)\s+(been\s+)?cancel|already\s+(been\s+)?(shipped|sent)|too late/.test(t)
+  if (/(can't|cannot|can not|unable to|not able to|couldn't|could not|won't|will not)\s+(be\s+)?cancel|\bnot\s+(been\s+|yet\s+)?cancel+ed|\b(isn't|wasn't|hasn't been|has not been|haven't)\s+(been\s+)?cancel|already\s+(been\s+)?(shipped|sent)|too late/.test(t)) return false
+  return t.split(/(?<=[.!?])\s+|\n+/).some((s) => IS_CANCELLED.test(s) && !/\?\s*$/.test(s) && !CANCELLED_IF.test(s))
 }
 
 // ---- Which supplier ships an order (owner, 17 Dec 2026, Slack findings: old orders were asked about in the USAdrop chats,

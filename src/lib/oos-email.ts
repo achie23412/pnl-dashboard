@@ -122,12 +122,22 @@ async function angelNote(it: SupplierIssue, line = `${ANGEL_SLACK} ${OOS_SLACK_N
       c = await patchCase(c, { line, status: "waiting_customer", note: "out of stock: customer is choosing", ...(stock ? { set: { Problem: "out of stock" } } : {}), log })
     } else {
       const item = `${it.product_name}${it.variant ? ` (${it.variant})` : ""}`.slice(0, 200)
-      c = (await openCase({
-        kind: "change", key, supplier: "usadrop", store: it.store, order_number: order, product: it.product_name,
-        title: `Order #${order} (${brand(it.store)}) — Hold: out of stock`,
-        fields: [{ k: "Request", v: "Hold" }, { k: "Current order", v: item }, { k: "Reason", v: "out of stock: we're asking the customer" }, { k: "Supplier confirmed", v: "-" }, { k: "Action required", v: "USAdrop, hold this order. Don't ship anything until we reply in this thread" }],
-        status: "waiting_customer", firstLines: [line], data: { issue_id: it.id },
-      })).case
+      const title = `Order #${order} (${brand(it.store)}) — Hold: out of stock`
+      const fields = [{ k: "Request", v: "Hold" }, { k: "Current order", v: item }, { k: "Reason", v: "out of stock: we're asking the customer" }, { k: "Supplier confirmed", v: "-" }, { k: "Action required", v: "USAdrop, hold this order. Don't ship anything until we reply in this thread" }]
+      // This order had a change case before that is closed (e.g. another item logged as out of stock): open it again. A
+      // closed case is never posted, so Angel was "asked" while nothing went out (audit, 22 Dec 2026)
+      const old = await getCase("change", key)
+      if (old?.closed_at) {
+        c = await patchCase(old, { title, fields, status: "waiting_customer", note: "out of stock: customer is choosing", line, log,
+          data: { dashboard_only: undefined, issue_id: it.id, base_at: new Date().toISOString(), ...(old.ts ? {} : { outbox: [] }) } }) // never posted: no old lines along with it
+      } else {
+        const r = await openCase({
+          kind: "change", key, supplier: "usadrop", store: it.store, order_number: order, product: it.product_name, title, fields,
+          status: "waiting_customer", firstLines: [line], data: { issue_id: it.id },
+        })
+        if (!r.created && r.case.closed_at) throw new Error("this order's older Slack case is closed, please try again")
+        c = r.case
+      }
     }
     // Post now (this one case only; the Slack pause still holds it back)
     if (await slackPaused()) return { case: c, error: "Slack posting is paused: it goes out when the pause is off" }
