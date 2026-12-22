@@ -35,7 +35,7 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
   const g = ladders.filter((l) => l.status === "active" && GOOGLE_STORES.includes(String(l.store)))
   if (!g.length) return notes
   const sb = getServiceClient()
-  const [{ rows }, fx, liveMap, comp, idsOf] = await Promise.all([
+  const [{ rows, error: pricesError }, fx, liveMap, comp, idsOf] = await Promise.all([
     loadUsadropPrices(),
     // Today's ECB rate or null (audit, 20 Dec 2026): never the hard-coded guess, which turned USD quotes into GBP/EUR/AUD
     // COGS and rewrote targets or completed ladders on it
@@ -51,6 +51,8 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
 
   for (const l of g) {
     const store = String(l.store)
+    // Not read = held: it looked like "never quoted", and a quoted product went on to its old competitor price (audit, 22 Dec 2026)
+    if (pricesError) { notes.set(l.id, { hold: "USAdrop prices could not be read: tried again on the next run" }); continue }
     const storeLive = liveMap.get(store)
     if (!storeLive || !storeLive.size) { notes.set(l.id, { hold: "Live prices could not be read from Shopify: tried again on the next run" }); continue }
     const hit = liveOf(storeLive, idsOf(store, l.product_name).logged, l.product_name)
@@ -74,6 +76,7 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
         }
         continue
       }
+      if (comp.error) { notes.set(l.id, { hold: "Competitor prices could not be read: tried again on the next run" }); continue }
       notes.set(l.id, { hold: "No USAdrop price yet: no steps on an estimate. It steps to 28-32% COGS once USAdrop quotes it" })
       continue
     }

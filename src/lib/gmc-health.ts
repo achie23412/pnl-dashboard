@@ -725,7 +725,7 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
       if (c.kind === "draft") u.drafts++
       const missing = await readBack(rowId, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })
       await saveNote(rowId, note)
-      out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today, ...(note ? { error: note } : {}) })
+      out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today, ...(note ? { error: `${r.title || c.title || c.product_id}: ${note}` } : {}) })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       // Some variants did change (setPrice: "Only partly changed"): the feed changed, so it counts (audit, 20 Dec 2026)

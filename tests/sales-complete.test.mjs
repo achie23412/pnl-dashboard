@@ -45,7 +45,7 @@ test("the mistake itself: a seller is never drafted on an incomplete since-live 
   assert.ok(buildAlerts(input).some((a) => actionOf(a) === "draft")) // what the dashboard said on half the sales
   const incomplete = incompleteStores([{ incomplete_sales: [] }, { incomplete_sales: [STORE] }], [STORE])
   assert.deepEqual(buildAlerts({ ...input, incomplete }), [])
-  assert.equal(Array.from(productStatuses({ ...input, incomplete }, []).values())[0].rule, "Waiting for all Shopify sales")
+  assert.equal(Array.from(productStatuses({ ...input, incomplete }, []).values())[0].rule, "Waiting for all sales and ad spend")
 })
 
 test("a window that didn't load counts for every store; other stores keep their advice", () => {

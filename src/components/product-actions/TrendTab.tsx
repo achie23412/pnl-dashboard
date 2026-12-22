@@ -14,7 +14,7 @@ import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
-import { catalogNotComplete } from "@/lib/catalog-save"
+import { catalogNotComplete, spendNotRead } from "@/lib/catalog-save"
 import { useLiveReload } from "@/lib/live"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
@@ -45,7 +45,7 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return { products: (json.products || []) as WindowProduct[], incomplete: (json.incomplete_sales || []) as string[], half: catalogNotComplete(json) }
+  return { products: (json.products || []) as WindowProduct[], incomplete: (json.incomplete_sales || []) as string[], half: catalogNotComplete(json), noSpend: spendNotRead(json) }
 }
 
 const keyOf = (p: WindowProduct) => `${p.store}|${p.product_ids?.[0] || p.product_name}`
@@ -64,6 +64,7 @@ export function TrendTab() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [waiting, setWaiting] = useState<string[]>([]) // stores Shopify didn't give all sales of: left out, their ROAS would be too low
+  const [noSpend, setNoSpend] = useState<string | null>(null) // Google's ad spend not read: why the list is empty or not complete
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fTrend, setFTrend] = useState<FilterValue>(EMPTY_FILTER)
   const [q, setQ] = useState("")
@@ -96,6 +97,7 @@ export function TrendTab() {
         const m = new Map<string, Row>()
         const skip = new Set(lists.flatMap((l) => l.incomplete))
         setWaiting(Array.from(skip).map(storeLabel))
+        setNoSpend(lists.find((l) => l.noSpend)?.noSpend || null)
         lists.forEach((list, i) => {
           for (const p of list.products) {
             if (skip.has(p.store)) continue
@@ -153,8 +155,9 @@ export function TrendTab() {
       </FilterBar>
       {error && <Notice tone="error">{error}</Notice>}
       {waiting.length > 0 && <Notice tone="warning">Shopify didn't give all sales of {waiting.join(", ")} just now, so {waiting.length === 1 ? "this store is" : "these stores are"} left out. Click Refresh in a minute.</Notice>}
+      {rows && noSpend && <Notice tone="warning">{noSpend}</Notice>}
       {!rows && !error && <Loading>Loading 7, 14, 30, 90 days and all-time…</Loading>}
-      {rows && !shown.length && <EmptyState title="No products">No product with ad spend matches these filters.</EmptyState>}
+      {rows && !shown.length && !(noSpend && !rows.length) && <EmptyState title="No products">No product with ad spend matches these filters.</EmptyState>}
       {rows && shown.length > 0 && (
         <Panel title="Products" sub={`ROAS = revenue ÷ Google ad spend, in the store's currency. Green ${KEVIN_LINE}+, orange 1–${KEVIN_LINE}, red under 1 or no sales. All-time = since ${LIFE_FROM}.`} pad={false} icon={false}>
           <div className="overflow-x-auto">

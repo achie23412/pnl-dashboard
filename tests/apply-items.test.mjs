@@ -1,0 +1,90 @@
+// Approve and apply (src/lib/apply-items.ts) run for real, with a fake Shopify: what is checked before a price, a copy or a
+// ladder step reaches the store (audit, 22 Dec 2026). `did` = everything that reached Shopify, in order. Run: npm test
+import { test, beforeEach } from "node:test"
+import assert from "node:assert/strict"
+import { app, stub, load, fakeDb } from "./helpers/app.mjs"
+
+stub("@/lib/supabase", ["getServiceClient"])
+stub("@/lib/gmc-health", ["shopify", "requestChanges", "feedRoom", "logFeedChange", "isGoogleStore", "amsterdamDay"])
+stub("@/lib/issue-fix-apply", ["takeOffline"])
+stub("@/lib/product-apply", ["findProductIds", "setPriceLogged", "applyLadderStep"])
+stub("@/lib/product-match-server", ["copyMadeOn", "laddersOf", "priceMoves", "weekAgo"])
+stub("@/lib/product-duplicate", ["createBestsellerDuplicate"])
+stub("@/lib/listing-workflow", ["publishInShopify", "liveState"])
+stub("@/lib/product-settings", ["publishEverywhere"])
+stub("@/lib/variant-images", ["gql"])
+stub("@/lib/size-chart", ["relabelChart"])
+stub("@/lib/source-sizes", ["checkSource", "productSources"])
+stub("@/lib/size-todo", ["sizeTodoFor"])
+
+const STORE = "Carter & Collins"
+const ago = (days) => new Date(Date.now() - days * 86400000).toISOString()
+const move = (to, days) => ({ from: "feed", store: STORE, name: "Test Coat", ids: ["11"], at: ago(days), old_value: "49.95", new_value: to })
+let did, saved, db
+beforeEach(() => {
+  did = []; saved = []; db = fakeDb({})
+  Object.assign(app, {
+    getServiceClient: () => db, isGoogleStore: () => true, amsterdamDay: () => "2026-12-22", feedRoom: async () => ({ ok: true }), logFeedChange: async () => {},
+    findProductIds: async () => ["11"], shopify: async () => ({ product: { variants: [{ price: "59.95" }] } }),
+    setPriceLogged: async (_s, _id, _old, price) => { did.push(`price ${price}`); return "" }, applyLadderStep: async (l) => { did.push(`step of ${l.id}`); return { ok: true, msg: "stepped" } },
+    copyMadeOn: async () => null, laddersOf: async () => [], priceMoves: async () => [], weekAgo: () => ago(7),
+    createBestsellerDuplicate: async (_s, _n, price) => { did.push(`copy ${price}`); return { title: "Test Coat Copy", url: "https://admin.test/products/99", gid: "gid://shopify/Product/99", aiPhotos: 0, aiNote: "copy made, but not saved in the list (timeout): don't approve it again", aiBy: "" } },
+    publishInShopify: async () => { did.push("live") }, liveState: async () => ({ status: "ACTIVE", channels: ["Online Store"] }),
+  })
+  globalThis.fetch = async (_u, init) => { saved.push(JSON.parse(init.body)); return Response.json({ success: true }) }
+})
+const apply = async (item) => (await load("src/lib/apply-items.ts")).applyOne({ origin: "https://dash.test", auth: {} }, { id: "x", store: STORE, product: "Test Coat", product_ids: ["11"], ...item })
+const price = { kind: "price", old_price: 49.95, new_price: 54.95, rule_id: "competitor_price" }
+
+test("a price goes to Shopify and is saved, unless it changed in the last 7 days or that can't be read", async () => {
+  assert.equal((await apply(price)).ok, true)
+  assert.deepEqual([did, saved.length, saved[0].price_live], [["price 54.95"], 1, true])
+  did = []; saved = []
+  app.priceMoves = async () => [move("52.95", 2)]
+  assert.match((await apply(price)).msg, /waits 7 days/)
+  app.priceMoves = async () => { throw new Error("timeout") }
+  assert.match((await apply(price)).msg, /couldn't be read \(timeout\)/)
+  assert.deepEqual([did, saved], [[], []])
+})
+
+test("no wait for an urgent price, a product without sales, or finishing the same change", async () => {
+  app.priceMoves = async () => [move("52.95", 2)]
+  assert.equal((await apply({ ...price, urgent: true })).ok, true)
+  assert.equal((await apply({ ...price, no_sales: true })).ok, true)
+  app.priceMoves = async () => [move("54.95", 2)]
+  assert.equal((await apply(price)).ok, true)
+  assert.deepEqual([did.length, saved[2].repeat], [3, true])
+})
+
+test("a bestseller copy: never a second one, never at about the original's price, never unchecked", async () => {
+  const copy = { kind: "duplicate", new_price: 79.95 }
+  app.copyMadeOn = async () => ago(3)
+  assert.match((await apply(copy)).msg, /a copy of this product already exists/)
+  app.copyMadeOn = async () => { throw new Error("timeout") }
+  assert.match((await apply(copy)).msg, /couldn't check if a copy exists/)
+  app.copyMadeOn = async () => null
+  assert.match((await apply({ ...copy, new_price: 61.95 })).msg, /adds nothing/)
+  assert.deepEqual(did, [])
+  assert.equal((await apply(copy)).ok, true)
+  assert.deepEqual(did, ["copy 79.95", "live"])
+})
+
+test("a copy that was made but can't be put live still shows the note that came with it", async () => {
+  app.publishInShopify = async () => { throw new Error("HTTP 429") }
+  const r = await apply({ kind: "duplicate", new_price: 79.95 })
+  assert.equal(r.ok, false)
+  assert.match(r.msg, /Draft made but NOT live: HTTP 429/)
+  assert.match(r.msg, /don't approve it again/)
+})
+
+test("a ladder step is made once: not again when the 07:45 run did it, not when the next step changed", async () => {
+  const ladder = (current_step) => ({ id: 7, store: STORE, product_name: "Test Coat", steps: [49.95, 54.95, 59.95], current_step, status: "active" })
+  const step = { kind: "ladder", ladder_id: 7, new_price: 54.95 }
+  db = fakeDb({ price_ladders: [ladder(1)] })
+  assert.match((await apply(step)).msg, /Already done/)
+  db = fakeDb({ price_ladders: [ladder(0)] })
+  assert.match((await apply({ ...step, new_price: 52.95 })).msg, /next step changed/)
+  assert.deepEqual(did, [])
+  assert.equal((await apply(step)).ok, true)
+  assert.deepEqual(did, ["step of 7"])
+})

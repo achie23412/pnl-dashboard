@@ -20,8 +20,9 @@ export async function GET(req: NextRequest) {
   {
     const { data: last } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
     // 2 h 45 min, so the hourly job (:20) rebuilds every 3rd hour instead of every 4th (review, 18 Dec 2026). A copy
-    // without some store's Shopify sales: 55 minutes, so the next hourly job tries again (audit, 22 Dec 2026)
-    const keep = (last?.result as { salesUnread?: string[] } | null)?.salesUnread?.length ? 55 : 165
+    // without some store's Shopify sales or Google account: 55 minutes, so the next hourly job tries again (audit, 22 Dec 2026)
+    const half = last?.result as { salesUnread?: string[]; googleUnread?: string[] } | null
+    const keep = half?.salesUnread?.length || half?.googleUnread?.length ? 55 : 165
     if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < keep * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
   }
   try {

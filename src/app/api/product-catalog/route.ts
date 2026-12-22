@@ -773,10 +773,11 @@ async function buildResponse(req: Request) {
       return []
     }),
     fetchProducts().catch(() => [] as SGProduct[]),
-    fetchUsadropQuotes().catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return new Map<string, number>() }),
-    loadUsadropPrices().catch(() => ({ map: new Map<string, number>(), rows: [], error: null })),
+    fetchUsadropQuotes().catch((e) => { errors.push(`${CATALOG_PARTS.usadrop}: ${e instanceof Error ? e.message : String(e)}`); return new Map<string, number>() }),
+    loadUsadropPrices(), // never throws: a failed read is in its `error`
   ])
   // Not read = named in `errors` and not saved: without it no store was on USAdrop, or no fee (audit, 22 Dec 2026)
+  if (usadropOwn.error) errors.push(`${CATALOG_PARTS.usadrop}: ${usadropOwn.error}`)
   const usadropSwitch = await loadUsadropSwitch().catch((e) => { errors.push(`${CATALOG_PARTS.usadrop}: ${e instanceof Error ? e.message : String(e)}`); return {} as UsadropSwitch })
   const catalogAcc = new Map<string, { sum: number; n: number }>()
   for (const p of sgCatalog) {
@@ -1024,7 +1025,7 @@ async function buildResponse(req: Request) {
 // Building the catalog takes ~5 s (ShipGoods, Windsor, sheets, Shopify) and six pages use it
 // (Quality Checks, Product Alerts/Rules/Performance, Season Board, Price Suggestions), so each
 // store + date range is saved for 15 minutes and shared. Failed requests are never saved. ?fresh=1 skips it.
-class NotCached { constructor(public status: number, public body: unknown) {} }
+class NotCached { status: number; body: unknown; constructor(status: number, body: unknown) { this.status = status; this.body = body } } // written out: the tests run this file as it is
 const cachedCatalog = unstable_cache(
   async (store: string, from: string, to: string) => {
     const qs = new URLSearchParams({ store, ...(from ? { from } : {}), ...(to ? { to } : {}) })

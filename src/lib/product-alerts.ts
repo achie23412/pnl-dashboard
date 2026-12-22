@@ -1038,7 +1038,7 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
       out.set(k, { verdict: DRAFT.has(code) ? "draft" : "review", rule: `${a.rule.replace("Drafting SOP", "SOP")}: ${a.issue}`, alert: a })
       continue
     }
-    if (input.incomplete?.has(p.store)) { out.set(k, { verdict: "live", rule: "Waiting for all Shopify sales", alert: null }); continue }
+    if (input.incomplete?.has(p.store)) { out.set(k, { verdict: "live", rule: "Waiting for all sales and ad spend", alert: null }); continue }
     const st = storeInfo.get(p.store)
     const spend = p.ad_spend
     const roas30 = p.roas ?? (spend && spend > 0 ? p.sales_revenue / spend : null)

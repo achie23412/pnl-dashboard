@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
 import { sizeOut, SIZE_OUT_ROAS, SIZE_OUT_SPEND_EUR, type InsightVariant } from "@/lib/insights"
 import { roasOf } from "@/lib/finance-guards"
-import { catalogNotComplete } from "@/lib/catalog-save"
+import { catalogNotComplete, spendNotRead } from "@/lib/catalog-save"
 import { useLiveReload } from "@/lib/live"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -37,7 +37,8 @@ type Row = {
   roas: number | null; be: number | null; conversions: number; googleRoas: number | null; variants: InsightVariant[]; status: Status
 }
 
-function statusOf(r: Omit<Row, "status">, threshold: number, sign: string): Status {
+function statusOf(r: Omit<Row, "status">, threshold: number, sign: string, noSpend: boolean): Status {
+  if (noSpend) return { label: "Ad spend not read", tone: "grey", why: "Google's ad spend could not be read just now" }
   if (!r.spend) return { label: "No ad spend", tone: "grey", why: "No Google ad spend in this period" }
   if (!r.units) return r.spend >= threshold
     ? { label: "No sales", tone: "red", why: `${sign}${r.spend.toFixed(2)} ad spend without a sale (store threshold ${sign}${threshold})` }
@@ -58,6 +59,7 @@ export default function InsightsPage() {
   const [threshold, setThreshold] = useState(30)
   const [ins, setIns] = useState<Insights | null>(null)
   const [incomplete, setIncomplete] = useState(false)
+  const [noSpend, setNoSpend] = useState<string | null>(null) // Google's ad spend not read: unknown, never 0 (audit, 22 Dec 2026)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   // Shopify's names of the opened product's sizes and colours, per product id (Google's titles carry the size only)
@@ -87,6 +89,7 @@ export default function InsightsPage() {
       setProducts((c.products || []).filter((p) => p.store === store))
       setThreshold(c.stores?.find((x) => x.store === store)?.spend_threshold ?? 30)
       setIncomplete((c.incomplete_sales || []).includes(store))
+      setNoSpend(spendNotRead(c))
       setIns((old) => (silent && old && !old.errors.length && s.errors.length ? old : s))
       setError(null)
     }).catch((e) => { if (!silent && asked.current === mine) setError(e instanceof Error ? e.message : String(e)) })
@@ -109,9 +112,9 @@ export default function InsightsPage() {
         roas: roasOf(p.sales_revenue, spend), be: p.be_roas,
         conversions: Math.round(v.reduce((n, x) => n + x.conversions, 0) * 10) / 10, googleRoas: spendEur > 0 ? conv / spendEur : null, variants: v,
       }
-      return { ...base, status: statusOf(base, threshold, sign) }
+      return { ...base, status: statusOf(base, threshold, sign, !!noSpend) }
     })
-  }, [products, ins, threshold, sign])
+  }, [products, ins, threshold, sign, noSpend])
   const shown = useMemo(() => {
     const list = rows.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()))
     const val = (r: Row) => (sort === "spend" ? r.spend : sort === "sales" ? r.sales : r.roas ?? -1)
@@ -145,7 +148,7 @@ export default function InsightsPage() {
       breadcrumb="Front End → Insights"
       description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales from Shopify, refunds from the dashboard's refund log. ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
       stats={[
-        { label: "Ad spend", value: ready ? money(tot.spend) : "—" },
+        { label: "Ad spend", value: ready && !noSpend ? money(tot.spend) : "—" },
         { label: "Sales", value: ready ? money(tot.sales) : "—", sub: ready ? `${tot.units} units` : undefined },
         { label: "Refunds", value: ready ? money(tot.refunds) : "—" },
         { label: "ROAS", value: ready && tot.spend ? (tot.sales / tot.spend).toFixed(2) : "—", sub: "Sales ÷ ad spend" },
@@ -160,10 +163,11 @@ export default function InsightsPage() {
       </FilterBar>
       {error && <Notice tone="error">{error}</Notice>}
       {incomplete && <Notice tone="warning">Shopify didn&apos;t give all sales of {storeLabel(store)} just now, so sales and ROAS are too low. Click Refresh in a minute.</Notice>}
+      {ready && noSpend && <Notice tone="warning">{noSpend}</Notice>}
       {ins && ins.errors.length > 0 && <Notice tone="info">Sizes and colours: {ins.errors.join("; ")}</Notice>}
       {flagged > 0 && <Notice tone="warning">{flagged} size{flagged === 1 ? "" : "s"} here {flagged === 1 ? "has" : "have"} €{SIZE_OUT_SPEND_EUR}+ ad spend and ROAS under {SIZE_OUT_ROAS} since live. They&apos;re in <Link href="/product-actions" className="underline">Product Actions</Link> as &quot;Take size offline&quot; when still on sale.</Notice>}
       {!ready && !error && <Loading>Loading {storeLabel(store)}…</Loading>}
-      {ready && !shown.length && <EmptyState title="No products">No product with ad spend or sales in this period.</EmptyState>}
+      {ready && !shown.length && !(noSpend && !rows.length) && <EmptyState title="No products">No product with ad spend or sales in this period.</EmptyState>}
       {ready && shown.length > 0 && (
         <Panel title="Products" sub={`${shown.length} products · green = above break-even, orange = between 1 and break-even, red = under 1`} pad={false} icon={false}>
           <div className="overflow-x-auto">

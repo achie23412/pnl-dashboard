@@ -59,3 +59,21 @@ test("an account that isn't in euros is never filled from Windsor", async () => 
   assert.deepEqual(of("Helen Downey").campaigns, [])
   assert.match(of("Helen Downey").actions[0].detail, /runs in AUD/)
 })
+
+// Leftover (audit, 22 Dec 2026): a copy with a store that wasn't read stayed for 2 h 45 min
+test("a saved copy without a store's Google account is built again after an hour, a full one is not", async () => {
+  const { GET } = await load("app/api/google-scaling/route.ts")
+  const ask = async (extra, minutes) => {
+    const ran_at = new Date(Date.now() - minutes * 60_000).toISOString()
+    const asked = []
+    fakeWorld({
+      tables: { sync_status: [{ key: "google-scaling-last-good-v2", ran_at, ok: true, result: { stores: [{ store: "Helen Downey" }], ...extra } }] }, keys: { sync_status: ["key"], google_budget_history: ["store", "campaign", "budget_date"] },
+      hosts: { "googleapis.com": (...a) => { asked.push(1); return google({})(...a) }, "myshopify.com": () => json({}, 402), "windsor.ai": () => json({ data: [] }), "frankfurter.dev": () => json({ rates: { USD: 1.1, GBP: 0.85, AUD: 1.7 } }) },
+    })
+    const body = await (await GET(new Request("https://dash.test/api/google-scaling?fresh=1"))).json()
+    return { built: body.saved_at !== ran_at, asked: asked.length > 0 }
+  }
+  assert.deepEqual(await ask({}, 60), { built: false, asked: false })
+  assert.deepEqual(await ask({ googleUnread: ["Helen Downey"] }, 60), { built: true, asked: true })
+  assert.deepEqual(await ask({ googleUnread: ["Helen Downey"] }, 30), { built: false, asked: false }) // at most once an hour: Google's daily limit
+})

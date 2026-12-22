@@ -53,7 +53,7 @@ test("a ladder that can't be read or stopped is named, and the change still coun
     const { result, shop, row } = await run((t, m) => (t === "price_ladders" && m === method ? "database busy" : null))
     assert.equal(shop.price, "44.95")
     assert.equal(result.status, "applied", method)
-    assert.match(result.error, /Price Ladder of this product may still run.*database busy/, method)
+    assert.match(result.error, /^Wool Coat: Price changed, but .*Price Ladder of this product may still run.*database busy/, method)
     assert.equal(row.status, "applied")
     assert.match(row.error, /^Read back from Shopify: description is empty · Price changed, but .*may still run/) // both problems stay
   }

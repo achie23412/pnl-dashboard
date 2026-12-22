@@ -14,7 +14,7 @@ const js = (code) => `data:text/javascript,${encodeURIComponent(code)}`
 const STUBS = {
   "next/cache": js(`import { AsyncLocalStorage } from "node:async_hooks"; const inside = new AsyncLocalStorage();
     export const store = (globalThis.__cache ||= new Map());
-    export const unstable_cache = (fn, key) => async () => { const k = key.join("|"); if (inside.getStore() || !store.has(k)) store.set(k, structuredClone(await inside.run(true, fn))); return structuredClone(store.get(k)) };
+    export const unstable_cache = (fn, key) => async (...a) => { const k = [...key, ...a].join("|"); if (inside.getStore() || !store.has(k)) store.set(k, structuredClone(await inside.run(true, () => fn(...a)))); return structuredClone(store.get(k)) };
     export const revalidateTag = () => {}; export const revalidatePath = () => {}`),
   "next/headers": js(`export const cookies = async () => ({ get: (n) => (globalThis.__cookies?.[n] ? { value: globalThis.__cookies[n] } : undefined), set() {}, delete() {} })`),
 }

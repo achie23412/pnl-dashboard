@@ -574,7 +574,7 @@ const cachedSuggestions = unstable_cache(
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
-    const { rows: quotedRows } = await loadUsadropPrices()
+    const { rows: quotedRows, error: quotesUnread } = await loadUsadropPrices()
     // The supplier's cost said in Slack, for a Google product with no USAdrop price yet (owner, 21 Dec 2026: USAdrop "The
     // COG for this product is $52.90, and the selling price is $59" on #51124 → raise the price). Price rules only.
     const hasQuote = new Set(quotedRows.map((r) => `${r.store}|${r.product_id}`))
@@ -588,8 +588,8 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx, live, slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))).catch(() => [] as PriceSuggestion[])
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    // Google's ad spend per product, the fee or the USAdrop start orders not read = the same (audit, 22 Dec 2026)
-    const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(noGoogleAdvice(catalog) ? GOOGLE_STORES : [])])
+    // Google's ad spend per product, the fee, the USAdrop prices or start orders not read = the same (audit, 22 Dec 2026)
+    const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(quotesUnread || noGoogleAdvice(catalog) ? GOOGLE_STORES : [])])
     const all = (x: { store: string }) => !skip.has(x.store)
     const said = (x: PriceSuggestion) => {
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
@@ -781,8 +781,10 @@ export async function POST(req: NextRequest) {
   // Check cooldown
   // Urgent (loses money on every sale) skips the 7-day wait: the Shopify price is already written when this logs it
   // No sales in 30 days skips it too (owner, 15 Dec 2026)
+  // Put in Shopify by hand first and not saved here yet: this saves that same change, it isn't a second one (audit, 22 Dec 2026)
   const wait = priceWait(moves, who, Number(new_price))
-  if (wait.state !== "free" && !price_live && !urgent && !no_sales) {
+  const finishes = wait.state === "repeat" && !alreadySaved(moves, who, Number(new_price))
+  if (wait.state !== "free" && !finishes && !price_live && !urgent && !no_sales) {
     const cooldownEnd = new Date(new Date(wait.at).getTime() + WAIT_DAYS * 86400000)
     return NextResponse.json({
       error: `Price was changed on ${new Date(wait.at).toLocaleDateString()}. Cooldown until ${cooldownEnd.toLocaleDateString()}.`,

@@ -106,7 +106,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       live = `live on ${st.channels.join(", ")}`
     } catch (e) {
       await logFeedChange({ store: it.store, product_id: dpid, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made (draft; publishing failed)" }, BY).catch(() => {})
-      return { id: it.id, ok: false, status: "failed", msg: `Draft made but NOT live: ${e instanceof Error ? e.message : String(e)} · ${d.url}` }
+      return { id: it.id, ok: false, status: "failed", msg: `Draft made but NOT live: ${e instanceof Error ? e.message : String(e)}${d.aiNote ? ` · ${d.aiNote}` : ""} · ${d.url}` }
     }
     await logFeedChange({ store: it.store, product_id: dpid, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made and published" }, BY).catch(() => {})
     return { id: it.id, ok: true, status: "applied", msg: `Live (${live}): ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by ${d.aiBy}` : ""}${d.aiNote ? ` · ${d.aiNote}` : ""} · ${d.url}` }

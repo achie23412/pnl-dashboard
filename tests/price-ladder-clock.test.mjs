@@ -3,7 +3,6 @@
 // 7 days; the 07:45 run could step 1-2 days after another change.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
 import { checkLadder, clockStart, daysOnStep, ladderQuote, stepAsked, waitsForQuote } from "../src/lib/price-ladder-check.ts"
 
 const ladder = { id: 1, store: "Test Store", product_name: "Test Dress", current_step: 1, created_at: "2026-12-01T09:00:00Z" }
@@ -51,18 +50,13 @@ test("only the step the page showed is made", () => {
 })
 
 // Audit, 22 Dec 2026 (PLATFORM-4): without its log a ladder counts from the day it started and looks ready a day after a step
-test("an empty log is never the same as no log: both ladder routes stop when it can't be read", async () => {
+// (that both routes stop then: google-ladder.test.mjs)
+test("a ladder that stepped yesterday looks ready when its log is empty", async () => {
   const old = { ...ladder, current_step: 2, steps: [49.95, 54.95, 59.95, 64.95], status: "active" }
   const now = Date.parse("2026-12-22T06:45:00Z")
   const units = async () => 1
   assert.equal(await checkLadder(old, [{ ladder_id: 1, changed_at: "2026-12-21T06:45:00Z" }], units, now), null) // stepped yesterday
   assert.notEqual(await checkLadder(old, [], units, now), null) // what a failed read looked like
-  const cron = readFileSync(new URL("../src/app/api/cron/price-advance/route.ts", import.meta.url), "utf8")
-  assert.match(cron, /logs = await selectAll\(sb, "price_ladder_log"/)
-  assert.doesNotMatch(cron, /logs \|\| \[\]/)
-  assert.match(cron, /No steps today` \}, \{ status: 500 \}/)
-  const page = readFileSync(new URL("../src/app/api/price-ladder/route.ts", import.meta.url), "utf8")
-  assert.match(page, /logs = await selectAll<[^(]*\(sb, "price_ladder_log"/)
 })
 
 test("a renamed product with no orders under its old name never steps by itself", async () => {

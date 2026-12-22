@@ -71,8 +71,12 @@ async function logOutside(store: string, found: Found[], now: string): Promise<n
   const db = getServiceClient()
   const since = new Date(Date.now() - 36 * 3600000).toISOString()
   // applied_at: a queued change is made a day before it is applied. Not readable = stop, the next check finds it again
-  const rows = await selectAll<{ product_id: string; kind: string; new_value: string | null; applied_at: string }>(db, "feed_changes", "id,product_id,kind,new_value,applied_at",
-    (q) => q.eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).eq("status", "applied").gte("applied_at", since), "id")
+  type Row = { product_id: string; kind: string; new_value: string | null; applied_at: string }
+  const rows: Row[] = []
+  const ids = Array.from(new Set(found.map((f) => f.product_id)))
+  // 200 products at a time: an app can change a whole store at once, and a longer address is refused
+  for (let i = 0; i < ids.length; i += 200) rows.push(...await selectAll<Row>(db, "feed_changes", "id,product_id,kind,new_value,applied_at",
+    (q) => q.eq("store", store).in("product_id", ids.slice(i, i + 200)).eq("status", "applied").gte("applied_at", since), "id"))
   const logged = rows.map((r) => ({ ...r, day: amsterdamDay(new Date(r.applied_at)) }))
   const day = amsterdamDay()
   const ins = found.filter((f) => !inFeedLog(f, logged, day)).map((f) => ({
