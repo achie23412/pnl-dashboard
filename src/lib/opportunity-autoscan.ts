@@ -9,7 +9,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { currencyForMarkets } from "@/lib/opportunity-engine"
 import { recomputeOpportunities, selectAll, type Db } from "@/lib/opportunity-db"
 import { readCatalogue, ownIsDue } from "@/lib/own-catalogue"
-import { readBestsellers } from "@/lib/best-selling"
+import { readBestsellers, REAL_ORDER_SINCE } from "@/lib/best-selling"
 import { strongStores, type StoreVisits } from "@/lib/competitor-rules"
 import { ingestScan, type ScanCompetitor, type OwnScan, type ScanProduct } from "@/lib/opportunity-ingest"
 
@@ -101,7 +101,8 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const lastScan = new Map(states.map((s) => [s.domain, s.last_scanned || ""]))
   const strong = strongStores(comps)
   // Strong competitors not read in the last 20 hours go first (20, so a daily run at the same time always counts them)
-  const strongDue = new Date(Date.now() - 20 * 3600 * 1000).toISOString()
+  const dayBack = new Date(Date.now() - 20 * 3600 * 1000).toISOString()
+  const strongDue = dayBack > REAL_ORDER_SINCE ? dayBack : REAL_ORDER_SINCE
   const first = (host: string) => strong.has(host) && (lastScan.get(host) || "") < strongDue
   const queue = Array.from(
     new Map(comps.filter((c) => c.status !== "dead").map((c) => [hostOf(c), c])).entries(),
@@ -149,7 +150,7 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
         markets,
         currency: currencyForMarkets(markets),
         currency_assumed: true,
-        ranked: !!best,
+        ranked: !!best || (lastScan.get(host) || "") < REAL_ORDER_SINCE, // places from before that aren't its real order
         products: [...(best || []), ...(feed.data?.products || []).map(toScanProduct)],
       }
       results.push(sc)

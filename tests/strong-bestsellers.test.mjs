@@ -58,11 +58,11 @@ test("a store that doesn't answer gets no bestsellers", async () => {
 })
 
 test("the scan: strong stores first, real order saved, old places cleared, a refused product list doesn't matter", async () => {
-  const old = (domain, id, rank) => ({ competitor_domain: domain, shopify_product_id: id, bestseller_rank: rank, last_seen: ago(2) })
+  const old = (domain, id, rank, seen = ago(2)) => ({ id: Number(id) + 900, competitor_domain: domain, shopify_product_id: id, bestseller_rank: rank, last_seen: seen })
   const db = fakeDb({
     competitors: [{ id: 1, domain: "tiny.com", status: "watching", last_full_month_visits: 900 }, { id: 2, domain: "big.com", status: "watching", last_full_month_visits: 90000 }],
     competitor_scan_state: [], own_products: ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].map((store, i) => ({ id: i, store, scanned_at: new Date().toISOString() })),
-    competitor_products: [old("big.com", "77", 1), old("other.com", "78", 1)],
+    competitor_products: [old("big.com", "77", 1), old("other.com", "78", 1), old("big.com", "79", 2, day)], // 79: placed this morning, out of the list now
   })
   app.getServiceClient = () => db
   const asked = []
@@ -75,7 +75,7 @@ test("the scan: strong stores first, real order saved, old places cleared, a ref
   assert.equal(asked[0], "big.com")
   assert.deepEqual([r.scanned, r.failed.length, r.strong, r.ranked], [2, 0, 1, 1])
   const rank = (d, id) => db.tables.competitor_products.find((p) => p.competitor_domain === d && p.shopify_product_id === id).bestseller_rank
-  assert.deepEqual([rank("big.com", "1"), rank("big.com", "2"), rank("big.com", "77"), rank("other.com", "78")], [1, 2, null, 1])
+  assert.deepEqual([rank("big.com", "1"), rank("big.com", "2"), rank("big.com", "77"), rank("other.com", "78"), rank("big.com", "79")], [1, 2, null, 1, null])
 })
 
 // ---- The ideas
@@ -172,4 +172,59 @@ test("a new rule rebuilds the ideas once, never while a scan runs and never in a
   assert.deepEqual(await run({ ...done, finished_at: min(4 * 1440) }), [null, null, []]) // places too old
   assert.deepEqual(await run({ run_started: min(5), running: true, round: 1 }), [null, null, []]) // a scan runs: its own rebuild follows
   assert.deepEqual(await run({ run_started: min(40), running: true, round: 2, remaining: 50 }, min(10)), ["round 3", null, ["round=3"]]) // a stalled scan, as before
+})
+
+// ---- 22 Dec 2026, the owner's picture: "1,652 of 1,652, 0 still to read", "Scanning, batch 1" for 51 minutes, no ideas
+stub("next/cache", ["revalidateTag"])
+app.revalidateTag = () => {}
+const cron = await load("src/app/api/cron/opportunities/route.ts")
+const { NextRequest } = await import("next/server.js")
+// The chain as it runs on the server: every call the route makes to itself is run after it, until it is quiet
+async function chain(db, first, world) {
+  process.env.CRON_SECRET = "x"
+  app.getServiceClient = () => db
+  const todo = [first], ran = []
+  globalThis.fetch = async (url) => {
+    const u = new URL(url)
+    if (u.hostname === "t") { if (u.pathname === "/api/cron/opportunities") todo.push(u.search.slice(1)); return Response.json({}) }
+    return world(u)
+  }
+  while (todo.length && ran.length < 12) {
+    const q = todo.shift(); ran.push(q)
+    await cron.GET(new NextRequest(`http://t/api/cron/opportunities?${q}`, { headers: { authorization: "Bearer x" } }))
+  }
+  return { ran, state: db.tables.sync_status.find((r) => r.key === "competitor-scan-daily").result }
+}
+const morning = "2026-12-22T05:31:00.000Z"
+const stuck = (over = {}) => fakeDb({
+  competitors: ["a.com", "b.com", "c.com"].map((d, i) => store(i + 1, d, 90000, 30000)),
+  competitor_scan_state: ["a.com", "b.com", "c.com"].map((domain) => ({ domain, last_scanned: morning, last_ok: true })), // read this morning, the old way
+  competitor_products: [product("a.com", "Hand Picked Wool Coat", 1)], // a place from a.com's hand-filled collection
+  own_products: ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].map((s, i) => ({ id: i + 1, store: s, title: "x", scanned_at: new Date().toISOString() })),
+  opportunities: [{ id: 1, cluster_key: "old", title: "NORA | Linen Button-Down Blouse", evidence: [], status: "new", priority_reason: "Evidence 100/100 (32 competitors)" }], opportunity_history: [],
+  sync_status: [{ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { round: 1, run_started: new Date(Date.now() - 51 * 60000).toISOString(), remaining: 0, queue_total: 1652, finished: false, error: "Rebuilding the product ideas failed", ...over } }],
+})
+const titles = { "a.com": "Suede Fringe Western Jacket", "b.com": "Pleated Satin Midi Skirt", "c.com": "Chunky Cable Cardigan" }
+const good = (u) => (u.pathname.endsWith("products.json") ? Response.json({ products: [] }) : Response.json({ data: { products: { nodes: [node(u.hostname.charCodeAt(0), titles[u.hostname])] } } }))
+
+test("a scan stuck on stores read the old way reads them and fills the list by itself", async () => {
+  const db = stuck(), { ran, state } = await chain(db, "rebuild=1", good)
+  assert.deepEqual(ran.map((q) => q.replace("&", " ")), ["rebuild=1", "round=2", "round=2 rebuild=1"])
+  assert.deepEqual([state.finished, state.running, state.error ?? null, state.recompute.validated], [true, false, null, 3])
+  assert.deepEqual(db.tables.opportunities.map((o) => o.title).sort(), Object.values(titles).sort()) // no NORA, no hand-picked coat
+  assert.ok(db.tables.opportunities.every((o) => /^Bestseller #1 at [abc]\.com · 90K visits a month · \+200%/.test(o.priority_reason)))
+})
+test("stores that don't answer: one extra read, then it stops and says why; the ideas stay", async () => {
+  const db = stuck(), { ran, state } = await chain(db, "rebuild=1", () => new Response("no", { status: 429 }))
+  assert.equal(ran.length, 3)
+  assert.deepEqual([state.finished, state.running], [true, false])
+  assert.match(state.error, /Bestsellers read for only \d of 3 validated competitors/)
+  assert.equal(db.tables.opportunities.length, 1)
+})
+test("any other failure is tried 3 times, never for hours", async () => {
+  const db = stuck(); db.fail = (q) => (q.table === "competitor_products" && q.op === "select" ? "database is busy" : null)
+  const left = []
+  for (let i = 0; i < 3; i++) left.push((await chain(db, "rebuild=1", good)).state.finished)
+  const { state } = await chain(stuck({ tries: 3, rebuilding: true, error: null }), "rebuild=1", good) // Vercel stopped it 3 times
+  assert.deepEqual([left, state.finished, /too long/.test(state.error)], [[false, false, true], true, true])
 })

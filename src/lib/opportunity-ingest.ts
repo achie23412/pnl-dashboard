@@ -73,11 +73,18 @@ export async function ingestScan(db: Db, body: { competitors?: ScanCompetitor[];
     if (error) throw new Error(`competitor_products: ${error.message}`)
   }
 
-  // A product that fell out of the store's bestsellers keeps no old place (it stayed a "bestseller" for 45 days)
+  // A product that fell out of the store's bestsellers keeps no old place (it stayed a "bestseller" for 45 days). Also when
+  // the store was read earlier today: only older days were cleared, so this morning's place stayed (22 Dec 2026)
   const ranked = (body.competitors || []).filter((c) => c.ranked).map((c) => String(c.domain).toLowerCase())
   if (ranked.length) {
-    const { error } = await db.from("competitor_products").update({ bestseller_rank: null }).in("competitor_domain", ranked).lt("last_seen", today).not("bestseller_rank", "is", null)
+    const placed = new Set(unique.filter((r) => r.bestseller_rank != null).map((r) => `${r.competitor_domain}:${r.shopify_product_id}`))
+    const { data, error } = await db.from("competitor_products").select("id,competitor_domain,shopify_product_id").in("competitor_domain", ranked).not("bestseller_rank", "is", null).limit(1000)
     if (error) throw new Error(`competitor_products: ${error.message}`)
+    const out = ((data || []) as { id: number; competitor_domain: string; shopify_product_id: string }[]).filter((p) => !placed.has(`${p.competitor_domain}:${p.shopify_product_id}`)).map((p) => p.id)
+    for (let i = 0; i < out.length; i += 200) {
+      const { error: e } = await db.from("competitor_products").update({ bestseller_rank: null }).in("id", out.slice(i, i + 200))
+      if (e) throw new Error(`competitor_products: ${e.message}`)
+    }
   }
 
   const now = new Date().toISOString()

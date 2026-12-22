@@ -689,7 +689,7 @@ export default function OpportunitiesPage() {
         opps.length === 0 ? (
           <EmptyState title="No products yet">Click &ldquo;Scan all competitors now&rdquo;. It reads the bestsellers of the competitors we track.</EmptyState>
         ) : tab === "review" && !counts.review ? (
-          <EmptyState title="No bestsellers to review">{full?.running ? "The bestsellers of the validated competitors are being read. They show up here when the scan is done." : <>Only bestsellers of validated competitors show here: {VALIDATED}. Click &ldquo;Scan all competitors now&rdquo; to read them.</>}</EmptyState>
+          <EmptyState title="No bestsellers to review">{full?.running ? "The bestsellers of the validated competitors are being read. They show up here when the scan is done." : full?.error ? <>The last scan stopped: {full.error}</> : <>Only bestsellers of validated competitors show here: {VALIDATED}. Click &ldquo;Scan all competitors now&rdquo; to read them.</>}</EmptyState>
         ) : (
           <EmptyState title="Nothing here with these filters">{kwq ? <>No product idea in this tab has every word of &ldquo;{kwq}&rdquo;. Try another tab, or clear the keyword.</> : "Try another tab or clear a filter."}</EmptyState>
         )
@@ -1004,7 +1004,7 @@ function OpportunityCard(props: {
 }
 
 // Live progress of "Scan all competitors now" (owner, 16 Dec 2026: "SHOW THAT IT'S DOING SOMETHING")
-function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: number | null; run_started?: string; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null }; tick: number; onTick: () => void }) {
+function FullScanPanel({ full, onTick }: { full: { round?: number; error?: string | null; remaining?: number | null; run_started?: string; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null }; tick: number; onTick: () => void }) {
   useEffect(() => { const t = setInterval(onTick, 1000); return () => clearInterval(t) }, [onTick])
   const read = full.read ?? 0
   // queue_total = every store this scan has to read (fixed once round 1 has ended); "still to read" counts down live
@@ -1018,7 +1018,7 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
-        {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review{(full as { phase?: string }).phase ? ` · ${(full as { phase?: string }).phase}` : ""} · running {el}</> : (full as { waiting?: boolean }).waiting ? <>Scanning all competitors · starting the next batch · running {el}</> : <>Scanning all competitors · batch {full.round || 1} · running {el}</>}
+        {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review{(full as { phase?: string }).phase ? ` · ${(full as { phase?: string }).phase}` : ""} · running {el}</> : full.error ? <>{left === 0 ? "All stores read · building the list didn't work" : "This batch stopped"} · it tries again by itself · running {el}</> : (full as { waiting?: boolean }).waiting ? <>Scanning all competitors · starting the next batch · running {el}</> : <>Scanning all competitors · batch {full.round || 1} · running {el}</>}
       </div>
       <div className="mt-3 h-1.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
         {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "#0a84ff", transition: "width .8s" }} />}
@@ -1029,6 +1029,7 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
         {full.read_ok != null && read > 0 ? ` · ${full.read_ok.toLocaleString()} with products, ${(read - full.read_ok).toLocaleString()} blocked or offline` : ""}
         {left != null ? ` · ${left.toLocaleString()} still to read` : ""}
       </div>
+      {full.error && <div className="mt-1 text-[12px]" style={{ color: "#ff9f0a" }}>{full.error}</div>}
       <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         Runs on the server in batches of ~3 minutes, one after the other; the numbers update every 5 seconds. You can close this page. The product list refreshes by itself when it&apos;s done.
       </div>

@@ -28,6 +28,11 @@ export function rankedProducts(nodes: Node[], max = 30): ScanProduct[] {
     }))
 }
 
+// Since when every scan reads this order. A place saved before it came from a hand-filled collection: a strong store not
+// read since then is read again, whatever the day's scan already did. On 22 Dec 2026 the 06:30 scan had still run the old
+// way, so the full scan of 16:55 skipped those stores, the ideas could not be rebuilt and the page said "scanning" for an hour.
+export const REAL_ORDER_SINCE = "2026-12-22T15:00:00Z"
+
 // null = not readable now: the store gets no places, never a guess
 export async function readBestsellers(host: string): Promise<ScanProduct[] | null> {
   try {

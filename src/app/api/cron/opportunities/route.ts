@@ -4,6 +4,7 @@ import { runAutoScan } from "@/lib/opportunity-autoscan"
 import { revalidateTag } from "next/cache"
 import { cronLogged } from "@/lib/cron-health"
 import { IDEA_RULE } from "@/lib/competitor-rules"
+import { TooFewRead } from "@/lib/opportunity-db"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -16,6 +17,9 @@ export const dynamic = "force-dynamic"
 // that weren't read in the last 24 h are left, starts the next round itself (?round=2, 3 … max 15). The last round
 // rebuilds the opportunities and the "Last scan" summary.
 const MAX_ROUNDS = 15
+// A rebuild that keeps failing stops after this many tries and the page says why. Before, it was started again every 8
+// minutes and the page kept saying "Scanning, 0 still to read" (owner's picture, 22 Dec 2026)
+const MAX_REBUILDS = 3
 const SCAN_MS = 150_000 // leaves ~150 s of the 300 for saving and the next-round call; 200 s ran out of time when the database was slow (round 4, 16 Dec 2026)
 
 async function run(req: NextRequest) {
@@ -30,7 +34,14 @@ async function run(req: NextRequest) {
   if (req.nextUrl.searchParams.get("rebuild")) {
     const prevR = ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result || {}) as Record<string, unknown>
     // finished: false while it runs, also when only the rule changed after a finished scan (lib/scan-watchdog.ts)
-    const busy = { error: null, running: true, rebuilding: true, finished: false, rule: IDEA_RULE }
+    const tries = (Number(prevR.tries) || 0) + 1 // counted at the start, so a try Vercel stopped counts too
+    const stopped = { running: false, rebuilding: false, rule: IDEA_RULE, finished: true, finished_at: new Date().toISOString() }
+    if (tries > MAX_REBUILDS && !prevR.finished) {
+      const error = String(prevR.last_error || `Building the product ideas took too long, ${MAX_REBUILDS} times`)
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, ...stopped, error } }, { onConflict: "key" })
+      return NextResponse.json({ error }, { status: 500 })
+    }
+    const busy = { error: null, running: true, rebuilding: true, finished: false, rule: IDEA_RULE, tries: prevR.finished ? 1 : tries }
     await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, ...busy } }, { onConflict: "key" })
     try {
       const onPhase = async (phase: string) => {
@@ -44,19 +55,29 @@ async function run(req: NextRequest) {
       for (const mk of ["US", "UK", "IE", "AU"]) {
         await fetch(`${req.nextUrl.origin}/api/competitor-finder?market=${mk}&view=domains`, { headers: { authorization: auth || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
       }
-      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, rule: IDEA_RULE, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, rule: IDEA_RULE, finished: true, finished_at: new Date().toISOString(), tries: 0, last_error: null, recompute } }, { onConflict: "key" })
       return NextResponse.json({ ok: true, rebuild: true, recompute })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
-      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, running: false, rebuilding: false, rule: IDEA_RULE, error: `Rebuilding the product ideas failed: ${msg}` } }, { onConflict: "key" })
+      // Too few bestsellers read: read those stores now, once per scan, instead of trying the same rebuild again
+      if (e instanceof TooFewRead && (!prevR.reread || prevR.finished)) {
+        const n = Math.min(MAX_ROUNDS, (Number(prevR.round) || 1) + 1)
+        await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: true, rebuilding: false, finished: false, rule: IDEA_RULE, tries: 0, reread: true, remaining: null, queue_total: null } }, { onConflict: "key" })
+        await fetch(`${req.nextUrl.origin}/api/cron/opportunities?round=${n}`, { headers: { authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
+        return NextResponse.json({ ok: true, rebuild: false, reread: msg, next: n })
+      }
+      const error = `Building the product ideas failed: ${msg}`
+      const end = e instanceof TooFewRead || busy.tries >= MAX_REBUILDS
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, ...busy, running: false, rebuilding: false, error, last_error: error, ...(end ? stopped : {}) } }, { onConflict: "key" })
       return NextResponse.json({ error: msg }, { status: 500 })
     }
   }
   // Progress for the "Scan all competitors now" button. run_started = when round 1 began (kept by later rounds), so
   // the button can count every store read since then.
-  const prev = round > 1 ? ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result as { run_started?: string; remaining?: number; queue_total?: number | null } | null) : null
+  const prev = round > 1 ? ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result as { run_started?: string; remaining?: number; queue_total?: number | null; reread?: boolean } | null) : null
   const run_started = prev?.run_started || new Date().toISOString()
-  await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, run_started, started: new Date().toISOString(), remaining: prev?.remaining ?? null, queue_total: prev?.queue_total ?? null } }, { onConflict: "key" })
+  const again = prev?.reread ? { reread: true } : {} // the stores are read a second time only once per scan
+  await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...again, round, running: true, run_started, started: new Date().toISOString(), remaining: prev?.remaining ?? null, queue_total: prev?.queue_total ?? null } }, { onConflict: "key" })
   try {
     // Scan only (no rebuild) first; rebuild in the round that finishes the queue or the last allowed round
     const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false, ownMs: 30_000 })
@@ -70,7 +91,7 @@ async function run(req: NextRequest) {
     }
     // Save this round's state first, then start the next run (another scan round, or the rebuild after the last one).
     // Only the start is awaited (a few seconds); it keeps running on its own.
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, rebuilding: last, run_started, queue_total, finished_at: null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: false } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...again, round, running: true, rebuilding: last, run_started, queue_total, finished_at: null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: false } }, { onConflict: "key" })
     const next = new URL(req.url)
     if (last) next.searchParams.set("rebuild", "1")
     else next.searchParams.set("round", String(round + 1))
@@ -78,7 +99,7 @@ async function run(req: NextRequest) {
     return NextResponse.json({ ok: true, round, ...result, next: last ? "rebuild" : round + 1 })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { round, run_started, queue_total: prev?.queue_total ?? null, error: msg } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...again, round, run_started, queue_total: prev?.queue_total ?? null, error: msg } }, { onConflict: "key" })
     return NextResponse.json({ error: msg, round }, { status: 500 })
   }
 }
