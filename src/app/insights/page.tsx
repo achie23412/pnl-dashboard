@@ -3,7 +3,7 @@
 // store at a time: ad spend, Google's conversions, Shopify sales and refunds per product, and per size / colour on a
 // click. Labels only: nothing here changes a product. Sizes the Drafting SOP takes out go to Product Actions.
 import Link from "next/link"
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { SlidingTabs } from "@/components/motion"
@@ -14,6 +14,8 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
 import { sizeOut, SIZE_OUT_ROAS, SIZE_OUT_SPEND_EUR, type InsightVariant } from "@/lib/insights"
 import { roasOf } from "@/lib/finance-guards"
+import { catalogNotComplete } from "@/lib/catalog-save"
+import { useLiveReload } from "@/lib/live"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
@@ -63,27 +65,34 @@ export default function InsightsPage() {
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<"spend" | "roas" | "sales">("spend")
 
-  const load = () => {
+  const asked = useRef("") // the store and period on screen: an answer for another one is dropped
+  // silent = reloads by itself: a failed or half read keeps the numbers on screen (audit, 22 Dec 2026)
+  const load = (silent = false) => {
     const from = PERIODS.find((p) => p.value === period)!.from(), to = day(0)
-    setProducts(null); setIns(null); setError(null); setOpen(null); setNames({})
+    const mine = `${store}|${period}`
+    asked.current = mine
+    if (!silent) { setProducts(null); setIns(null); setError(null); setOpen(null); setNames({}) }
     const cat = fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then(async (r) => {
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || `Product numbers: HTTP ${r.status}`)
-      return j as { products?: CatalogProduct[]; stores?: StoreRow[]; incomplete_sales?: string[] }
+      return j as { products?: CatalogProduct[]; stores?: StoreRow[]; incomplete_sales?: string[]; errors?: string[] }
     })
     const sizes = fetch(`/api/insights?store=${encodeURIComponent(store)}&from=${from}&to=${to}`).then(async (r) => {
       const j = await r.json()
       if (!r.ok) return { sizes: false, variants: [], errors: [j.error || `HTTP ${r.status}`] } as Insights
       return j as Insights
     }).catch((e: unknown) => ({ sizes: false, variants: [], errors: [String(e)] }) as Insights)
-    Promise.all([cat, sizes]).then(([c, s]) => {
+    return Promise.all([cat, sizes]).then(([c, s]) => {
+      if (asked.current !== mine || (silent && products && catalogNotComplete(c))) return
       setProducts((c.products || []).filter((p) => p.store === store))
       setThreshold(c.stores?.find((x) => x.store === store)?.spend_threshold ?? 30)
       setIncomplete((c.incomplete_sales || []).includes(store))
-      setIns(s)
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      setIns((old) => (silent && old && !old.errors.length && s.errors.length ? old : s))
+      setError(null)
+    }).catch((e) => { if (!silent && asked.current === mine) setError(e instanceof Error ? e.message : String(e)) })
   }
-  useEffect(load, [store, period]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load() }, [store, period]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload((reason) => (reason === "tick" ? undefined : load(true)))
 
   const sign = SIGN[STORE_CURRENCY[store] || "EUR"] || ""
   const money = (n: number) => `${sign}${Math.round(n).toLocaleString("en-GB")}`
@@ -144,7 +153,7 @@ export default function InsightsPage() {
       ]}
     >
       <div className="mb-4"><SlidingTabs label="Store" value={store} onChange={setStore} tabs={STORES.map((s) => ({ value: s, label: storeLabel(s) }))} /></div>
-      <FilterBar right={<Button size="sm" onClick={load}>Refresh</Button>}>
+      <FilterBar right={<Button size="sm" onClick={() => load()}>Refresh</Button>}>
         <PillSelect label="Period" value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ value: p.value, label: p.label }))} />
         <PillSelect label="Sort" value={sort} onChange={(v) => setSort(v as typeof sort)} options={[{ value: "spend", label: "Ad spend" }, { value: "roas", label: "ROAS" }, { value: "sales", label: "Sales" }]} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product…" className="h-8 px-3 rounded-lg text-[12.5px] bg-transparent" style={{ border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }} />

@@ -5,7 +5,7 @@ import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { readStoredShipgoods } from "@/lib/shipgoods-store"
 import { COGS_SHEET_ID, STORE_SHEET_TAB, SHOPIFY_STORES, WINDSOR_ACCOUNT_MAP, TRANSACTION_FEE_RATE, STOPPED_STORES, breakEvenRoas } from "@/lib/constants"
-import { mediaBuyerRateNow } from "@/lib/fee-settings"
+import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchShopifyOrderTotals, fetchGoogleProductSpend } from "@/lib/windsor"
@@ -776,7 +776,8 @@ async function buildResponse(req: Request) {
     fetchUsadropQuotes().catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return new Map<string, number>() }),
     loadUsadropPrices().catch(() => ({ map: new Map<string, number>(), rows: [], error: null })),
   ])
-  const usadropSwitch = await loadUsadropSwitch().catch(() => ({}) as UsadropSwitch)
+  // Not read = named in `errors` and not saved: without it no store was on USAdrop, or no fee (audit, 22 Dec 2026)
+  const usadropSwitch = await loadUsadropSwitch().catch((e) => { errors.push(`${CATALOG_PARTS.usadrop}: ${e instanceof Error ? e.message : String(e)}`); return {} as UsadropSwitch })
   const catalogAcc = new Map<string, { sum: number; n: number }>()
   for (const p of sgCatalog) {
     const price = Number(p.unit_price)
@@ -817,7 +818,7 @@ async function buildResponse(req: Request) {
       usdToEur: revEur > 0 ? usdW / revEur : toEur(1, "USD", dateTo, dayRates),
     })
   }
-  const feeSettings = await loadFeeSettings()
+  const feeSettings = await loadFeeSettings().catch((e) => { errors.push(`${CATALOG_PARTS.fees}: ${e instanceof Error ? e.message : String(e)}`); return {} as FeeSettings })
   const ctxFor = (s: string): StoreContext => {
     const cur = STORE_CURRENCY[s] || "EUR"
     const isGoogle = Object.values(WINDSOR_ACCOUNT_MAP).some((m) => m.store === s && m.channel === "Google")

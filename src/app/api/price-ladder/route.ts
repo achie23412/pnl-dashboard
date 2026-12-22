@@ -13,6 +13,7 @@ import { isGoogleStore } from "@/lib/gmc-health"
 import { selectAll } from "@/lib/opportunity-db"
 import { allIds, liveOf } from "@/lib/product-match"
 import { idsByName, laddersOf } from "@/lib/product-match-server"
+import { soldListPrice } from "@/lib/list-price"
 
 export const maxDuration = 60
 
@@ -64,6 +65,7 @@ interface CatalogProduct {
   retail_price: string
   roas: number
   sales_revenue: number
+  list_revenue?: number // the same sales before discount, only when a discount was given
   product_ids?: string[]
 }
 
@@ -270,15 +272,10 @@ export async function POST(req: NextRequest) {
   const product = catalog.products.find((p) => p.product_name === product_name && p.store === store)
 
   let startPrice = body.start_price as number | undefined
-  // The start price is what customers paid on average: not worked out on half the sales
+  // The start price is the average price it sold at, before discount: not worked out on half the sales
   if (!startPrice && catalog.missing.includes(store))
     return NextResponse.json({ error: `Shopify didn't give all sales of ${store} just now, so the current price isn't known. Try again in a minute.` }, { status: 503 })
-  if (!startPrice && product) {
-    startPrice =
-      product.sales_revenue > 0 && product.units_sold > 0
-        ? Math.round((product.sales_revenue / product.units_sold) * 100) / 100
-        : parseFloat(product.retail_price) || 0
-  }
+  if (!startPrice && product) startPrice = soldListPrice(product) ?? (parseFloat(product.retail_price) || 0)
   if (!startPrice || startPrice <= 0)
     return NextResponse.json({ error: "Could not determine current price. Provide start_price." }, { status: 400 })
 

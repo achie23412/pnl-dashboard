@@ -5,6 +5,7 @@ import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@
 import { More } from "@/components/Section"
 import { PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
 import type { Priority } from "@/lib/change-priority"
+import { useLiveReload } from "@/lib/live"
 
 interface ProductMetrics {
   spend_7d: number; spend_14d: number; spend_30d: number
@@ -227,21 +228,24 @@ export function DraftingTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchProducts = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  // silent = reloads by itself: no spinner, and a failed or half read keeps the list on screen (audit, 22 Dec 2026)
+  const fetchProducts = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setError(null) }
     try {
       const res = await fetch("/api/drafting-products")
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-      setData(await res.json())
+      const next = (await res.json()) as DraftingResponse
+      setData((old) => (silent && old && !old.errors.length && next.errors.length ? old : next))
+      setError(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
+  useLiveReload((reason) => (reason === "tick" ? undefined : fetchProducts(true)))
 
   const toggle = (i: number) =>
     setChecklist((prev) => prev.map((v, j) => (j === i ? !v : v)))
@@ -271,7 +275,7 @@ export function DraftingTab() {
             : "Products needing action"
         }
         // one place: Refresh for the whole list sits on the panel's right; the error's "Try again" did the same (owner, 17 Dec 2026)
-        right={<Button size="sm" onClick={fetchProducts} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>}
+        right={<Button size="sm" onClick={() => fetchProducts()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>}
         pad={false}
       >
         {loading && (

@@ -12,6 +12,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice } from "@/lib/feed-confirm"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { generateSteps } from "@/lib/price-ladder-steps"
+import { soldListPrice } from "@/lib/list-price"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -56,6 +57,7 @@ interface CatalogProduct {
   product_name: string
   store: string
   sales_revenue: number
+  list_revenue?: number // the same sales before discount, only when a discount was given
   units_sold: number
   retail_price: string
 }
@@ -244,9 +246,7 @@ export default function PriceLadderPage() {
     if (!formStore || !formProduct) return null
     const p = catalog.find((c) => c.product_name === formProduct && c.store === formStore)
     if (!p) return null
-    return p.sales_revenue > 0 && p.units_sold > 0
-      ? Math.round((p.sales_revenue / p.units_sold) * 100) / 100
-      : parseFloat(p.retail_price) || null
+    return soldListPrice(p) ?? (parseFloat(p.retail_price) || null)
   })()
 
   return (

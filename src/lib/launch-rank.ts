@@ -24,6 +24,7 @@ import { salesMix, sellsBoost, exactType, productGender, GENDER_LABEL, type MixP
 import { seasonWeight, type CategorySeason } from "@/lib/season-keywords"
 import { mixOrder, signalTone, type SignalTone } from "@/lib/launch-mix"
 import { seasonFit, priceFit, PRICE_TIMES, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
+import { soldListPrice } from "@/lib/list-price"
 
 export type LaunchIdea = {
   id: number; priority: "high" | "medium" | "low" | null; priority_reason: string | null
@@ -52,8 +53,8 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     }
   }
   const mix = salesMix(rows, a.store, exactType)
-  // What customers paid per product, in the store's own currency (as the draft's price)
-  const sold = rows.filter((p) => p.units_sold > 0).map((p) => ({ price: p.sales_revenue / p.units_sold, units: p.units_sold }))
+  // The price each product sold at (before discount), in the store's own currency (as the draft's price)
+  const sold = rows.filter((p) => p.units_sold > 0).map((p) => ({ price: soldListPrice(p), units: p.units_sold }))
   const mixRow = new Map(mix.rows.map((r) => [`${r.gender}|${r.category}`, r]))
   const seasonOf = new Map((a.seasons || []).map((s) => [s.category, s]))
   for (const it of a.items) {
@@ -84,7 +85,7 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     if (boost > 1 && sells) { mult *= boost; why.push({ tag: "Sells well here", text: `Sells: ${sells.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: signalTone(boost), tip: `${Math.round(sells.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
     const fit = seasonFit({ title: it.title, kinds: a.kinds, dates: a.dates, today: a.today })
     const pf = priceFit(it.price, sold)
-    if (pf?.hold) { hold = "Price far above what sells here"; why.unshift({ tag: "Price too high here", text: `${Number(it.price).toFixed(2)}, the most paid for one product here in 30 days is ${pf.top.toFixed(2)}`, tone: "red", tip: `Over ${PRICE_TIMES}x that price: not ticked by itself. Tick it yourself if you want to try it.` }) }
+    if (pf?.hold) { hold = "Price far above what sells here"; why.unshift({ tag: "Price too high here", text: `${Number(it.price).toFixed(2)}, the highest price sold here in 30 days is ${pf.top.toFixed(2)}`, tone: "red", tip: `Over ${PRICE_TIMES}x that price: not ticked by itself. Tick it yourself if you want to try it.` }) }
     if (fit?.hold) { hold = fit.text; why.unshift({ tag: fit.tag, text: fit.text, tone: "red", tip: "Not ticked by itself. Tick it yourself if you want it live anyway." }) }
     else if (fit) {
       mult *= fit.mult

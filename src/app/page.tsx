@@ -28,7 +28,7 @@ import { ordersWithVisits, visitDays } from "@/lib/cvr"
 import { failedRead } from "@/lib/failed-read"
 import { STORE_COLORS, CHANNEL_COLORS, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate, mediaBuyerRateNow } from "@/lib/fee-settings"
-import { useFeeSettings } from "@/lib/use-fee-settings"
+import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import type { StoreName } from "@/lib/constants"
 import type {
   RevenueRow, SpendRow, CogsRow, SessionsRow, KPIData,
@@ -80,7 +80,7 @@ const ALERT_TONE: Record<RoasAlert["severity"], { color: string; label: string }
 }
 
 export default function Dashboard() {
-  const feeSettings = useFeeSettings()
+  const { feeSettings, feeNotLoaded } = useFeeSettingsRead()
   // Media buyer fee share of ad spend on a day: 0 until its start date (Store Settings)
   const mbOn = (s: string, date: string) => mediaBuyerRate(feeSettings, s, date)
   const [store, setStore] = useState<StoreName>("Overall")
@@ -721,6 +721,7 @@ export default function Dashboard() {
       ) : (
         <>
           {visitsError && <Notice tone="warning">Couldn&apos;t load the visits ({visitsError}), so CVR is not shown.</Notice>}
+          {feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so profit and break-even ROAS are without it.</Notice>}
           {rates.fallback && (
             <div
               className="rounded-xl px-4 py-2.5 mb-4 flex items-center gap-2"

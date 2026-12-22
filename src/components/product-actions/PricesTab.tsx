@@ -36,6 +36,7 @@ interface LadderStepDetail {
 interface Suggestion {
   product_name: string
   store: string
+  product_ids?: string[]
   current_price: number
   suggested_price: number
   change_pct: number
@@ -80,6 +81,7 @@ const RULE_TONE: Record<string, Tone> = {
 export function PricesTab() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [summary, setSummary] = useState<Summary | null>(null)
+  const [notReady, setNotReady] = useState<string[]>([]) // stores without advice now: their sales or ad spend weren't all read
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [applying, setApplying] = useState<string | null>(null)
@@ -105,6 +107,7 @@ export function PricesTab() {
       if (!res.ok) throw new Error(data.error || "Failed")
       setSuggestions(data.suggestions || [])
       setSummary(data.summary || null)
+      setNotReady(data.not_ready || [])
       if (silent) setError("")
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
@@ -131,6 +134,7 @@ export function PricesTab() {
         body: JSON.stringify({
           product_name: s.product_name,
           store: s.store,
+          product_id: s.product_ids?.[0], // the exact product: a renamed one keeps its 7-day wait and ladder (audit, 22 Dec 2026)
           old_price: s.current_price,
           new_price: s.suggested_price,
           change_pct: s.change_pct,
@@ -221,6 +225,8 @@ export function PricesTab() {
 
       {error && <Notice tone="error">Couldn&apos;t load price suggestions: {error}.</Notice>}
 
+      {!error && notReady.length > 0 && <Notice tone="warning">No price advice now for: {notReady.map(storeLabel).join(", ")}. Not all their sales, ad spend or costs could be read.</Notice>}
+
       {loading && !suggestions.length && <Loading>Loading products and price suggestions…</Loading>}
 
       {/* Rules legend: folded (owner, 17 Dec 2026: "to many text") */}
@@ -231,7 +237,7 @@ export function PricesTab() {
             <Badge tone="grey">Google stores: a product that sells under ROAS 1.9 gets a price change or duplicate, not a draft (Kevin)</Badge>
             <Badge tone="red">On Review (Google, €30+ ad spend in 30 days): ROAS 1.9–2.2 → +10% once</Badge>
             <Badge tone="red">COGS 70%+, Google stores (Kevin, 10 Dec): straight to 32% COGS in one change, no ladder</Badge>
-            <Badge tone="amber">Under market price, Google stores (Kevin): own break-even ROAS above 1.9 → raise toward 1.9, max +10% per step. Google prices are never cut by cost (Kevin prices from competitors)</Badge>
+            <Badge tone="amber">Under market price, Google stores (Kevin): own break-even ROAS above 1.9 → raise toward 1.9, max +10% per step. COGS under 28% is lowered to 28-32% too (owner, 18 Dec)</Badge>
             <Badge tone="amber">Under market price, Lumé (TSA USA band 1.3–1.4): break-even ROAS above 1.4 → raise toward 1.35, max +10% per step</Badge>
             <Badge tone="blue">Over market price, Lumé (TSA): break-even ROAS under 1.3, $30+ spend, ROAS 2.2 or less → lower up to 10%, never so far that ROAS would drop under 1.4</Badge>
             <Badge tone="grey">Break-even ROAS = price ÷ (price − COGS − payment fees)</Badge>

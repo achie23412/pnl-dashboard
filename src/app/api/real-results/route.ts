@@ -25,7 +25,7 @@ type Spend = { date: string; store: string; channel: string; account: string; sp
 type Cogs = { date: string; store: string; cogs: number }
 type Refund = { date: string; store: string; amount: number }
 
-async function autoNumbers(month: string): Promise<AutoNumbers> {
+async function autoNumbers(month: string): Promise<{ numbers: AutoNumbers; fallback: boolean }> {
   const db = getServiceClient()
   const from = `${month}-01`
   const to = lastDay(month)
@@ -35,7 +35,10 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
     selectAll<Spend>(db, "daily_spend", "date,store,channel,account,spend", range, "id"),
     selectAll<Cogs>(db, "daily_cogs", "date,store,cogs", range, "id"),
     selectAll<Refund>(db, "refunds", "date,store,amount", range),
-    db.from("store_settings").select("store,media_buyer_fee_pct,media_buyer_fee_from").then((r) => toFeeSettings(r.data || [])),
+    db.from("store_settings").select("store,media_buyer_fee_pct,media_buyer_fee_from").then((r) => {
+      if (r.error) throw new Error(`Media buyer fee settings: ${r.error.message}`) // never "no fee" (audit, 22 Dec 2026)
+      return toFeeSettings(r.data || [])
+    }),
     fetchEurRates(from, to),
   ])
   const keep = <T extends { store: string; date: string }>(rows: T[]) => rows.filter((r) => !isHiddenRow(r.store, r.date))
@@ -81,14 +84,17 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
   for (const k of Object.keys(income)) income[k] = r2(income[k])
   const googleIncome = Object.entries(income).filter(([s]) => GOOGLE_STORES.includes(s)).reduce((a, [, v]) => a + v, 0)
   const total = Object.values(income).reduce((a, v) => a + v, 0)
-  return {
+  const numbers = {
     income,
     google: r2(google), meta: r2(meta), tiktok: r2(tiktok),
     cogs: r2(cogsEur), refunds: r2(refundEur), media_buyer: r2(media), payment_fees: r2(fees),
     googleIncome: r2(googleIncome), metaIncome: r2(total - googleIncome),
     byStore,
   }
+  return { numbers, fallback: !!rates.fallback }
 }
+// The page adds the full stop
+const BACKUP_RATES = "Could not get today's ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off"
 
 export async function GET(req: NextRequest) {
   const month = req.nextUrl.searchParams.get("month") || ""
@@ -104,8 +110,8 @@ export async function GET(req: NextRequest) {
     month,
     saved: saved.data ? { data: saved.data.data as MonthData, updated_at: saved.data.updated_at, updated_by: saved.data.updated_by } : null,
     prev: (prev.data?.data as MonthData) || null,
-    auto: "error" in auto ? null : auto,
-    autoError: "error" in auto ? auto.error : null,
+    auto: "error" in auto ? null : auto.numbers,
+    autoError: "error" in auto ? auto.error : auto.fallback ? BACKUP_RATES : null,
     tableMissing,
     error: saved.error && !tableMissing ? saved.error.message : null,
   })

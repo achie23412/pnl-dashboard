@@ -5,20 +5,24 @@ import { useEffect, useState } from "react"
 import { More } from "@/components/Section"
 import { Chevron } from "@/components/motion"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
+import { useLiveReload } from "@/lib/live"
 import type { DraftedSpend } from "@/lib/drafted-spend"
 
-type Res = { from?: string; to?: string; checked_at?: string; total?: number; products: DraftedSpend[]; error?: string }
+type Res = { from?: string; to?: string; checked_at?: string; total?: number; products: DraftedSpend[]; error?: string; note?: string }
 const eur = (n: number) => `€${n.toFixed(2)}`
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 
 export function DraftedSpendPanel() {
   const [res, setRes] = useState<Res | null>(null)
   const [all, setAll] = useState(false) // starts with the 4 that cost most
-  useEffect(() => {
+  // silent = reloads by itself: a failed read keeps the list on screen (audit, 22 Dec 2026)
+  const load = (silent = false) =>
     fetch("/api/product-actions/drafted-spend", { cache: "no-store" })
-      .then((r) => r.json()).then(setRes)
-      .catch((e) => setRes({ products: [], error: String(e?.message || e) }))
-  }, [])
+      .then((r) => r.json() as Promise<Res>)
+      .catch((e): Res => ({ products: [], error: String(e?.message || e) }))
+      .then((next) => setRes((old) => (silent && old && !old.error && next.error ? old : next)))
+  useEffect(() => { load() }, [])
+  useLiveReload((reason) => (reason === "tick" ? undefined : load(true)))
   if (!res || (!res.error && !res.products.length)) return null
   const list = res.products
   return (
@@ -31,6 +35,7 @@ export function DraftedSpendPanel() {
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {list.length} product{list.length === 1 ? "" : "s"}, {eur(res.total || 0)} in the last 7 days. These clicks can&apos;t buy.
           </div>
+          {res.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>Not checked: {res.note}</div>}
           <More label="What to do" className="mt-0.5">
             A draft isn&apos;t on the Online Store. Look the product up in Merchant Center (Products). If it&apos;s still active there, Shopify&apos;s Google channel didn&apos;t take it out: exclude it in the Google Ads campaign so the spend stops, and check it again here tomorrow. Spend on the day of the draft itself isn&apos;t counted (it was live for part of that day).
           </More>

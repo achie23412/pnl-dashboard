@@ -12,21 +12,27 @@
 //   · spend with 0 Shopify sales · winner campaign from ~€250/day: ROAS ≥ 2.2, 14d, ≥ 3 conversions
 //   · brand search: Google-only stores from ~$400/day
 import { fetchWindsor } from "./windsor"
-import { googleAdsDirectConfigured, fetchGoogleCampaignRowsDirect, fetchGoogleProductRowsDirect } from "./google-ads-direct"
+import { googleAdsDirectConfigured, fetchGoogleCampaignRowsDirect, fetchGoogleProductRowsDirect, googleFailText, type GoogleAccountFail } from "./google-ads-direct"
 
 // Campaign/product rows straight from the Google Ads API (read-only) when it's connected;
-// Windsor when it isn't, or when the API fails.
+// Windsor when it isn't, or when the API fails. One account Google refuses: only its rows come from Windsor (never of an
+// account that isn't in euros); not there either = added to `unread`, and its store says so (audit, 22 Dec 2026)
 type GRow = Awaited<ReturnType<typeof fetchWindsor>>[number]
-async function googleRows(kind: "campaign" | "product", from: string, to: string, windsor: () => Promise<GRow[]>): Promise<GRow[]> {
+async function googleRows(kind: "campaign" | "product", from: string, to: string, windsor: () => Promise<GRow[]>, unread: GoogleAccountFail[]): Promise<GRow[]> {
+  const failed: GoogleAccountFail[] = []
+  let rows: GRow[] | null = null
   if (await googleAdsDirectConfigured().catch(() => false)) {
     try {
-      const rows = kind === "campaign" ? await fetchGoogleCampaignRowsDirect(from, to) : await fetchGoogleProductRowsDirect(from, to)
-      return rows as unknown as GRow[]
+      rows = (kind === "campaign" ? await fetchGoogleCampaignRowsDirect(from, to, failed) : await fetchGoogleProductRowsDirect(from, to, failed)) as unknown as GRow[]
     } catch (e) {
       console.error(`Google Ads API (${kind}) failed, Windsor used:`, e instanceof Error ? e.message : String(e))
     }
   }
-  return windsor()
+  if (!rows) return windsor()
+  const ask = failed.filter((f) => !f.notEur).map((f) => f.account)
+  const fill = ask.length ? (await windsor().catch(() => [] as GRow[])).filter((r) => ask.includes(r.account_name)) : []
+  unread.push(...failed.filter((f) => !fill.some((r) => r.account_name === f.account)))
+  return [...rows, ...fill]
 }
 import { WINDSOR_ACCOUNT_MAP, SHOPIFY_STORES, STORE_TIMEZONE } from "./constants"
 import { fetchLatestEurRatesStrict, fetchEurRates, toEur, STORE_CURRENCY, AD_SPEND_CURRENCY } from "./currency"
@@ -101,7 +107,7 @@ export interface StoreScaling {
   winnerReady: boolean
   brandReady: boolean
 }
-export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for
+export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[]; googleUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for; googleUnread: stores whose Google Ads account wasn't read
 
 const num = (v: unknown) => Number(v) || 0
 const roasOf = (value: number, spend: number) => (spend > 0 ? value / spend : null)
@@ -145,13 +151,14 @@ export async function buildScaling(): Promise<ScalingData> {
   const from30 = addDays(today, -30)
   const from35 = addDays(today, -35)
 
+  const unread: GoogleAccountFail[] = [] // accounts whose campaigns or products couldn't be read
   const [rates, campRows, prodRows, shopifyStats] = await Promise.all([
     // Today's ECB rate or an error (audit, 20 Dec 2026): no guessed rate for the SOP's dollar limits; the route then shows
     // the last good build with the error (google-scaling route)
     fetchLatestEurRatesStrict(),
-    googleRows("campaign", from35, addDays(today, 1), () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
+    googleRows("campaign", from35, addDays(today, 1), () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900), unread),
     // up to Amsterdam's today: Sydney's yesterday can be Amsterdam's today; each store cuts at its own yesterday
-    googleRows("product", from30, today, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
+    googleRows("product", from30, today, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900), unread),
     // Not read at all = no store's sales are known (null), never 0 sales (audit, 22 Dec 2026)
     productStats30d().catch((e): StatsRead => { console.error("product stats:", e instanceof Error ? e.message : String(e)); return { stats: {}, unread: [...GMC_STORES], spendError: null } }),
   ])
@@ -171,8 +178,9 @@ export async function buildScaling(): Promise<ScalingData> {
     sb.from("daily_spend").select("date,store,channel,spend").in("store", GMC_STORES).eq("channel", "Google").gte("date", from35).lte("date", dashTo).limit(5000),
     sb.from("daily_revenue").select("date,store,revenue,orders").in("store", GMC_STORES).gte("date", from35).lte("date", dashTo).limit(5000),
     fetchEurRates(from35, dashTo),
-    // clicks per store day (shifted to the store's timezone, like the Daily Report's ad table)
-    fetchGooglePerformanceDirect(from35, dashTo).catch(() => [] as Awaited<ReturnType<typeof fetchGooglePerformanceDirect>>),
+    // clicks per store day (shifted to the store's timezone, like the Daily Report's ad table). A refused account doesn't
+    // empty the other stores' clicks; its own come from the campaign rows below
+    fetchGooglePerformanceDirect(from35, dashTo, []).catch(() => [] as Awaited<ReturnType<typeof fetchGooglePerformanceDirect>>),
   ])
   const dash: Record<string, Record<string, { spend: number; revenue: number; orders: number; clicks: number | null }>> = {}
   const dashDay = (store: string, d: string) => ((dash[store] ||= {})[d] ||= { spend: 0, revenue: 0, orders: 0, clicks: null })
@@ -341,7 +349,14 @@ export async function buildScaling(): Promise<ScalingData> {
     const gmcInfo = { lastSync: gmcSet[store]?.last_sync_at || null, error: gmcSet[store]?.last_sync_error || null, disapproved: disapproved[store] || 0 }
     let stage = "", stageStep = 1
 
-    if (rows.length === 0 || (!mainC && !testC)) {
+    // Google refused this store's account: say so. No rows is not "no campaigns yet" then (audit, 22 Dec 2026)
+    const notRead = Array.from(new Set(unread.filter((f) => f.store === store).map(googleFailText)))
+    if (notRead.length) actions.push({ level: "warn", title: "Google Ads not read", detail: `${notRead.join(" · ")}. No advice on what is missing; the page tries again by itself.`, rule: "Never advise on half the numbers" })
+
+    if (rows.length === 0 && notRead.length) {
+      stage = "Google Ads not read"
+      stageStep = 0
+    } else if (rows.length === 0 || (!mainC && !testC)) {
       stage = "Not live yet"
       stageStep = 1
       actions.push({ level: "do", title: "Set up tracking, then launch the test campaign", detail: "Install WeTracked, connect it to Google Ads, set the WeTracked purchase as the primary conversion and confirm it with a 99% discount test order. Only then launch the test campaign exactly as in the video.", rule: "SOP 1–2" })
@@ -503,13 +518,13 @@ export async function buildScaling(): Promise<ScalingData> {
       actions.push({ level: "do", title: `Re-check ${recheck.length} item(s) that may be excluded`, detail: "These had sales and are above target over 30 days but got no spend in the last 3 days. If they're on your excluded list, remove the exclusion and let them run again.", rule: "SOP 6: re-check exclusions daily" })
     }
     const winnerReady = avgSpend3 >= SOP.winnerSpendEur
-    if (winnerReady && !winnerC) {
+    if (winnerReady && !winnerC && !notRead.length) { // campaigns not read: it may be live already
       actions.push({ level: "do", title: "Launch the winner campaign", detail: `You're at €${Math.round(avgSpend3)}/day (≥ €${SOP.winnerSpendEur}). Add the ${winners.length} winner(s) below (ROAS ≥ ${SOP.winnerRoas}, last 14 days, ≥ ${SOP.winnerConversions} conversions).`, rule: "SOP 7: winner campaign from ~€250/day" })
     } else if (winnerC) {
       actions.push({ level: "ok", title: `Winner campaign live: "${winnerC.name}"`, detail: `Add new winners every 4 days; remove a SKU only on at least 2 days of data. ${winners.length} current winner(s) below.`, rule: "SOP 7" })
     }
     const brandReady = avgSpend7 >= th.brandSpend
-    if (brandReady && !brandC) {
+    if (brandReady && !brandC && !notRead.length) {
       actions.push({ level: "do", title: "Launch brand search", detail: `You average €${Math.round(avgSpend7)}/day over 7 days (≥ $${SOP.brandSpendUsd} ≈ €${th.brandSpend}). Build the ad group with the prompt at the bottom of this page.`, rule: "SOP 8: Google-only stores from ~$400/day" })
     }
     if (!actions.some((a) => a.level === "do" || a.level === "warn")) {
@@ -526,5 +541,6 @@ export async function buildScaling(): Promise<ScalingData> {
     }
   })
 
-  return { today, usdPerEur: usd, thresholds: th, stores, ...(shopifyStats.unread.length ? { salesUnread: shopifyStats.unread } : {}) }
+  const googleUnread = Array.from(new Set(unread.map((f) => f.store)))
+  return { today, usdPerEur: usd, thresholds: th, stores, ...(shopifyStats.unread.length ? { salesUnread: shopifyStats.unread } : {}), ...(googleUnread.length ? { googleUnread } : {}) }
 }

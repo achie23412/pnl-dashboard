@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchEurRates } from "@/lib/currency"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
+import type { FeeSettings } from "@/lib/fee-settings"
 import { buildAutoTodos, amsterdamToday } from "@/lib/todo-rules"
 import { cachedKeywords } from "@/lib/competitor-finder-cache"
 import { researchScore, wanted } from "@/lib/keyword-coverage"
@@ -71,7 +72,9 @@ export async function GET() {
     timeout(cachedKeywords(mk).then((d) => ({ mk, list: d.keywords })), 8000)))
   const udP = timeout(usadropOrderCosts(new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), today), 8000)
   const ratesP = fetchEurRates(from, today)
-  const feeP = loadFeeSettings()
+  // Not read: the list still comes, and `missing` says the break-even lines miss the fee (audit, 22 Dec 2026)
+  const missing: string[] = []
+  const feeP = loadFeeSettings().catch(() => { missing.push("media buyer fee (break-even ROAS is without it)"); return {} as FeeSettings })
   const coachPartsList = coachParts()
   const coachLogP = coachPartsList.length ? readLog(today).catch(() => null) : Promise.resolve(null)
   const automationsP = cronHealth().catch(() => undefined)
@@ -174,6 +177,7 @@ export async function GET() {
     auto: auto.map((t) => ({ ...t, done: doneKeys.has(t.key) })),
     custom: rows.filter((t) => t.source === "custom"),
     doneKeys: Array.from(doneKeys), // also covers calendar must-dos ticked off on the client
+    missing, // parts that did not load, like /api/todos/issues
   })
 }
 

@@ -57,10 +57,12 @@ export async function createBestsellerDuplicate(store: string, product_name: str
   if (norm(listing.title) === norm(p.title)) throw new Error("The new title is the same as the original; try again")
   const draft = await createDraftInShopify({ store, before: src, after: listing, price: newPrice })
   const old = src.price || 0
-  await getServiceClient().from("price_changes").insert({
+  // This row is what stops a second copy later: tried twice, and when it still isn't saved the result says so (audit, 22 Dec 2026)
+  const saveCopy = () => getServiceClient().from("price_changes").insert({
     product_name, store, old_price: old, new_price: newPrice, change_pct: old ? Math.round(((newPrice - old) / old) * 1000) / 10 : null,
     rule: "duplicate", status: "duplicated", applied_at: new Date().toISOString(),
-  }).then(() => {}, () => {})
+  })
+  const notSaved = (await saveCopy()).error && (await saveCopy()).error
   // New angles: Higgsfield first; no credits (or not connected) → OpenAI (ChatGPT images). Owner choice: 2 per copy.
   let aiPhotos = 0, aiNote = "", aiBy = ""
   const own = (p.images || []).map((i) => i.src)
@@ -72,7 +74,7 @@ export async function createBestsellerDuplicate(store: string, product_name: str
     } catch (e) { errs.push(`${label}: adding to Shopify failed (${e instanceof Error ? e.message.slice(0, 80) : String(e)})`) }
   }
   let hfSkipped = !higgsfieldConfigured()
-  const aiNotes: string[] = []
+  const aiNotes: string[] = notSaved ? [`copy made, but not saved in the list (${notSaved.message}): don't approve it again`] : []
   if (!hfSkipped) {
     const r = await newAngles(own.slice(0, 3)).catch((e) => ({ photos: [], errors: [e instanceof Error ? e.message : String(e)] }))
     for (const ph of r.photos) await add({ src: ph.url }, ph.label, r.errors)

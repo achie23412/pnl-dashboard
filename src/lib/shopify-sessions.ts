@@ -1,4 +1,4 @@
-import { SHOPIFY_STORES } from "./constants"
+import { SHOPIFY_STORES, isHiddenRow } from "./constants"
 
 // Online store sessions per store per day, from Shopify Analytics (ShopifyQL).
 // Used for store CVR = orders / sessions.
@@ -74,6 +74,9 @@ export async function fetchShopifySessions(dateFrom: string, dateTo: string): Pr
   const errors: string[] = []
 
   for (const [storeName, config] of Object.entries(SHOPIFY_STORES)) {
+    // A stopped store (Blinky) isn't asked for days from its stop date: its closed shop made every refresh "partial"
+    // (audit, 22 Dec 2026)
+    if (isHiddenRow(storeName, dateFrom)) continue
     try {
       const token = await getShopifyToken(config.domain, config.envKey)
       if (!token) continue

@@ -34,6 +34,14 @@ function metaAccounts(): Account[] {
     .filter((a) => a.name && WINDSOR_ACCOUNT_MAP[a.name]?.channel === "Meta")
 }
 
+// Every amount is counted as euros. An ad account in another currency is an error, never a wrong amount, as for Google
+// (audit, 22 Dec 2026). Windsor gives the same amounts, so a caller must not fall back to it then: isNotEur(e).
+class NotEurError extends Error {}
+export const isNotEur = (e: unknown): boolean => e instanceof NotEurError
+function mustBeEur(name: string, currency: unknown) {
+  if (currency && currency !== "EUR") throw new NotEurError(`${name}: this ad account runs in ${String(currency)}, not in euros`)
+}
+
 async function graph(path: string, params: Record<string, string>): Promise<Record<string, unknown>> {
   const url = new URL(`${GRAPH}/${path}`)
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
@@ -68,6 +76,7 @@ export async function fetchMetaSpendDirect(dateFrom: string, dateTo: string): Pr
   for (const acc of metaAccounts()) {
     const store = WINDSOR_ACCOUNT_MAP[acc.name].store
     const info = await graph(acc.id, { fields: "timezone_name,currency" })
+    mustBeEur(acc.name, info.currency)
     const adTz = String(info.timezone_name || "America/Los_Angeles")
     const storeTz = STORE_TIMEZONE[store] || adTz
     const todayAd = dayIn(adTz, Date.now())
@@ -100,7 +109,8 @@ export async function fetchMetaPerformanceDirect(dateFrom: string, dateTo: strin
   const out: MetaPerfRow[] = []
   for (const acc of metaAccounts()) {
     const store = WINDSOR_ACCOUNT_MAP[acc.name].store
-    const info = await graph(acc.id, { fields: "timezone_name" })
+    const info = await graph(acc.id, { fields: "timezone_name,currency" })
+    mustBeEur(acc.name, info.currency)
     const adTz = String(info.timezone_name || "America/Los_Angeles")
     const storeTz = STORE_TIMEZONE[store] || adTz
     const todayAd = dayIn(adTz, Date.now())

@@ -11,6 +11,7 @@ import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { READ_BACK } from "./backcheck-rules"
 import { near495 } from "./sale-cap"
+import { laddersOf } from "./product-match-server"
 
 export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
@@ -608,20 +609,43 @@ const fits = (u: Usage, s: GmcSettings, c: { product_id: string; kind: string },
   (c.kind !== "draft" || u.drafts < s.max_drafts_per_day)
 
 // name = the product's Shopify title (the name Price Suggestions and the ladders use; Google's title has colour/size in it)
-async function logPriceChange(c: ChangeRequest, old: string | null, now: string | null, name?: string | null) {
+// Returns what could not be saved, null = all saved. It never throws: the new price is in Shopify already, so the change
+// itself stays "applied" and the note shows under it on GMC Health (audit, 22 Dec 2026)
+async function logPriceChange(c: ChangeRequest, old: string | null, now: string | null, name?: string | null): Promise<string | null> {
   const o = Number(old), n = Number(now)
-  if (!(o > 0) || !(n > 0)) return
+  if (!(o > 0) || !(n > 0)) return null
   const product_name = name || c.title || c.product_id
   const db = getServiceClient()
+  const open: string[] = []
   // Same table as Price Suggestions, so its 7-day cooldown sees this change
-  await db.from("price_changes").insert({
+  const { error } = await db.from("price_changes").insert({
     product_name, store: c.store, old_price: o, new_price: n,
     change_pct: Math.round(((n - o) / o) * 1000) / 10, rule: "gmc_price_suggestion", status: "applied", applied_at: new Date().toISOString(),
-  }).then(() => undefined, () => undefined)
+  })
+  if (error) open.push(`it isn't saved in the price changes list (${error.message})`)
   // A new price replaces a running Price Ladder for this product, as a saved Price Suggestion does: else its next
-  // automatic step would build on the old price (audit, 20 Dec 2026)
-  await db.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() })
-    .eq("store", c.store).eq("product_name", product_name).in("status", ["active", "paused"]).then(() => undefined, () => undefined)
+  // automatic step would build on the old price (audit, 20 Dec 2026). Found by product id too: a ladder saved under the
+  // product's old name kept running (audit, 22 Dec 2026)
+  try {
+    const ladders = await laddersOf({ store: c.store, name: product_name, ids: [String(c.product_id)] }, ["active", "paused"])
+    if (ladders.length) {
+      const { error: notStopped } = await db.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() }).in("id", ladders.map((l) => l.id))
+      if (notStopped) throw new Error(notStopped.message)
+    }
+  } catch (e) {
+    open.push(`a Price Ladder of this product may still run: stop it on Price Ladder (${e instanceof Error ? e.message : String(e)})`)
+  }
+  if (!open.length) return null
+  const note = `Price changed, but ${open.join("; ")}`
+  console.error(`${c.store} ${product_name}: ${note}`)
+  return note
+}
+// After the read-back, which can save its own problem on the same row: both stay readable
+async function saveNote(rowId: number | null, note: string | null) {
+  if (!note || rowId == null) return
+  const db = getServiceClient()
+  const { data } = await db.from("feed_changes").select("error").eq("id", rowId).maybeSingle()
+  await db.from("feed_changes").update({ error: [(data as { error: string | null } | null)?.error, note].filter(Boolean).join(" · ") }).eq("id", rowId)
 }
 
 // ---- The 15% / 20% feed rule for every other dashboard feature that changes a Google store's feed ----
@@ -695,11 +719,13 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
     try {
       const r = await applyChange(c)
       const { data: row } = await db.from("feed_changes").insert({ ...base, ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() }).select("id").single()
-      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value, r.title)
+      const rowId = (row as { id: number } | null)?.id ?? null
+      const note = c.kind === "price" ? await logPriceChange(c, r.old_value, r.new_value, r.title) : null
       u.products[c.product_id] = 1
       if (c.kind === "draft") u.drafts++
-      const missing = await readBack((row as { id: number } | null)?.id ?? null, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })
-      out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today })
+      const missing = await readBack(rowId, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })
+      await saveNote(rowId, note)
+      out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today, ...(note ? { error: note } : {}) })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       // Some variants did change (setPrice: "Only partly changed"): the feed changed, so it counts (audit, 20 Dec 2026)
@@ -733,11 +759,12 @@ export async function processQueue() {
     try {
       const r = await applyChange(c)
       await db.from("feed_changes").update({ ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() }).eq("id", row.id)
-      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value, r.title)
+      const note = c.kind === "price" ? await logPriceChange(c, r.old_value, r.new_value, r.title) : null
       u.products[row.product_id] = 1
       if (row.kind === "draft") u.drafts++
       if (await readBack(row.id, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })) failed++
       else applied++
+      await saveNote(row.id, note)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       const partly = /^Only partly changed/.test(msg) // some variants changed: it counts in the feed (audit, 20 Dec 2026)

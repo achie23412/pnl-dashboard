@@ -17,7 +17,7 @@ import { More } from "@/components/Section"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { roasOf } from "@/lib/finance-guards"
-import { useFeeSettings } from "@/lib/use-fee-settings"
+import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
 
@@ -89,7 +89,7 @@ const SPLIT = [
 ] as const
 
 export default function ProfitLossPage() {
-  const feeSettings = useFeeSettings()
+  const { feeSettings, feeNotLoaded } = useFeeSettingsRead()
   const thisMonth = localDay().slice(0, 7)
   // Default = the 4 Google stores (the profit sheet, SHEET_STORES). "all" = every store with data.
   const [storeF, setStoreF] = useState<FilterValue>({ mode: "include", values: SHEET_STORES })
@@ -332,6 +332,7 @@ export default function ProfitLossPage() {
 
       {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
       {raw && rates.fallback && <Notice tone="warning">Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off.</Notice>}
+      {raw && feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so the fees are too low and profit too high.</Notice>}
       {!raw && !error && <Loading>Loading revenue, ad spend, refunds and COGS…</Loading>}
 
       {raw && (

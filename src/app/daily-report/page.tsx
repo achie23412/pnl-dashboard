@@ -5,7 +5,7 @@ import { db } from "@/lib/db-client"
 import { STORES, TRANSACTION_FEE_RATE, STORE_TIMEZONE, STORE_MARKET, dropStopped, stoppedWithData, breakEvenRoas, storeLabel } from "@/lib/constants"
 import { CURRENCY_SIGN } from "@/lib/cs-log"
 import { mediaBuyerRate } from "@/lib/fee-settings"
-import { useFeeSettings } from "@/lib/use-fee-settings"
+import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } from "@/lib/currency"
 import type { EurRates } from "@/lib/currency"
 import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
@@ -103,10 +103,13 @@ export default function DailyReportPage() {
   const [cogs, setCogs] = useState<CogsRow[]>([])
   const [refunds, setRefunds] = useState<RefundRow[]>([])
   const [sessions, setSessions] = useState<{ store: string; date: string; sessions: number }[]>([])
-  const [adPerf, setAdPerf] = useState<AdPerfRow[]>([])
+  // errors = the channels (or one Google store) that couldn't be read, so the rows are not everything (audit, 22 Dec 2026)
+  const [adRead, setAdRead] = useState<{ rows: AdPerfRow[]; errors: string[] }>({ rows: [], errors: [] })
   // "Why each store did this": the same store's days before (at least 7) and where the Google spend went
-  const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
+  const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; adErrors: string[]; rates: EurRates; days: number } | null>(null)
   const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
+  const [productsError, setProductsError] = useState<string | null>(null) // Google's spend per product, not (all) read
+  const productsGood = useRef(false) // the products on screen are complete: a silent reload that fails keeps them
   const [changesRead, setChangesRead] = useState(false) // our changes log came back: only then "no change of ours" can be said
   const [changes, setChanges] = useState<StoreChanges[]>([])
   const [sold, setSold] = useState<Record<string, SoldProduct[]> | null>(null) // Shopify units per product (product-catalog)
@@ -158,7 +161,7 @@ export default function DailyReportPage() {
   const notQuoted = (o: UdOrder) => (o.needs_quote ?? (!o.invoiced && !o.quote_order && (o.unquoted || 0) > 0))
   const [udOrders, setUdOrders] = useState<UdOrder[] | null>(null)
   const [unpaidOpen, setUnpaidOpen] = useState(false)
-  const feeSettings = useFeeSettings()
+  const { feeSettings, feeNotLoaded } = useFeeSettingsRead()
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [loading, setLoading] = useState(true)
   // A failed read shows this line instead of "No data", and no numbers: the ones on screen can be another day's
@@ -259,41 +262,47 @@ export default function DailyReportPage() {
     } else setOrderCogs([])
     // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
     const adFrom = nDays > 92 ? new Date(Date.parse(to) - 91 * 86400000).toISOString().slice(0, 10) : from
-    const adLoad = fetch(`/api/ad-performance?from=${adFrom}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
-      .then((r) => r.ok ? r.json() : silent ? null : { rows: [] })
-      .then((d) => { if (d && !stale()) setAdPerf(d.rows || []) })
-      .catch(() => { if (!silent && !stale()) setAdPerf([]) })
+    if (!silent) setAdRead({ rows: [], errors: [] })
+    const adOf = (path: string) => fetch(path).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => ({ rows: (d.rows || []) as AdPerfRow[], errors: (d.errors || []) as string[] })).catch(() => ({ rows: [] as AdPerfRow[], errors: ["All"] }))
+    const adLoad = adOf(`/api/ad-performance?from=${adFrom}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
+      .then((d) => { if (!stale()) setAdRead((old) => (silent && d.errors.length && !old.errors.length ? old : d)) })
     // The store's own days before this period (at least 7), to compare with in "Why each store did this"
     const bDays = Math.max(7, nDays)
     const bFrom = shiftIso(from, -bDays), bTo = shiftIso(from, -1)
-    if (!silent) { setBase(null); setProducts(null); setSold(null); setChangesRead(false) }
+    if (!silent) { setBase(null); setProducts(null); setSold(null); setChangesRead(false); setProductsError(null); productsGood.current = false }
     const baseLoad = Promise.all([
       supabase.from("daily_revenue").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
       supabase.from("daily_spend").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
       supabase.from("daily_sessions").select("store,sessions,date").gte("date", bFrom).lte("date", bTo).limit(20000),
       fetchEurRates(bFrom, bTo),
-      fetch(`/api/ad-performance?from=${bFrom}&to=${bTo}&r=${encodeURIComponent(lastRefresh || "")}`).then((r) => (r.ok ? r.json() : { rows: [] })).catch(() => ({ rows: [] })),
+      adOf(`/api/ad-performance?from=${bFrom}&to=${bTo}&r=${encodeURIComponent(lastRefresh || "")}`),
     ]).then(([r, s, se, freshRt, ad]) => {
       if (stale() || r.error || s.error) return
       const keptBase = keepGoodRates(goodBaseRates.current, `${bFrom}|${bTo}`, freshRt)
       goodBaseRates.current = keptBase.last
       const rt = keptBase.rates
-      setBase({
+      setBase((old) => ({
         rev: dropStopped((r.data || []) as RevenueRow[]),
         sp: dropStopped((s.data || []) as SpendRow[]),
         ses: dropStopped(((se.data || []) as { store: string; sessions: number; date: string }[])),
-        ad: (ad.rows || []) as AdPerfRow[],
+        ...(silent && ad.errors.length && old && !old.adErrors.length ? { ad: old.ad, adErrors: [] } : { ad: ad.rows, adErrors: ad.errors }),
         rates: rt,
         days: bDays,
-      })
+      }))
     }).catch(() => {})
     // Google spend per product on these days (Google Ads API), up to 31 days
     const prodLoad = nDays <= 31
       ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&base=${bDays}&r=${encodeURIComponent(lastRefresh || "")}`)
           // A failed load is no change log: "no change of ours" is only said when the log really came back (review, 18 Dec 2026)
-          .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: null }))
-          .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []); setChangesRead(Array.isArray(d.changes)) } })
-          .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]); setChangesRead(false) } })
+          .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: null, google_error: `HTTP ${r.status}` }))
+          .then((d) => {
+            if (!d || stale() || (silent && d.google_error && productsGood.current)) return
+            productsGood.current = !!d.products && !d.google_error
+            setProductsError(d.google_error || null)
+            setProducts(d.products || []); setChanges(d.changes || []); setChangesRead(Array.isArray(d.changes))
+          })
+          .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]); setChangesRead(false); setProductsError("no answer") } })
       : Promise.resolve((setProducts([]), setChanges([]), setChangesRead(false)))
     // Best seller per store: units from the period's Shopify orders (the same numbers as Product Actions → Numbers)
     const soldLoad = fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
@@ -442,7 +451,7 @@ export default function DailyReportPage() {
   }
   const rangeLabel = oneDay ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)} (${nDays} days)`
   const hasData = !loading && !loadError && storeRows.length > 0
-  const adRows = adPerf.filter((r) => passes(fStore, r.store))
+  const adRows = adRead.rows.filter((r) => passes(fStore, r.store))
   // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
   // billed. Not paid = USAdrop orders without an invoice. "With tracking" = fulfilled in Shopify; USAdrop ships only after payment.
   // From the fast USAdrop order list (owner, 12 Dec 2026: show how many orders aren't paid yet, so we know COGS isn't final)
@@ -476,6 +485,9 @@ export default function DailyReportPage() {
   // "Why each store did this" (owner, 18 Dec 2026): facts from the numbers above, against the store's own days before
   const reasonsOf = (s: StoreRow): StoreReasons => {
     const sum = (rows: AdPerfRow[]) => rows.length ? { adSpend: rows.reduce((a, r) => a + r.spend, 0), clicks: rows.reduce((a, r) => a + r.clicks, 0), impressions: rows.reduce((a, r) => a + r.impressions, 0) } : { adSpend: null, clicks: null, impressions: null }
+    // A channel that couldn't be read on one of the two sides counts on neither: half a store's clicks is no CPC change
+    const unread = [...adRead.errors, ...(base?.adErrors || [])]
+    const adOfStore = (rows: AdPerfRow[]) => sum(rows.filter((r) => r.store === s.store && !unread.some((e) => e === r.channel || e === `${r.channel} (${r.store})`)))
     let b: ReasonPeriod | null = null
     if (base) {
       const rev = base.rev.filter((r) => r.store === s.store)
@@ -488,14 +500,14 @@ export default function DailyReportPage() {
         spend: base.sp.filter((r) => r.store === s.store).reduce((a, r) => a + r.spend, 0),
         sessions: ses.length ? ses.reduce((a, r) => a + r.sessions, 0) : null,
         cvrOrders: rev.filter((r) => sesDays.has(r.date)).reduce((a, r) => a + r.orders, 0),
-        ...sum(base.ad.filter((r) => r.store === s.store)),
+        ...adOfStore(base.ad),
       }
     }
     const tz = STORE_TIMEZONE[s.store] || "UTC"
     const localDate = getLocalDate(tz)
     const notQuoted = unpaidOf(s.store)
     return storeReasons({
-      now: { days: nDays, revenue: s.revenue, orders: s.orders, spend: s.spend, sessions: s.sessions, cvrOrders: s.cvrOrders, ...sum(adRows.filter((r) => r.store === s.store)) },
+      now: { days: nDays, revenue: s.revenue, orders: s.orders, spend: s.spend, sessions: s.sessions, cvrOrders: s.cvrOrders, ...adOfStore(adRows) },
       base: b,
       baseLabel: `the ${base?.days ?? Math.max(7, nDays)} days before`,
       cogs: s.cogs,
@@ -623,6 +635,7 @@ export default function DailyReportPage() {
       ) : (
         <div className="space-y-4">
           {visitsError && <Notice tone="warning">Couldn&apos;t load the visits ({visitsError}), so CVR is not shown.</Notice>}
+          {feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so profit and break-even ROAS are without it.</Notice>}
           {storeRows.length === 0 ? (
             <EmptyState title={`No data for ${rangeLabel}`}>The numbers for this date may not be in yet. The data refreshes every hour.</EmptyState>
           ) : (
@@ -731,6 +744,8 @@ export default function DailyReportPage() {
           {/* Why each store did this (owner, 18 Dec 2026): under the store table, one card per store */}
           {storeRows.length > 0 && (
             <Panel title="Why each store did this" sub={`Against each store's own ${base?.days ?? Math.max(7, nDays)} days before${base ? "" : " (loading…)"}`}>
+              {!!base?.adErrors.length && <Notice tone="warning">{base.adErrors.join(", ")} ad results of the days before couldn&apos;t be read just now, so they aren&apos;t compared.</Notice>}
+              {productsError && <Notice tone="warning">Google spend per product isn&apos;t complete: {productsError}.</Notice>}
               <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
                 {storeRows.map((s) => {
                   const r = reasonsOf(s)
@@ -792,6 +807,7 @@ export default function DailyReportPage() {
           )}
 
           {/* Ad Performance breakdown */}
+          {adRead.errors.length > 0 && <Notice tone="warning">{adRead.errors.join(", ")} ad results couldn&apos;t be read just now.</Notice>}
           {adRows.length > 0 && (
             <div id="ad-results">
             <Panel title="Ad results" pad={false}>

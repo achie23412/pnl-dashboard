@@ -102,4 +102,4 @@ async function readSizeOuts(): Promise<{ items: SizeOutInput[]; errors: string[]
 }
 
 // Product Actions opens often: the list is kept 30 minutes (Windsor's own numbers refresh hourly)
-export const sizeOuts = unstable_cache(readSizeOuts, ["insights-size-outs-v1"], { revalidate: 1800, tags: ["insights"] })
+export const sizeOuts = unstable_cache(readSizeOuts, ["insights-size-outs-v2"], { revalidate: 1800, tags: ["insights"] })

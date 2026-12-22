@@ -14,6 +14,8 @@ import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
+import { catalogNotComplete } from "@/lib/catalog-save"
+import { useLiveReload } from "@/lib/live"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -43,7 +45,7 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return { products: (json.products || []) as WindowProduct[], incomplete: (json.incomplete_sales || []) as string[] }
+  return { products: (json.products || []) as WindowProduct[], incomplete: (json.incomplete_sales || []) as string[], half: catalogNotComplete(json) }
 }
 
 const keyOf = (p: WindowProduct) => `${p.store}|${p.product_ids?.[0] || p.product_name}`
@@ -85,10 +87,12 @@ export function TrendTab() {
   }, [])
   const [sort, setSort] = useState<{ k: WKey | "spend"; dir: 1 | -1 }>({ k: "spend", dir: -1 })
 
-  const load = () => {
-    setRows(null); setError(null)
-    Promise.all(WINDOWS.map((w) => loadWindow(w.from(), day(0))))
+  // silent = reloads by itself: a failed or half read keeps the rows on screen (audit, 22 Dec 2026)
+  const load = (silent = false) => {
+    if (!silent) { setRows(null); setError(null) }
+    return Promise.all(WINDOWS.map((w) => loadWindow(w.from(), day(0))))
       .then((lists) => {
+        if (silent && rows && lists.some((l) => l.half)) return
         const m = new Map<string, Row>()
         const skip = new Set(lists.flatMap((l) => l.incomplete))
         setWaiting(Array.from(skip).map(storeLabel))
@@ -102,11 +106,12 @@ export function TrendTab() {
         })
         const out = Array.from(m.values()).filter((r) => Object.values(r.w).some((c) => c && c.spend > 0))
         out.forEach((r) => { r.trend = trendOf(r.w) })
-        setRows(out)
+        setRows(out); setError(null)
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => { if (!silent) setError(e instanceof Error ? e.message : String(e)) })
   }
-  useEffect(load, [])
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload((reason) => (reason === "tick" ? undefined : load(true)))
 
   const stores = useMemo(() => Array.from(new Set((rows || []).map((r) => r.store))).sort(), [rows])
   const shown = useMemo(() => {
@@ -141,7 +146,7 @@ export function TrendTab() {
       ]}
     >
       {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}
-      <FilterBar right={<Button size="sm" onClick={load}>Refresh</Button>}>
+      <FilterBar right={<Button size="sm" onClick={() => load()}>Refresh</Button>}>
         <FilterSelect label="Store" options={stores} value={fStore} onChange={setFStore} />
         <FilterSelect label="Trend" options={Object.values(TREND).map((t) => t.label)} value={fTrend} onChange={setFTrend} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product…" className="h-8 px-3 rounded-lg text-[12.5px] bg-transparent" style={{ border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }} />

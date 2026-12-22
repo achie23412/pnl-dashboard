@@ -13,6 +13,7 @@ export type MixProduct = {
   store: string
   units_sold: number
   sales_revenue: number
+  list_revenue?: number // the same sales before discount, only when a discount was given (rules about the shop's price)
   ad_spend: number | null
   eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null
 }

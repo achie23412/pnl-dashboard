@@ -802,14 +802,14 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
 }
 
 // Price Ladder steps that are ready today. They're scheduled, so they get today's feed room before anything else.
-export interface LadderInput { id: number; store: string; product_name: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string }
+export interface LadderInput { id: number; store: string; product_name: string; product_id?: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string }
 export function ladderAlerts(list: LadderInput[], sign: (store: string) => string): Alert[] {
   return list.filter((l) => l.status === "active" && l.can_advance && !l.is_last && l.next_price != null).map((l) => ({
     id: `ladder|${l.store}|${l.id}`,
     severity: "warning",
     store: l.store,
     product: l.product_name,
-    product_ids: [],
+    product_ids: l.product_id ? [l.product_id] : [], // a renamed product is still the same one (audit, 22 Dec 2026)
     rule: "Price Ladder",
     issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
     change: `${priceChange(sign(l.store), l.current_price, Number(l.next_price), undefined, false, l.compare_at_note)} Next Price Ladder step.`,

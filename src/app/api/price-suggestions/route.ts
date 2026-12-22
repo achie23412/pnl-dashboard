@@ -12,6 +12,8 @@ import { waitsForQuote } from "@/lib/price-ladder-check"
 import { selectAll } from "@/lib/opportunity-db"
 import { allIds, alreadySaved, copyAddsMargin, lastMove, liveOf, priceWait, sameProduct, WAIT_DAYS, type Who } from "@/lib/product-match"
 import { copiesMade, idsByName, laddersOf, priceMoves, weekAgo } from "@/lib/product-match-server"
+import { catalogNotComplete, noGoogleAdvice } from "@/lib/catalog-save"
+import { soldListPrice } from "@/lib/list-price"
 
 export const maxDuration = 60
 
@@ -24,6 +26,7 @@ interface CatalogProduct {
   category: string
   units_sold: number
   sales_revenue: number
+  list_revenue?: number // the same sales before discount, only when a discount was given
   cogs_source: string
   ad_spend: number
   roas: number
@@ -92,7 +95,8 @@ const SPEND_THRESHOLD_EUR = 30
 // no winner (30-day ROAS ≤ 2.2, the Drafting System review line).
 // Google stores (owner, 2026-12-10): TSA's table is for Meta stores, and Kevin prices Google products from
 // competitors. So a Google product is only raised when its own BE-ROAS is above Kevin's 1.9 keep-live line
-// (kept live at ROAS 1.9 it would lose money), toward 1.9; Google prices are never cut by cost.
+// (kept live at ROAS 1.9 it would lose money), toward 1.9. Since 18 Dec 2026 (owner) a Google price under 28% COGS is
+// cut to 28-32% too: bandFix below.
 type Band = { low: number; target: number; high: number; market: string }
 const US_BAND: Band = { low: 1.3, target: 1.35, high: 1.4, market: "USA (TSA)" }
 const EU_BAND: Band = { low: 1.4, target: 1.5, high: 1.6, market: "Europe (TSA)" }
@@ -119,11 +123,8 @@ function parseMoney(raw: string | undefined | null): number {
   return Number.isFinite(n) ? n : 0
 }
 
-// Prefer what customers actually paid (average sold price); the launch-sheet price can be outdated.
-function resolvePrice(p: CatalogProduct): number {
-  if (p.sales_revenue > 0 && p.units_sold > 0) return Math.round((p.sales_revenue / p.units_sold) * 100) / 100
-  return parseMoney(p.retail_price)
-}
+// Prefer the price it really sold at (before discount); the launch-sheet price can be outdated.
+const resolvePrice = (p: CatalogProduct): number => soldListPrice(p) ?? parseMoney(p.retail_price)
 
 // --- Ladder stepping: price increases in small steps (like Price Ladder) ---
 // The steps come from evenSteps (max 10%, or one 5.00 step on a cheap product; every step on …4.95/…9.95: owner, 21 Dec 2026; was +10% to the cent,
@@ -553,7 +554,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 // of the key because the catalog route needs the logged-in session.
 // A store whose Shopify sales are incomplete gets no price advice (a seller would look like "no sales" and jump straight to
 // its new price). That answer isn't saved, so the next page load tries again (owner, 19 Dec 2026).
-class Incomplete { constructor(public value: { suggestions: PriceSuggestion[]; duplicates: ReturnType<typeof bestsellerDuplicates>; period: unknown; not_ready: string[] }) {} }
+type Advice = { suggestions: PriceSuggestion[]; duplicates: ReturnType<typeof bestsellerDuplicates>; period: unknown; not_ready: string[] }
+class Incomplete { value: Advice; constructor(value: Advice) { this.value = value } } // written out: the tests run this file as it is
 const cachedSuggestions = unstable_cache(
   async (origin: string, cookie: string) => {
     const catalogRes = await fetch(`${origin}/api/product-catalog?store=all`, {
@@ -586,10 +588,8 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx, live, slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))).catch(() => [] as PriceSuggestion[])
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    // Google's ad spend per product not read = the same: with €0 spend a product that should be drafted got a price
-    // change instead (audit, 22 Dec 2026)
-    const noSpend = ((catalog.errors || []) as string[]).some((e) => e.startsWith("Google product spend"))
-    const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(noSpend ? GOOGLE_STORES : [])])
+    // Google's ad spend per product, the fee or the USAdrop start orders not read = the same (audit, 22 Dec 2026)
+    const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(noGoogleAdvice(catalog) ? GOOGLE_STORES : [])])
     const all = (x: { store: string }) => !skip.has(x.store)
     const said = (x: PriceSuggestion) => {
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
@@ -597,10 +597,11 @@ const cachedSuggestions = unstable_cache(
     }
     const ruled = onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp])
     const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx, live).filter(all), period: catalog.period, not_ready: Array.from(skip) }
-    if (skip.size) throw new Incomplete(out)
+    // Any catalog that isn't saved itself (e.g. our own products not read) doesn't stay here for 30 minutes either
+    if (skip.size || catalogNotComplete(catalog)) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v25"], // v25: bestseller copies on today's live price, no Google advice without its ad spend (audit, 22 Dec 2026); v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v26"], // v26: price before discount, nothing saved from a half-read catalog (22 Dec 2026); v25: bestseller copies on today's live price, no Google advice without its ad spend (audit, 22 Dec 2026); v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

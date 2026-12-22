@@ -42,6 +42,8 @@ export async function buildHub(): Promise<HubReport> {
   const err = r1.error || r2.error || r3.error || r4.error || r5.error
   if (err) throw new Error(err.message)
   const [rates, fees] = await Promise.all([fetchEurRates(from, to), loadFeeSettings()])
+  // No picture on backup rates, as in coach-report.ts: the run counts as failed and tries again (audit, 22 Dec 2026)
+  if (rates.fallback) throw new Error("Exchange rates not available (ECB rates not read)")
   const d10 = (d: string) => String(d).slice(0, 10)
   const rev: Rev[] = googleOnly(r1.data as unknown as Rev[]).map((r) => ({ ...r, date: d10(r.date), orders: Number(r.orders) || 0, revenue: toEur(Number(r.revenue) || 0, STORE_CURRENCY[r.store] || "EUR", d10(r.date), rates) }))
   const sp: Sp[] = googleOnly(r2.data as unknown as Sp[]).map((r) => ({ ...r, date: d10(r.date), spend: toEur(Number(r.spend) || 0, AD_SPEND_CURRENCY, d10(r.date), rates) }))
@@ -110,7 +112,7 @@ export async function buildHub(): Promise<HubReport> {
     const k = kpiOf(on(rev), on(sp), on(cg), on(ses), on(ref))
     const dayRevSes = on(ses).length ? sum(on(ses), (r) => r.sessions) : null
     days.push({
-      date: d, revenue: k.revenue, orders: k.orders, sessions: dayRevSes, cvr: dayRevSes ? (k.orders / dayRevSes) * 100 : null,
+      date: d, revenue: k.revenue, orders: k.orders, sessions: dayRevSes, cvr: k.cvr, // only orders of stores with visits that day, like Home's table (lib/cvr.ts; audit, 22 Dec 2026)
       roas: k.roas, be: k.be, spend: k.spend, cogs: k.cogs, cogsPct: k.revenue > 0 ? k.cogsPct : null, refunds: k.refunds, fees: k.fees, profit: k.profit, margin: k.margin,
     })
   }
