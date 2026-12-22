@@ -5,7 +5,7 @@ import { getServiceClient } from "@/lib/supabase"
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-const KEY = "google-scaling-last-good"
+const KEY = "google-scaling-last-good-v2" // v2: unread Shopify sales are unknown, not 0 (audit, 22 Dec 2026)
 
 // Read-only: the Google Ads scaling to-do per Google store (OAK Media × Ascend SOP).
 // Every good answer is kept; when Windsor fails (owner, 14 Dec 2026: "Timeout connecting to server" left the page
@@ -19,8 +19,10 @@ export async function GET(req: NextRequest) {
   // 20 reads a build); in between the saved copy comes back, also for ?fresh=1 (the hourly job, the page's background ask)
   {
     const { data: last } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
-    // 2 h 45 min, so the hourly job (:20) rebuilds every 3rd hour instead of every 4th (review, 18 Dec 2026)
-    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < 165 * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
+    // 2 h 45 min, so the hourly job (:20) rebuilds every 3rd hour instead of every 4th (review, 18 Dec 2026). A copy
+    // without some store's Shopify sales: 55 minutes, so the next hourly job tries again (audit, 22 Dec 2026)
+    const keep = (last?.result as { salesUnread?: string[] } | null)?.salesUnread?.length ? 55 : 165
+    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < keep * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
   }
   try {
     const data = await buildScaling()

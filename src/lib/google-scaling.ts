@@ -34,6 +34,7 @@ import { fetchGooglePerformanceDirect } from "./google-ads-direct"
 import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
+import { unitsIn30Days, type StatsRead } from "./product-stats"
 import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
@@ -100,7 +101,7 @@ export interface StoreScaling {
   winnerReady: boolean
   brandReady: boolean
 }
-export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string } }
+export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for
 
 const num = (v: unknown) => Number(v) || 0
 const roasOf = (value: number, spend: number) => (spend > 0 ? value / spend : null)
@@ -151,7 +152,8 @@ export async function buildScaling(): Promise<ScalingData> {
     googleRows("campaign", from35, addDays(today, 1), () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
     // up to Amsterdam's today: Sydney's yesterday can be Amsterdam's today; each store cuts at its own yesterday
     googleRows("product", from30, today, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
-    productStats30d().catch(() => ({} as Awaited<ReturnType<typeof productStats30d>>)),
+    // Not read at all = no store's sales are known (null), never 0 sales (audit, 22 Dec 2026)
+    productStats30d().catch((e): StatsRead => { console.error("product stats:", e instanceof Error ? e.message : String(e)); return { stats: {}, unread: [...GMC_STORES], spendError: null } }),
   ])
   const usd = rates.USD
   const fromUsd = (x: number) => x / usd
@@ -461,13 +463,12 @@ export async function buildScaling(): Promise<ScalingData> {
     }
     const list = Object.keys(items).map((k) => {
       const it = items[k]
-      const st = shopifyStats[`${store}|${it.productId}`]
       return {
         ...it,
         spend30: round2(it.spend30), value30: round2(it.value30), conv30: round2(it.conv30), spend7: round2(it.spend7), spend14: round2(it.spend14), conv14: round2(it.conv14), spendLast3: round2(it.spendLast3),
         roas30: roasOf(it.value30, it.spend30), cpc30: it.clicks30 > 0 ? it.spend30 / it.clicks30 : null,
         roas7: roasOf(it._v7, it.spend7), roas14: roasOf(it._v14, it.spend14),
-        shopifyUnits30: st ? st.units : Object.keys(shopifyStats).length ? 0 : null,
+        shopifyUnits30: unitsIn30Days(shopifyStats, store, it.productId), // null = not read: the 0-sales rule below is skipped
       }
     })
     const strip = (p: (typeof list)[number], reason: string): ProductRow => {
@@ -491,6 +492,10 @@ export async function buildScaling(): Promise<ScalingData> {
     recheck.sort((a, b) => (b.roas30 ?? 0) - (a.roas30 ?? 0))
     winners.sort((a, b) => (b.roas14 ?? 0) - (a.roas14 ?? 0))
 
+    // Shopify didn't give this store's sales: say so, instead of listing its products as 0 sales (audit, 22 Dec 2026)
+    if (list.length && shopifyStats.unread.includes(store)) {
+      actions.push({ level: "warn", title: "Shopify sales not read", detail: "The rule \"0 Shopify sales → exclude\" is off for this store until they are. The page tries again within the hour.", rule: "Never advise on half the sales" })
+    }
     if (exclude.length) {
       actions.push({ level: "do", title: `Exclude ${exclude.length} product item(s)`, detail: `They waste spend under the SOP rules (list below, with a button to copy the Item IDs for bulk add). Check daily, exclude every 2 days: Google's conversions land late.`, rule: "SOP 5: $25 + ROAS < 1.8 · CPC > $1.50 after $5 · 0 Shopify sales" })
     }
@@ -521,5 +526,5 @@ export async function buildScaling(): Promise<ScalingData> {
     }
   })
 
-  return { today, usdPerEur: usd, thresholds: th, stores }
+  return { today, usdPerEur: usd, thresholds: th, stores, ...(shopifyStats.unread.length ? { salesUnread: shopifyStats.unread } : {}) }
 }

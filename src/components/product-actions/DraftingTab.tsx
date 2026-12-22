@@ -35,6 +35,7 @@ interface DraftingResponse {
   summary: { total_products: number; actionable: number; draft: number; raise_price: number }
   by_store: Record<string, DraftingCandidate[]>
   feed_room?: Record<string, { limit: number; used: number; left: number; draftsLeft: number; pct: number }>
+  no_sales?: { store: string; product_id: string; product_title: string }[] // 0 sales in 30 days: To do decides
   already_done?: { store: string; product_id: string; product_title: string; status?: string; since?: string | null }[]
   errors: string[]
   notes: string[]
@@ -62,8 +63,8 @@ const HARD_RULES = [
   {
     id: 4,
     situation: "Has sold, but ad spend since live is €50 or more and ROAS since live is below 1.",
-    action: "Price / duplicate",
-    note: "Kevin, 14 Dec 2026: a product that sells is not drafted on a beginning store. Change the price where possible and/or duplicate it",
+    // Owner, 18 Dec 2026: draft again, also when it still sells (Kevin's "don't draft a seller" is for ROAS under 1.9)
+    action: "Draft",
     when: "Any day",
   },
   {
@@ -151,7 +152,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
   const [open, setOpen] = useState(false)
   const m = c.metrics
   const actionTone = c.action === "draft" ? "red" as const : c.action === "raise_price" ? "amber" as const : "green" as const
-  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 || c.rule_number === 4 ? "Price / duplicate" : "Price +10%") : "Keep"
+  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 ? "Price / duplicate" : "Price +10%") : "Keep"
 
   return (
     <>
@@ -281,8 +282,14 @@ export function DraftingTab() {
             Could not load: {error}. Click Refresh to try again.
           </div>
         )}
-        {data && data.summary.actionable === 0 && !loading && (
-          <div className="p-6"><EmptyState title="No products need drafting right now." /></div>
+        {data && (data.no_sales || []).length > 0 && (
+          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }} title={data.no_sales!.map((p) => `${p.product_title} (${p.store})`).join("\n")}>
+            {data.no_sales!.length} product{data.no_sales!.length === 1 ? "" : "s"} with ad spend and 0 sales in 30 days: follow the To do list above, it knows the sales since live.
+          </div>
+        )}
+        {/* Not everything read: its reason below, never "nothing to do" (audit, 22 Dec 2026) */}
+        {data && data.summary.actionable === 0 && data.errors.length === 0 && !loading && (
+          <div className="p-6"><EmptyState title={(data.no_sales || []).length > 0 ? "No other products need action right now." : "No products need drafting right now."} /></div>
         )}
         {data && data.summary.actionable > 0 && (
           <>
@@ -327,17 +334,17 @@ export function DraftingTab() {
                 {data.already_done!.slice(0, 12).map((d) => `${d.product_title} (${d.store})`).join(", ")}{data.already_done!.length > 12 ? "…" : ""}
               </div>
             )}
-            {data.errors.length > 0 && (
-              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
-              </div>
-            )}
             {data.notes.length > 0 && (
               <div className="px-3 py-2 text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
                 {data.notes.map((n, i) => <div key={i}>• {n}</div>)}
               </div>
             )}
           </>
+        )}
+        {data && data.errors.length > 0 && (
+          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+            {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
+          </div>
         )}
       </Panel>
 

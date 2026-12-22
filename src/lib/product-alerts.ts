@@ -53,18 +53,19 @@ export interface AlertInput {
   // The changes list didn't load: a review-rule draft can't know its 7-day wait, so it's held (audit, 20 Dec 2026)
   priceChangesUnread?: boolean
   now?: string // tests: the moment the 7-day wait is counted from (default: now)
-  incomplete?: Set<string> // stores whose sales could not all be read: no advice for them (incompleteStores)
+  incomplete?: Set<string> // stores whose sales or ad spend could not all be read: no advice for them (incompleteStores)
 }
 
 // Stores whose Shopify sales are not complete in one of the windows the rules use. A window that did not load at all
 // counts for every store. Never guess (owner): no draft, price or "Back live" advice on half the sales (19 Dec 2026).
-export function incompleteStores(windows: ({ incomplete_sales?: string[] } | null | undefined)[], allStores: string[]): Set<string> {
+// The same when a window has no Google spend per product: "no spend in 60 days" is then not known (audit, 22 Dec 2026).
+export function incompleteStores(windows: ({ incomplete_sales?: string[]; errors?: string[] } | null | undefined)[], allStores: string[]): Set<string> {
   const out = new Set<string>()
-  for (const w of windows) for (const s of w ? w.incomplete_sales || [] : allStores) out.add(s)
+  for (const w of windows) for (const s of w && !(w.errors || []).some((e) => e.startsWith("Google product spend: ")) ? w.incomplete_sales || [] : allStores) out.add(s)
   return out
 }
 export const incompleteText = (stores: string[]) =>
-  `Shopify didn't give all sales of ${stores.join(", ")} just now. No draft or price advice for ${stores.length === 1 ? "this store" : "these stores"} until they are complete; the page tries again by itself.`
+  `Not all sales or ad spend of ${stores.join(", ")} could be read just now. No draft or price advice for ${stores.length === 1 ? "this store" : "these stores"} until they are complete; the page tries again by itself.`
 
 export interface PriceChangeInput { store: string; product_id: string | null; at: string; kind: string; old_value?: string | null; new_value?: string | null }
 
@@ -550,6 +551,10 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // Review list: 30-day spend >= threshold and 30-day ROAS <= 2.2 (from here on ROAS is 1.9+ or no sale:
     // nothing below is a draft for a product that sells, per Kevin).
     const onReview = spend >= th && roas30 != null && roas30 <= 2.2
+    // Sold before, nothing in these 30 days: the texts below said "30-day ROAS is 1.9 or higher", which it isn't (audit,
+    // 22 Dec 2026). Same rules and same action, only the true numbers; what to do with it is up to the owner.
+    const noSale30 = p.units_sold === 0 ? `Sold before (${lifeUnits} since live), 0 sales in the last 30 days on ${money(spend, cur)} ad spend` : null
+    const noSaleFix = "Check it yourself: Kevin's \"keep it live\" is for 30-day ROAS 1.9 or higher, and this one sold nothing in the last 30 days."
     if (onReview) {
       const up = roas14 != null && roas7 != null && roas30! < roas14 && roas14 < roas7
       const down = roas14 != null && roas7 != null && roas30! > roas14 && roas14 > roas7
@@ -563,7 +568,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
       // Was a draft rule; with 30d ROAS 1.9+ Kevin keeps it live, so it's a check (review) now
       if ((roas7 != null && roas7 < 2 && spend7 >= 100 * eur) || (roas14 != null && roas14 < 2 && spend14 >= 100 * eur)) {
         const which = roas7 != null && roas7 < 2 && spend7 >= 100 * eur ? `7d ROAS ${x(roas7)} on ${money(spend7, cur)}` : `14d ROAS ${x(roas14)} on ${money(spend14, cur)}`
-        alerts.push({ ...base, id: id("r7"), severity: "warning", rule: "Drafting SOP rule 7", issue: "High spend at low ROAS", why: [which, "Rule: ROAS under 2 with at least €100 spend in that window"], fix: "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: under 1.9 it gets a price change or duplicate (Kevin), not a draft.", caveat: null })
+        alerts.push({ ...base, id: id("r7"), severity: "warning", rule: "Drafting SOP rule 7", issue: noSale30 ? "High spend, no sale in 30 days" : "High spend at low ROAS", why: [...(noSale30 ? [noSale30] : []), which, "Rule: ROAS under 2 with at least €100 spend in that window"], fix: noSale30 ? noSaleFix : "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: under 1.9 it gets a price change or duplicate (Kevin), not a draft.", caveat: null })
         continue
       }
       if (down) {
@@ -573,7 +578,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
       const noSale14 = (r14?.units_sold ?? 0) === 0
       const prevSpend = prev?.ad_spend ?? 0
       if (noSale14 && spend7 <= prevSpend) {
-        alerts.push({ ...base, id: id("r10"), severity: "warning", rule: "Drafting SOP rule 10", issue: "Stagnating: no sales in 14 days", why: ["0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`], fix: "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft it.", caveat: null })
+        alerts.push({ ...base, id: id("r10"), severity: "warning", rule: "Drafting SOP rule 10", issue: noSale30 ? "Stagnating: no sale in 30 days" : "Stagnating: no sales in 14 days", why: [noSale30 || "0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`], fix: noSale30 ? noSaleFix : "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft it.", caveat: null })
         continue
       }
     }
@@ -1013,7 +1018,7 @@ export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"
 export type ProductStatus = { verdict: ProductVerdict; rule: string; alert: Alert | null }
 
 // Status per product (key "store|product"), from the same alerts as Product Alerts:
-// SOP rules 1, 2, 3, 4, 5 = Draft · Kevin's rule (sells, €30+ spend, 30-day ROAS under 1.9: price change or duplicate) and rules 6, 7, 9, 10 = Review
+// SOP rules 1, 2, 3, 4, 5 and a seller whose season is over = Draft · Kevin's rule (sells, €30+ spend, 30-day ROAS under 1.9: price change or duplicate) and rules 6, 7, 9, 10 = Review
 // (Kevin keeps 30-day ROAS 1.9+ live) · no alert = rule 11 / Live / Scale / New.
 export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string, ProductStatus> {
   const byProduct = new Map<string, Alert>()
@@ -1022,7 +1027,7 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
     const k = `${a.store}|${a.product}`
     if (!byProduct.has(k)) byProduct.set(k, a)
   }
-  const DRAFT = new Set(["r1", "r2", "r3", "r5", "r12"])
+  const DRAFT = new Set(["r1", "r2", "r3", "r5", "r12", "r13"]) // r13 = season over (Kevin): a draft in To do too
   const storeInfo = new Map(input.stores.map((s) => [s.store, s]))
   const out = new Map<string, ProductStatus>()
   for (const p of input.d30) {

@@ -130,3 +130,30 @@ test("a Done mark on a price change covers that price only: the next raise shows
   const draft = { id: "r1|Walsh & Farley|1|r1", store: "Walsh & Farley", product_ids: ["1"], apply: { kind: "draft" } }
   assert.equal(alertDoneKey(draft), "alert:r1|Walsh & Farley|1|r1:done")
 })
+
+// All products says the same as To do, and the review texts are true (audit, 22 Dec 2026)
+import { productStatuses } from "../src/lib/product-alerts.ts"
+
+test("a seller whose season is over is Draft in All products too", () => {
+  const input = { d30: [coat], d14: [coat], d7: [], prev7: [], stores, life: [coat], now: "2026-12-18T10:00:00Z", ...ukCoats(-0.35) }
+  assert.equal(productStatuses(input, buildAlerts(input)).get(`${STORE}|${coat.product_name}`).verdict, "draft")
+})
+
+test("sold before, 0 sales in 30 days: the text says so, never 'ROAS is 1.9 or higher'", () => {
+  const life = [wp("Men's Rib Sweater", "8", 4, 330, 220)] // ROAS 1.5 since live, so no hard rule
+  const check = (spend30, spend14, spend7, prev7) => {
+    const w = (spend) => [{ ...wp("Men's Rib Sweater", "8", 0, 0, spend, 400), roas: 0 }] // cheap clicks: rule 5 stays out
+    return buildAlerts({ d30: w(spend30), d14: w(spend14), d7: w(spend7), prev7: w(prev7), stores, life, now: "2026-12-18T10:00:00Z" })
+  }
+  for (const [rule, a] of [["r10", check(80, 30, 15, 15)], ["r7", check(150, 110, 60, 50)]]) {
+    assert.deepEqual(codes(a), [rule])
+    assert.equal(actionOf(a[0]), "watch") // same action as before: only the words changed
+    const text = [a[0].issue, ...a[0].why, a[0].fix].join(" ")
+    assert.match(text, /Sold before \(4 since live\), 0 sales in the last 30 days on £(80\.00|150) ad spend/)
+    assert.doesNotMatch(text, /ROAS is 1\.9 or higher|don't draft it|Keep it live \(/)
+  }
+  // a product that does sell keeps its text
+  const s = wp("Men's Rib Sweater", "8", 3, 160, 80, 400), none = { ...wp("Men's Rib Sweater", "8", 0, 0, 10), roas: 0 }
+  const sells = buildAlerts({ d30: [s], d14: [none], d7: [none], prev7: [none], stores, life, now: "2026-12-18T10:00:00Z" })
+  assert.match(sells[0].fix, /Kevin keeps 1\.9\+ ROAS products live/)
+})

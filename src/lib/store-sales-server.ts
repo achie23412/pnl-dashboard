@@ -57,8 +57,9 @@ export async function syncStoreOrders(deadline: number): Promise<Record<string, 
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) return void (out[store] = "no Shopify token")
       const old = await load(store).catch(() => null)
-      // A copy without every order's size / colour (made before 21 Dec 2026) is read in full once, like the daily read
-      const full = !old?.full || !old.detail || Date.now() - Date.parse(old.full) > 22 * 3600_000
+      // A copy without every order's size / colour (made before 21 Dec 2026) or discount (before 22 Dec 2026) is read in
+      // full once, like the daily read
+      const full = !old?.full || !old.detail || !old.net || Date.now() - Date.parse(old.full) > 22 * 3600_000
       const copy = await storeOrders(store, cfg.domain, token, deadline, { full, freshMs: 0 })
       out[store] = `${copy.orders.length} orders${full ? ", all read again" : ""}`
     } catch (e) {

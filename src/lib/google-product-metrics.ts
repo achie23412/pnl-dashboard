@@ -5,6 +5,7 @@ import { fetchGoogleProductDaily } from "@/lib/windsor"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
+import { lineDiscount, type LineDiscount } from "@/lib/store-sales"
 
 export const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -20,7 +21,7 @@ export interface ProductMetrics {
 }
 export interface ProductFactsRow { store: string; id: string; title: string; metrics: ProductMetrics }
 
-interface ShopifyLineItem {
+interface ShopifyLineItem extends LineDiscount {
   product_id?: number | null
   title: string
   quantity: number
@@ -84,7 +85,7 @@ async function fetchStoreSales(
         const key = String(item.product_id)
         const s = byProduct.get(key) || { sales_7d: 0, sales_14d: 0, sales_30d: 0, revenue_7d: 0, revenue_14d: 0, revenue_30d: 0, title: "" }
         const qty = item.quantity
-        const rev = parseFloat(item.price) * qty
+        const rev = parseFloat(item.price) * qty - lineDiscount(item) // after discount, like product-catalog (audit, 22 Dec 2026)
         s.sales_30d += qty
         s.revenue_30d += rev
         if (d >= from14) { s.sales_14d += qty; s.revenue_14d += rev }

@@ -2,7 +2,7 @@
 // what reading each period from Shopify gave before.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mergeOrders, salesOf, unitsOf } from "../src/lib/store-sales.ts"
+import { mergeOrders, salesOf, unitsOf, variantSalesOf, lineDiscount } from "../src/lib/store-sales.ts"
 
 const FROM = "2026-08-01"
 const order = (id, created_at, items, cancelled_at = null) => ({ id, created_at, cancelled_at, line_items: items.map(([title, product_id, quantity, price]) => ({ title, product_id, quantity, price })) })
@@ -86,4 +86,67 @@ test("a ladder under the new name that never sold under it takes the short name 
   // Two different products carry that short name: never a guess between them
   const two = mergeOrders(null, [order(1, "2026-12-02T10:00:00Z", [["Chelsea Boots", 5, 2, "59.95"], ["Chelsea Boots", 6, 1, "59.95"]])], { from: FROM, synced: "2026-12-14T00:00:00Z" })
   assert.equal(unitsOf(two, NEW, FROM, "2026-12-13"), 0)
+})
+
+// One row per product after a rename (audit, 22 Dec 2026): the old title kept its sales, the new title got all the ad spend
+test("a renamed product is one row, under its newest title, in every period", () => {
+  const OLD = "Men's Suede Clogs", NEW = "Men's Suede Clogs – Buckle, Cork Sole"
+  const copy = mergeOrders(null, [
+    order(1, "2026-12-02T10:00:00Z", [[OLD, 7, 2, "89.95"]]),
+    order(2, "2026-12-03T10:00:00Z", [[OLD, 7, 1, "89.95"], ["Wool Coat", 8, 1, "99.95"]]),
+    order(3, "2026-12-12T10:00:00Z", [[NEW, 7, 1, "89.95"]]),
+  ], { from: FROM, synced: "2026-12-14T00:00:00Z" })
+  const all = salesOf(copy, "2026-12-01", "2026-12-13")
+  assert.deepEqual(Array.from(all.keys()), [NEW, "Wool Coat"])
+  assert.equal(all.get(NEW).qty, 4)
+  assert.equal(Math.round(all.get(NEW).revenue * 100) / 100, 359.8)
+  assert.deepEqual(all.get(NEW).productIds, ["7"])
+  // a period from before the rename has the same name, so the 7 / 14 / 30-day lists match each other
+  assert.equal(salesOf(copy, "2026-12-01", "2026-12-09").get(NEW).qty, 3)
+})
+
+test("two different products with one title stay one row, a line without a product id keeps its own title", () => {
+  const copy = mergeOrders(null, [
+    order(1, "2026-12-02T10:00:00Z", [["Chelsea Boots", 5, 2, "59.95"], ["Chelsea Boots", 6, 1, "59.95"], ["Deleted Scarf", null, 1, "19.95"]]),
+  ], { from: FROM, synced: "2026-12-14T00:00:00Z" })
+  const s = salesOf(copy, FROM, "2026-12-13")
+  assert.equal(s.size, 2)
+  assert.deepEqual(s.get("Chelsea Boots").productIds, ["5", "6"])
+  assert.equal(s.get("Chelsea Boots").qty, 3)
+  assert.equal(s.get("Deleted Scarf").qty, 1)
+})
+
+// Sales after discount (audit, 22 Dec 2026): Shopify's line price is before discount codes and automatic discounts
+const sold = (price, quantity, more = {}) => ({ title: "Coat", product_id: 5, variant_id: 51, variant_title: "M", quantity, price, ...more })
+const orderOf = (id, day, ...line_items) => ({ id, created_at: `${day}T10:00:00Z`, cancelled_at: null, line_items })
+
+test("the discount of a line: what Shopify gave it, never below 0 or above the line", () => {
+  assert.equal(lineDiscount(sold("50.00", 2, { discount_allocations: [{ amount: "10.00" }, { amount: "5.00" }], total_discount: "10.00" })), 15)
+  assert.equal(lineDiscount(sold("50.00", 2, { discount_allocations: [], total_discount: "7.50" })), 7.5)
+  assert.equal(lineDiscount(sold("50.00", 2)), 0)
+  assert.equal(lineDiscount(sold("50.00", 1, { discount_allocations: [{ amount: "80.00" }] })), 50)
+  assert.equal(lineDiscount(sold("50.00", 1, { total_discount: "-3" })), 0)
+})
+
+test("product and size sales are what customers paid; the listed price stays known", () => {
+  const copy = mergeOrders(null, [
+    orderOf(1, "2026-12-01", sold("50.00", 2, { discount_allocations: [{ amount: "20.00" }] })),
+    orderOf(2, "2026-12-02", sold("50.00", 1)),
+  ], { from: FROM, synced: "2026-12-03T00:00:00Z" })
+  assert.deepEqual(salesOf(copy, FROM, "2026-12-02").get("Coat"), { qty: 3, revenue: 130, productIds: ["5"], discount: 20 })
+  assert.deepEqual(salesOf(copy, "2026-12-02", "2026-12-02").get("Coat"), { qty: 1, revenue: 50, productIds: ["5"] })
+  assert.equal(variantSalesOf(copy, FROM, "2026-12-02").get("51").revenue, 130)
+})
+
+test("a copy saved before discounts were kept counts full prices until its full read, never half of each", () => {
+  const old = { v: 1, from: FROM, synced: "2026-12-01T00:00:00Z", full: "2026-12-01T00:00:00Z", products: [["Coat", "5"]], variants: [["M", "51"]], detail: true, orders: [[1, "2026-11-30", [[0, 1, 50, 0]]]] }
+  const newOrder = orderOf(2, "2026-12-01", sold("50.00", 1, { discount_allocations: [{ amount: "20.00" }] }))
+  const next = mergeOrders(old, [newOrder], { from: FROM, synced: "2026-12-02T00:00:00Z" })
+  assert.equal(next.net, false) // syncStoreOrders reads it in full on this
+  assert.equal(salesOf(next, FROM, "2026-12-02").get("Coat").revenue, 100)
+  assert.equal(variantSalesOf(next, FROM, "2026-12-02").get("51").revenue, 100)
+  const full = mergeOrders(null, [orderOf(1, "2026-11-30", sold("50.00", 1, { discount_allocations: [{ amount: "10.00" }] })), newOrder], { from: FROM, synced: "2026-12-02T00:00:00Z" })
+  assert.equal(full.net, true)
+  assert.equal(salesOf(full, FROM, "2026-12-02").get("Coat").revenue, 70)
+  assert.equal(mergeOrders(full, [], { from: FROM, synced: "2026-12-03T00:00:00Z" }).net, true)
 })

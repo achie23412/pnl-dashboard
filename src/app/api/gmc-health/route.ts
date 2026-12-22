@@ -12,13 +12,20 @@ import {
 } from "@/lib/gmc-health"
 import { gmcSuggestedPrice, cogsPctOf } from "@/lib/sale-cap"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
+import { unreadText, type StatsRead } from "@/lib/product-stats"
 import { packIssues } from "@/lib/gmc-issues"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-const cachedStats = unstable_cache(productStats30d, ["gmc-health-stats"], { revalidate: 3600 })
+// Only a complete read is kept for the hour (audit, 22 Dec 2026: a store Shopify didn't answer for showed 0 sales everywhere)
+class StatsNotComplete { constructor(public read: StatsRead) {} }
+const cachedStats = unstable_cache(async () => {
+  const read = await productStats30d()
+  if (unreadText(read)) throw new StatsNotComplete(read)
+  return read.stats
+}, ["gmc-health-stats-v2"], { revalidate: 3600 })
 const cachedScopes = unstable_cache(async () => {
   const out: Record<string, boolean> = {}
   for (const s of GMC_STORES) out[s] = (await accessScopes(s).catch(() => [] as string[])).indexOf("write_products") >= 0
@@ -140,7 +147,11 @@ export async function GET(req: NextRequest) {
     let stats: Record<string, { spend: number; units: number; revenue_eur: number }> = {}
     let statsError: string | null = null
     if (issues.length) {
-      try { stats = await cachedStats() } catch (e) { statsError = e instanceof Error ? e.message : String(e) }
+      try { stats = await cachedStats() } catch (e) {
+        // What was read still shows; a store without its sales has no numbers, and without Google's spend there are none
+        if (e instanceof StatsNotComplete) { statsError = unreadText(e.read); stats = e.read.spendError ? {} : e.read.stats }
+        else statsError = e instanceof Error ? e.message : String(e)
+      }
     }
 
     // Counterfeit: one row per product, with its Shopify status and whether a draft is already logged

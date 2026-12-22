@@ -19,6 +19,8 @@ import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 import { LIFE_FROM } from "@/lib/product-alerts"
 import { mergeOrders, salesOf, type SalesMap } from "@/lib/store-sales"
 import { readShopifyOrders, storeOrders } from "@/lib/store-sales-server"
+import { selectAll } from "@/lib/opportunity-db"
+import { CATALOG_PARTS, catalogNotComplete } from "@/lib/catalog-save"
 
 export const maxDuration = 60
 
@@ -330,7 +332,8 @@ interface CatalogProduct {
   cog_pct: string
   category: string
   units_sold: number
-  sales_revenue: number
+  sales_revenue: number // after discount: what customers paid for it (audit, 22 Dec 2026)
+  list_revenue?: number // the same sales at the listed price, only when a discount was given: for rules about the shop's price
   cogs_source: "usadrop" | "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
   // Ad spend attributed to this product (Google Shopping, matched on Shopify
   // product id). null = no per-product spend for this store (Meta/TikTok).
@@ -565,6 +568,7 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
       category,
       units_sold: s.qty,
       sales_revenue: s.revenue,
+      ...(s.discount ? { list_revenue: s.revenue + s.discount } : {}),
       cogs_source: cogsSource,
       ad_spend: adSpend,
       roas: adSpend != null && adSpend > 0 ? s.revenue / adSpend : null,
@@ -749,8 +753,8 @@ async function buildResponse(req: Request) {
   const [sg, googleSpend, fx, revRes, spendRes] = await Promise.all([
     fetchShipgoodsData(dateFrom, dateTo),
     fetchGoogleProductSpend(dateFrom, dateTo).catch((e: unknown) => {
-      errors.push(`Google product spend: ${e instanceof Error ? e.message : String(e)}`)
-      return [] as GoogleProductSpend[]
+      errors.push(`${CATALOG_PARTS.spend}: ${e instanceof Error ? e.message : String(e)}`)
+      return null as GoogleProductSpend[] | null // unknown, never €0 per product (audit, 22 Dec 2026)
     }),
     fetchLatestEurRates(),
     selectAllInRange(db, "daily_revenue", "date,store,revenue", dateFrom, dateTo),
@@ -763,7 +767,11 @@ async function buildResponse(req: Request) {
   // Launch-sheet quotes + own product handles (COGS fallback when ShipGoods has none yet).
   const [quoteLists, ownRows, sgCatalog, usadropQuotes, usadropOwn] = await Promise.all([
     Promise.all(storeNames.map((st) => (STORE_SHEET_TAB[st] ? fetchQuotes(st).catch(() => [] as Quote[]) : Promise.resolve([] as Quote[])))),
-    db.from("own_products").select("store,shopify_product_id,handle").then((r) => (r.data || []) as { store: string; shopify_product_id: string; handle: string }[], () => []),
+    // Every page: a plain select stopped at 1,000 rows, so newer products missed their USAdrop price (audit, 22 Dec 2026)
+    selectAll<{ store: string; shopify_product_id: string; handle: string }>(db, "own_products", "store,shopify_product_id,handle", undefined, "id").catch((e) => {
+      errors.push(`${CATALOG_PARTS.own}: ${e instanceof Error ? e.message : String(e)}`)
+      return []
+    }),
     fetchProducts().catch(() => [] as SGProduct[]),
     fetchUsadropQuotes().catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return new Map<string, number>() }),
     loadUsadropPrices().catch(() => ({ map: new Map<string, number>(), rows: [], error: null })),
@@ -814,7 +822,7 @@ async function buildResponse(req: Request) {
     const cur = STORE_CURRENCY[s] || "EUR"
     const isGoogle = Object.values(WINDSOR_ACCOUNT_MAP).some((m) => m.store === s && m.channel === "Google")
     let productSpend: Map<string, number> | null = null
-    if (isGoogle) {
+    if (isGoogle && googleSpend) {
       productSpend = new Map()
       for (const g of googleSpend) if (g.store === s) productSpend.set(g.productId, g.spend * perEur(cur)) // Windsor spend is EUR → store currency
     }
@@ -857,7 +865,7 @@ async function buildResponse(req: Request) {
     if (ctx.productSpend) {
       ctx.productSpend.forEach((spend, productId) => {
         if (spend <= 0) return
-        const g = googleSpend.find((x) => x.store === s && x.productId === productId)
+        const g = googleSpend?.find((x) => x.store === s && x.productId === productId)
         products.push({
           product_name: g?.title || `Product ${productId}`,
           store: s,
@@ -911,15 +919,12 @@ async function buildResponse(req: Request) {
   // Refunds per product (refund log, refund date in the period) come off product profit. A refund
   // is split over its refunded items by price; rejected refunds don't count.
   try {
-    const { data: refundRows } = await db
-      .from("cs_refunds")
-      .select("store,shopify_order_id,amount,approval_status,items")
-      .gte("refund_date", dateFrom)
-      .lte("refund_date", dateTo)
-      .neq("approval_status", "rejected")
-      .limit(10000)
     type RItem = { title: string; qty: number; price: number; product_id: string | null }
-    for (const r of (refundRows || []) as { store: string; shopify_order_id: string | null; amount: number; items: RItem[] | null }[]) {
+    // Every page, and an error instead of "no refunds" when it can't be read (audit, 22 Dec 2026)
+    const refundRows = await selectAll<{ store: string; shopify_order_id: string | null; amount: number; items: RItem[] | null }>(
+      db, "cs_refunds", "store,shopify_order_id,amount,approval_status,items",
+      (q) => q.gte("refund_date", dateFrom).lte("refund_date", dateTo).neq("approval_status", "rejected"), "id")
+    for (const r of refundRows) {
       const items = (r.items || []).filter((i) => i && i.title)
       if (!items.length) continue
       const w = items.map((i) => (Number(i.price) || 0) * (Number(i.qty) || 1))
@@ -945,11 +950,11 @@ async function buildResponse(req: Request) {
       }
     }
   } catch (e: unknown) {
-    errors.push(`Refunds per product: ${e instanceof Error ? e.message : String(e)}`)
+    errors.push(`${CATALOG_PARTS.refunds}: ${e instanceof Error ? e.message : String(e)}`)
   }
 
   // Google clicks per product (Drafting SOP rule 5 needs the CPC)
-  const clicksBy = new Map(googleSpend.map((g) => [`${g.store}|${g.productId}`, g.clicks || 0]))
+  const clicksBy = new Map((googleSpend || []).map((g) => [`${g.store}|${g.productId}`, g.clicks || 0]))
   for (const p of allProducts) {
     if (p.ad_spend == null) continue
     p.ad_clicks = p.product_ids.reduce((n, id) => n + (clicksBy.get(`${p.store}|${id}`) || 0), 0)
@@ -1027,11 +1032,11 @@ const cachedCatalog = unstable_cache(
     // Failed requests are not saved. A partial result (e.g. ShipGoods slow) is: it lists its
     // errors, and the cache refreshes it in the background after 15 minutes.
     if (res.status !== 200) throw new NotCached(res.status, body)
-    // Shopify was too busy for a store's orders: never saved, so the last complete copy stays (owner, 19 Dec 2026)
-    if (body.incomplete_sales?.length && (body.errors || []).some((e: string) => /: Shopify orders /.test(e) && !/HTTP 40[0-4]/.test(e))) throw new NotCached(200, body)
+    // Sales, Google's spend per product, refunds or our own products not read: never saved, the last complete copy stays
+    if (catalogNotComplete(body)) throw new NotCached(200, body)
     return body
   },
-  ["product-catalog-v5"], // v5: complete Shopify sales only, incomplete_sales per store
+  ["product-catalog-v6"], // v6: sales after discount, one row per renamed product (audit, 22 Dec 2026)
   { revalidate: 900, tags: ["product-catalog"] },
 )
 

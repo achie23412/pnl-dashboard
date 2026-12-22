@@ -10,7 +10,8 @@ import { More } from "@/components/Section"
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, incompleteStores, incompleteText, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts } from "@/lib/product-alerts"
+import { buildAlerts, incompleteStores, incompleteText, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts, type SeasonHint } from "@/lib/product-alerts"
+import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
@@ -170,13 +171,26 @@ export function RulesTab() {
       fetch("/api/product-actions/changes?days=30", { cache: "no-store" })
         .then(async (r) => { const j = await r.json(); return r.ok && !j.error && Array.isArray(j.rows) ? (j.rows as PriceChangeInput[]) : null })
         .catch(() => null),
+      // Season per clothing type and market, as To do uses it: a seller whose season is over is a Draft in both lists
+      // (audit, 22 Dec 2026). null = not read.
+      Promise.all(Object.entries(COUNTRY_STORES).map(([c, sts]) =>
+        fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" })
+          .then(async (r) => { const j = await r.json(); return { sts, categories: r.ok && Array.isArray(j.categories) ? (j.categories as CategorySeason[]) : null } })
+          .catch(() => ({ sts, categories: null })))),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges]) => {
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges, seasons]) => {
+        const seasonOf = new Map(seasons.flatMap((s) => s.sts.map((st) => [st, s.categories] as const)))
+        const season = (store: string, title: string): SeasonHint | null => {
+          const cat = categoryOf(title)
+          const c = cat === "Other" ? null : (seasonOf.get(store) || []).find((x) => x.category === cat)
+          return c ? { category: c.category, status: c.status, growth: c.growth } : null
+        }
+        const noSeason = seasons.filter((s) => !s.categories).flatMap((s) => s.sts)
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
-        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges } as unknown as Partial<AlertInput>
+        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges, season } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
-        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders "))])
+        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...(noSeason.length ? [`Season data of ${noSeason.map(storeLabel).join(", ")} didn't load: "season over → draft" is not checked there now.`] : [])])
       })
       .catch((e: unknown) => {
         if (!silent) setError(e instanceof Error ? e.message : String(e))
