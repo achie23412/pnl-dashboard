@@ -321,6 +321,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/season-board": "season seasonal calendar trends",
   "/gmc-health": "gmc merchant center disapproved disapproval counterfeit feed limit price suggestion google health",
   "/insights": "insights adgain roas per product size colour variant spend clicks google conversions refunds break even take size offline",
+  "/performance": "product performance adgain dashboard cost cv conversion value qty refunds clicks ctr cpc cpa roas 7 14 30 days ber break even trend export csv filters presets columns draft",
   "/google-scaling": "google ads scaling scale budget pmax test campaign exclude exclusions winners winner campaign brand search roas cpc oak ascend sop",
 }
 
@@ -356,6 +357,8 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/product-actions", label: "Product Actions", icon: <AlertIcon /> },
       // Our own Adgain Insights: per product and per size / colour (owner, 21 Dec 2026)
       { href: "/insights", label: "Insights", icon: <PerfIcon /> },
+      // Our own Adgain Dashboard page, with our break-even ROAS (owner, 22 Dec 2026)
+      { href: "/performance", label: "Product Performance", icon: <TrendIcon /> },
       { href: "/price-ladder", label: "Price Ladder", icon: <LadderIcon /> },
       { href: "/google-scaling", label: "Google Ads Scaling", icon: <TrendIcon /> },
     ],

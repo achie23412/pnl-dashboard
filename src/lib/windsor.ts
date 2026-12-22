@@ -1,6 +1,7 @@
 import { SHOPIFY_ACCOUNT_MAP, WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "./constants"
 import type { GoogleAccountFail } from "./google-ads-direct"
 import { withTimeLimit } from "./time-limit"
+import { countryOf, type GoogleDay } from "./performance"
 
 const BASE = "https://connectors.windsor.ai/all"
 
@@ -199,6 +200,37 @@ export async function fetchGoogleVariantRows(dateFrom: string, dateTo: string): 
     byKey.set(key, e)
   }
   return Array.from(byKey.values())
+}
+
+// The same per day and with views, for Product Performance (owner, 22 Dec 2026: "make our own adgain page"). Every size on
+// every day is a big answer, so it isn't put in Vercel's saved copies (over 2 MB those froze, 19 Dec 2026): this server
+// remembers it for 10 minutes, so another store or a product's sizes open without asking Windsor again.
+let variantDays: { key: string; at: number; rows: Promise<(GoogleDay & { store: string })[]> } | null = null
+export const forgetVariantDays = () => { variantDays = null }
+export function fetchGoogleVariantDaily(dateFrom: string, dateTo: string): Promise<(GoogleDay & { store: string })[]> {
+  const key = `${dateFrom}|${dateTo}`
+  if (variantDays?.key === key && Date.now() - variantDays.at < 10 * 60_000) return variantDays.rows
+  const mine = { key, at: Date.now(), rows: readVariantDays(dateFrom, dateTo) }
+  variantDays = mine
+  mine.rows.catch(() => { if (variantDays === mine) variantDays = null }) // a failed read isn't kept
+  return mine.rows
+}
+async function readVariantDays(dateFrom: string, dateTo: string): Promise<(GoogleDay & { store: string })[]> {
+  const rows = await fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "impressions", "conversions"], dateFrom, dateTo)
+  const out: (GoogleDay & { store: string })[] = []
+  for (const r of rows) {
+    const mapping = WINDSOR_ACCOUNT_MAP[r.account_name]
+    if (mapping?.channel !== "Google") continue
+    const offer = String(r.product_item_id || "")
+    const m = offer.match(/^shopify_[a-z]+_(\d+)_(\d+)/i)
+    if (!m) continue
+    out.push({
+      store: mapping.store, productId: m[1], variantId: m[2], country: countryOf(offer), date: String(r.date).slice(0, 10),
+      title: String(r.product_title || "").replace(/\s+\/\s+[^/]+$/, "").trim(),
+      spend: Number(r.spend) || 0, clicks: Number(r.clicks) || 0, impressions: Number(r.impressions) || 0, conversions: Number(r.conversions) || 0,
+    })
+  }
+  return out
 }
 
 // Shopify order id -> order total actually paid (shop currency), order rows only.

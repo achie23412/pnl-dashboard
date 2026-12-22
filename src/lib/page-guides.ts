@@ -738,6 +738,27 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Every day",
     who: "Owner",
   },
+  "/performance": {
+    what: "Our own version of Adgain's Dashboard page, with our break-even ROAS (BER) next to every product. One Google store at a time: what each product cost on Google, what it sold in Shopify, and its ROAS over 7, 14 and 30 days.",
+    steps: [
+      "Pick the store. The dates start on the last 30 whole days, up to yesterday, as in Adgain. The 7, 14 and 30 day columns always end yesterday, whatever dates you pick.",
+      "Number boxes: they count the products in the list, so they change with your filters.",
+      "ROAS = Shopify sales ÷ Google Ads cost. Refunds are never taken off it: they have their own column. Adgain does take them off, so its ROAS is lower for a product with refunds.",
+      "BER = the ROAS a product needs to break even: USAdrop's price per item, the transaction fee and the media buyer fee, on what customers paid for it. Not sold in the period: on its price now. No quote = USAdrop has no price for it yet, so there is no BER. Hover the number to see what it is made of.",
+      "Colours: green = ROAS at or above BER, orange = between 1 and BER, red = under 1. Trend: the line runs from 30 to 14 to 7 days, the dashed line is BER.",
+      "Search by name, product ID or tag. Status, Country and BER filter with one click. Filters adds a minimum or maximum on any number. Presets has ready-made filters (the Drafting System's review list, under or above BER) and keeps your own.",
+      "Click a column name to sort. Columns turns columns on or off; this browser remembers it. Export CSV saves the whole list, or only the ticked products.",
+      "Click the number under Variants to see every size and colour. Take offline makes one size sold out in Shopify.",
+      "Tick products and click Draft to take them offline. It goes through Product Actions: it counts toward the day's feed limit and is read back from Shopify. A product you draft here is never put back live by itself.",
+    ],
+    connects: [
+      { label: "Product Actions", href: "/product-actions", why: "the rules decide there what to draft, raise or fix; a draft from this page uses the same step" },
+      { label: "Insights", href: "/insights", why: "Google's own conversions per product and size, and the size check since live" },
+      { label: "Ready for Quotation", href: "/quotations", why: "a product without a USAdrop price has no BER" },
+    ],
+    when: "Every day",
+    who: "Owner",
+  },
   "/google-scaling": {
     what: "What to do today in each Google store's ad account, following the OAK Media × Ascend scaling SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. The page only advises. You make every change in Google Ads yourself.",
     steps: [
