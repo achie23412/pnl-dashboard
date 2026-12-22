@@ -8,6 +8,7 @@ import { db } from "@/lib/db-client"
 import { CS_PAGES } from "@/lib/cs-access"
 import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest, LIVE_EVENT } from "@/lib/live"
+import { badgeWait } from "@/lib/badge-wait"
 import type { CronState } from "@/lib/cron-health"
 import { useStoreSearch } from "@/lib/use-store-search"
 import { productsFirst } from "@/lib/search-rank"
@@ -741,13 +742,21 @@ export function NavBar() {
         setRole(r)
         // USAdrop Issues: red count of issues waiting on this login (owner: on Keano; supplier: on USAdrop)
         if (r === "owner" || r === "supplier") {
-          const issuesBadge = () => fetch("/api/supplier-issues?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setIssueBadge(Number(j.waiting) || 0) }).catch(() => {})
+          let countedAt = 0
+          const issuesBadge = () => { countedAt = Date.now(); fetch("/api/supplier-issues?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setIssueBadge(Number(j.waiting) || 0) }).catch(() => {}) }
           issuesBadge()
           setInterval(issuesBadge, 120000)
           // Ready for Quotation: products still waiting for USAdrop's quote
-          const quotesBadge = () => fetch("/api/quotations").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setQuoteBadge(Number(j.waiting) || 0) }).catch(() => {})
+          const quotesBadge = () => { countedAt = Date.now(); fetch("/api/quotations").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setQuoteBadge(Number(j.waiting) || 0) }).catch(() => {}) }
           quotesBadge()
           setInterval(quotesBadge, 300000)
+          // Also soon after a save, so the number drops when the work is done (lib/badge-wait.ts; audit, 22 Dec 2026)
+          let recount: ReturnType<typeof setTimeout> | null = null
+          window.addEventListener(LIVE_EVENT, (e) => {
+            const wait = badgeWait((e as CustomEvent).detail?.reason, Date.now(), countedAt)
+            if (wait === null || recount) return
+            recount = setTimeout(() => { recount = null; issuesBadge(); quotesBadge() }, wait)
+          })
         }
         if (r === "cs" || r === "supplier") return
         let badgeAt = 0

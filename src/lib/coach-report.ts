@@ -73,6 +73,9 @@ export async function buildCoachReport(): Promise<CoachReport> {
   const err = rev.error || sp.error || cg.error || ref.error
   if (err) throw new Error(err.message)
   const [rates, fees] = await Promise.all([fetchEurRates(from, lastDay), loadFeeSettings()])
+  // No picture on the backup rates: Kevin and OAK would get other amounts than Home shows. The run counts as failed and
+  // the next one tries again (audit, 22 Dec 2026)
+  if (rates.fallback) throw new Error("Exchange rates not available (ECB rates not read)")
 
   const m = new Map<string, Acc>()
   const get = (s: string, d: string) => {
@@ -173,13 +176,17 @@ export async function slackApi(method: string, body: Record<string, unknown>, js
 let pausedCache: { at: number; on: boolean } | null = null
 export async function slackPaused(): Promise<boolean> {
   if (pausedCache && Date.now() - pausedCache.at < 15000) return pausedCache.on
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", "slack-paused").maybeSingle()
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", "slack-paused").maybeSingle()
+  // Can't be read = paused, and not remembered: a post waits for the next run instead of reaching a supplier you paused
+  // (audit, 22 Dec 2026)
+  if (error) return true
   const on = !!(data?.result as { paused?: boolean } | null)?.paused
   pausedCache = { at: Date.now(), on }
   return on
 }
 export async function setSlackPaused(on: boolean) {
-  await getServiceClient().from("sync_status").upsert({ key: "slack-paused", ran_at: new Date().toISOString(), ok: true, result: { paused: on } }, { onConflict: "key" })
+  const { error } = await getServiceClient().from("sync_status").upsert({ key: "slack-paused", ran_at: new Date().toISOString(), ok: true, result: { paused: on } }, { onConflict: "key" })
+  if (error) throw new Error(`Slack pause not saved: ${error.message}`) // the button says so instead of "paused" (audit, 22 Dec 2026)
   pausedCache = { at: Date.now(), on }
 }
 

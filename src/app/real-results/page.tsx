@@ -3,13 +3,15 @@
 // income per store, every real bill sorted into its department, the result, the split vs the
 // target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
 import { PickBox } from "@/components/motion"
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { STOPPED_STORES } from "@/lib/constants"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
+import { isUserEditing, useLiveReload } from "@/lib/live"
+import { clearDraft, readDraft, saveDraft, savedAfter } from "@/lib/month-draft"
 import {
   DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, lineAmount, parseAmounts, amountsText, scopedDash, notForScope, offForScope, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
@@ -56,22 +58,51 @@ export default function RealResultsPage() {
   useEffect(() => { fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {}) }, [])
   const canEdit = role === "owner"
 
-  const load = useCallback(async (m: string) => {
-    setApi(null); setData(null); setLoadError(null); setMsg(null); setDirty(false); setFromSheet(false)
+  const now = useRef({ month, api, data, dirty })
+  now.current = { month, api, data, dirty }
+  // What you typed and didn't save yet stays in this browser tab, per month (lib/month-draft.ts; audit, 22 Dec 2026)
+  const edited = useRef(false) // really typed: November opens as "Not saved yet" by itself
+  const kept = useRef<MonthData | null>(null) // the draft as it is stored now
+  const [draftNote, setDraftNote] = useState<"back" | "older" | null>(null)
+
+  // silent = live reload: nothing is cleared, a failed read keeps what is on screen, and never over unsaved typing
+  const load = useCallback(async (m: string, silent = false) => {
+    const typing = () => silent && (now.current.dirty || isUserEditing())
+    if (typing()) return
+    if (!silent) { setApi(null); setData(null); setLoadError(null); setMsg(null); setDirty(false); setFromSheet(false); setDraftNote(null); edited.current = false }
     try {
       const j = (await fetch(`/api/real-results?month=${m}`).then((r) => r.json())) as Api & { error?: string }
-      if (!j.month) throw new Error(j.error || "no answer")
-      setApi(j)
+      if (now.current.month !== m || typing()) return // another month was picked, or you started typing meanwhile
+      // j.error = the saved month could not be read: that is not an empty month
+      if (!j.month || j.error) throw new Error(j.error || "no answer")
+      if (silent && j.autoError && now.current.api?.auto && !now.current.api.autoError) return
+      setApi(j); setLoadError(null)
       if (j.saved) setData(j.saved.data)
       else if (m === "2026-11") { setData(november2026()); setFromSheet(true); setDirty(true) }
       else setData(emptyMonth(j.prev))
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e))
+      if (!silent && now.current.month === m) setLoadError(e instanceof Error ? e.message : String(e))
     }
   }, [])
   useEffect(() => { load(month) }, [month, load])
+  // Not on the 3-minute tick: a save, a data sync, coming back to the tab or a newer answer is enough (audit, 22 Dec 2026)
+  useLiveReload((reason) => (reason === "tick" ? undefined : load(month, true)))
 
-  const change = (fn: (d: MonthData) => MonthData) => { setData((d) => (d ? fn(d) : d)); setDirty(true); setMsg(null) }
+  useEffect(() => {
+    if (!edited.current || !api || !data || data === kept.current) return
+    kept.current = data
+    saveDraft(sessionStorage, api.month, data, new Date().toISOString())
+  }, [data, api])
+  useEffect(() => {
+    if (!canEdit || !api || edited.current) return
+    const d = readDraft<MonthData>(sessionStorage, api.month)
+    if (!d) return
+    edited.current = true
+    kept.current = d.data
+    setData(d.data); setDirty(true); setDraftNote(savedAfter(d.at, api.saved?.updated_at) ? "older" : "back")
+  }, [api, canEdit])
+
+  const change = (fn: (d: MonthData) => MonthData) => { edited.current = true; setData((d) => (d ? fn(d) : d)); setDirty(true); setMsg(null) }
   const auto = api?.auto || null
   // Store filter: left-out stores drop their income and their own costs (ads, COGS, refunds, fees);
   // shared bills are split by income share. Editing is off while filtered (amounts shown are a part).
@@ -87,7 +118,13 @@ export default function RealResultsPage() {
     try {
       const j = await fetch("/api/real-results", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ month, data }) }).then((r) => r.json())
       if (j.error) throw new Error(j.error)
-      setDirty(false); setFromSheet(false)
+      // Typed more while it was saving, or picked another month: that part stays "Not saved yet"
+      if (now.current.month !== month) { clearDraft(sessionStorage, month); return }
+      if (now.current.data === data) {
+        clearDraft(sessionStorage, month)
+        edited.current = false
+        setDirty(false); setFromSheet(false); setDraftNote(null)
+      }
       setMsg({ ok: true, text: "Saved." })
     } catch (e) {
       setMsg({ ok: false, text: `Couldn't save: ${e instanceof Error ? e.message : String(e)}` })
@@ -135,7 +172,15 @@ export default function RealResultsPage() {
 
       {loadError && <Notice tone="error">Couldn&apos;t load Real Results: {loadError}</Notice>}
       {api?.tableMissing && <Notice tone="warning">Saving is off until the table exists: run supabase/real-results.sql once in Supabase → SQL editor.</Notice>}
-      {api?.autoError && <Notice tone="warning">Couldn&apos;t read the dashboard numbers for this month: {api.autoError}. Bills you type still count.</Notice>}
+      {api?.autoError && <Notice tone="warning">{api.auto ? `${api.autoError}.` : `Couldn't read the dashboard numbers for this month: ${api.autoError}. Bills you type still count.`}</Notice>}
+      {draftNote && (
+        <Notice tone={draftNote === "older" ? "warning" : "info"}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{draftNote === "older" ? "What you typed before is back, but this month was saved on another screen after that: Save month replaces it." : "What you typed for this month is back. Press Save month to keep it."}</span>
+            <Button size="sm" onClick={() => { clearDraft(sessionStorage, month); load(month) }}>Throw away</Button>
+          </div>
+        </Notice>
+      )}
       {fromSheet && <Notice tone="info">November is loaded from your Google Sheet, with every bill sorted into the right department (see the notes on the moved lines). Press Save month to keep it.</Notice>}
       {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
       {!canEdit && role && <Notice tone="info">View only: the Owner fills in this page.</Notice>}
@@ -370,6 +415,7 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
       placeholder={placeholder}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => {
+        if (text === value) { setBad(false); return } // nothing typed: not "Not saved yet"
         if (!text.trim()) { setBad(false); onCommit(null); return }
         const v = parseAmounts(text)
         if (!v) { setBad(true); return }

@@ -10,6 +10,8 @@ import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } f
 import type { EurRates } from "@/lib/currency"
 import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
+import { ordersWithVisits, visitDays } from "@/lib/cvr"
+import { failedRead } from "@/lib/failed-read"
 import { UnpaidCogsBanner } from "@/components/UnpaidCogsBanner"
 import { UnpaidOrdersModal, daysWaiting } from "@/components/UnpaidOrdersModal"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
@@ -19,7 +21,7 @@ import { DatePicker } from "@/components/DatePicker"
 import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
-import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Badge, Button, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
 import { storeReasons, COGS_TARGET, COGS_TARGET_STORES, type ProductSpend, type ReasonPeriod, type StoreReasons, type SoldProduct } from "@/lib/store-reasons"
 import type { StoreChanges } from "@/lib/change-effects"
@@ -50,6 +52,7 @@ interface StoreRow {
   orders: number
   sessions: number | null
   cvr: number | null
+  cvrOrders: number // orders of the days with visits: the ones CVR counts (lib/cvr.ts)
   spend: number
   roas: number
   cogs: number
@@ -99,7 +102,7 @@ export default function DailyReportPage() {
   const [spend, setSpend] = useState<SpendRow[]>([])
   const [cogs, setCogs] = useState<CogsRow[]>([])
   const [refunds, setRefunds] = useState<RefundRow[]>([])
-  const [sessions, setSessions] = useState<{ store: string; sessions: number }[]>([])
+  const [sessions, setSessions] = useState<{ store: string; date: string; sessions: number }[]>([])
   const [adPerf, setAdPerf] = useState<AdPerfRow[]>([])
   // "Why each store did this": the same store's days before (at least 7) and where the Google spend went
   const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
@@ -158,6 +161,11 @@ export default function DailyReportPage() {
   const feeSettings = useFeeSettings()
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [loading, setLoading] = useState(true)
+  // A failed read shows this line instead of "No data", and no numbers: the ones on screen can be another day's
+  // (audit, 22 Dec 2026)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [visitsError, setVisitsError] = useState<string | null>(null) // only the visits failed: the rest of the page is right
+  const shown = useRef("") // the dates whose numbers are on screen
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [now, setNow] = useState(new Date())
   // Bumped when a new hourly refresh lands, so the open page reloads its numbers by itself
@@ -199,7 +207,9 @@ export default function DailyReportPage() {
   // when they were read for the same dates (lib/keep-rates.ts, audit 20 Dec 2026)
   const goodRates = useRef<GoodRates>(null)
   const goodBaseRates = useRef<GoodRates>(null)
-  async function load(silent: boolean) {
+  async function load(live: boolean) {
+    const range = `${from}|${to}`
+    const silent = live && shown.current === range // other dates than on screen: never silently under the new date
     const seq = ++loadSeq.current
     const stale = () => seq !== loadSeq.current // the date range changed meanwhile
     if (!silent) setLoading(true)
@@ -210,7 +220,11 @@ export default function DailyReportPage() {
       supabase.from("refunds").select("*").gte("date", from).lte("date", to).limit(20000),
       supabase.from("daily_sessions").select("store,sessions,date").gte("date", from).lte("date", to).limit(20000),
     ])
-    if (stale() || (silent && res.some((r) => r.error))) return
+    if (stale()) return
+    const failed = failedRead({ Revenue: res[0], "Ad spend": res[1], COGS: res[2], Refunds: res[3] })
+    const noVisits = res[4].error?.message ?? null
+    if (silent && (failed || noVisits)) { setLoading(false); return }
+    if (failed) { shown.current = ""; setUdOrders(null); setLoadError(failed); setLoading(false); return }
     const [{ data: rev }, { data: sp }, { data: cg }, { data: ref }, { data: ses }] = res
     const kept = keepGoodRates(goodRates.current, `${from}|${to}`, await fetchEurRates(from, to))
     if (stale()) return
@@ -223,6 +237,9 @@ export default function DailyReportPage() {
     setRefunds(dropStopped(ref as RefundRow[]))
     setSessions(dropStopped(((ses as { store: string; sessions: number; date: string }[]) || [])))
     setRates(newRates)
+    setVisitsError(noVisits)
+    setLoadError(null)
+    shown.current = range
     // Actual supplier cost of the orders placed in these days (ShipGoods, per order). Longer than
     // 31 days: the saved daily COGS is used instead (ShipGoods would take too long).
     if (!silent) setOrderCogs(null)
@@ -299,7 +316,7 @@ export default function DailyReportPage() {
           .then((d) => { if (d && !stale()) setPrevChanges(d.changes || []) })
           .catch(() => {})
       : Promise.resolve(setPrevChanges([]))
-    if (!silent) setLoading(false)
+    setLoading(false)
     await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad, prevLoad, soldLoad])
   }
 
@@ -356,7 +373,8 @@ export default function DailyReportPage() {
       // CVR = orders ÷ human sessions (bots excluded), from Shopify Analytics
       const ses = sessions.filter((r) => r.store === s)
       const storeSessions = ses.length ? ses.reduce((sum, r) => sum + r.sessions, 0) : null
-      const cvr = storeSessions && storeSessions > 0 ? (totalOrders / storeSessions) * 100 : null
+      const cvrOrders = ordersWithVisits(rev, visitDays(ses)) // only days with visits, like Home (audit, 22 Dec 2026)
+      const cvr = storeSessions && storeSessions > 0 ? (cvrOrders / storeSessions) * 100 : null
 
       const spendByChannel: Record<string, number> = {}
       for (const r of sp) {
@@ -364,7 +382,7 @@ export default function DailyReportPage() {
         spendByChannel[ch] = (spendByChannel[ch] || 0) + r.spend
       }
 
-      return { store: s, revenue: totalRevEur, orders: totalOrders, sessions: storeSessions, cvr, spend: totalSpend, roas, cogs: totalCogs, refunds: Math.round(totalRefund), profit, txnFee, mbFee, cogsPending, spendByChannel }
+      return { store: s, revenue: totalRevEur, orders: totalOrders, sessions: storeSessions, cvr, cvrOrders, spend: totalSpend, roas, cogs: totalCogs, refunds: Math.round(totalRefund), profit, txnFee, mbFee, cogsPending, spendByChannel }
     }).filter((s) => (s.revenue > 0 || s.spend > 0) && passes(fStore, s.store))
   }, [revenue, spend, cogs, refunds, sessions, rates, date, orderCogs, feeSettings, fStore])
 
@@ -383,7 +401,7 @@ export default function DailyReportPage() {
     // Total CVR only over stores that have session data
     const withSessions = storeRows.filter((s) => s.sessions !== null)
     const totalSessions = withSessions.reduce((a, s) => a + (s.sessions || 0), 0)
-    const ordersWithSessions = withSessions.reduce((a, s) => a + s.orders, 0)
+    const ordersWithSessions = withSessions.reduce((a, s) => a + s.cvrOrders, 0)
     return {
       ...r,
       roas: r.spend > 0 ? r.revenue / r.spend : 0,
@@ -423,7 +441,7 @@ export default function DailyReportPage() {
     setRange(move(from), move(to))
   }
   const rangeLabel = oneDay ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)} (${nDays} days)`
-  const hasData = !loading && storeRows.length > 0
+  const hasData = !loading && !loadError && storeRows.length > 0
   const adRows = adPerf.filter((r) => passes(fStore, r.store))
   // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
   // billed. Not paid = USAdrop orders without an invoice. "With tracking" = fulfilled in Shopify; USAdrop ships only after payment.
@@ -477,7 +495,7 @@ export default function DailyReportPage() {
     const localDate = getLocalDate(tz)
     const notQuoted = unpaidOf(s.store)
     return storeReasons({
-      now: { days: nDays, revenue: s.revenue, orders: s.orders, spend: s.spend, sessions: s.sessions, ...sum(adRows.filter((r) => r.store === s.store)) },
+      now: { days: nDays, revenue: s.revenue, orders: s.orders, spend: s.spend, sessions: s.sessions, cvrOrders: s.cvrOrders, ...sum(adRows.filter((r) => r.store === s.store)) },
       base: b,
       baseLabel: `the ${base?.days ?? Math.max(7, nDays)} days before`,
       cogs: s.cogs,
@@ -525,9 +543,10 @@ export default function DailyReportPage() {
         { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x` : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined },
         {
           label: "Not quoted yet",
-          value: udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.unpaid),
+          value: loadError ? "—" : udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.unpaid),
           color: udOrders && cogsPaid.unpaid > 0 ? "var(--orange)" : udOrders && cogsPaid.total > 0 ? "var(--green)" : undefined,
-          sub: udOrders === null ? "Loading USAdrop orders…"
+          sub: loadError ? "Not loaded"
+            : udOrders === null ? "Loading USAdrop orders…"
             : cogsPaid.total === 0 ? "No USAdrop orders in this period"
             : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders quoted or billed: COGS final`
             : `of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final`,
@@ -594,8 +613,16 @@ export default function DailyReportPage() {
 
       {loading ? (
         <Loading>Loading the daily report…</Loading>
+      ) : loadError ? (
+        <Notice tone="error">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>Couldn&apos;t load the numbers for {rangeLabel}: {loadError}.</span>
+            <Button size="sm" onClick={() => load(false)}>Try again</Button>
+          </div>
+        </Notice>
       ) : (
         <div className="space-y-4">
+          {visitsError && <Notice tone="warning">Couldn&apos;t load the visits ({visitsError}), so CVR is not shown.</Notice>}
           {storeRows.length === 0 ? (
             <EmptyState title={`No data for ${rangeLabel}`}>The numbers for this date may not be in yet. The data refreshes every hour.</EmptyState>
           ) : (
@@ -639,7 +666,7 @@ export default function DailyReportPage() {
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{fmt(s.revenue)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.orders}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders > 0 ? "var(--text)" : "var(--text-dim)" }}>{s.orders > 0 ? fmt(s.revenue / s.orders) : "—"}</td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={s.sessions !== null ? `${s.orders} orders ÷ ${s.sessions.toLocaleString("en-IE")} visits by real people` : "No visit data for this day yet"}>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={s.sessions !== null ? `${s.cvrOrders} orders ÷ ${s.sessions.toLocaleString("en-IE")} visits by real people` : "No visit data for this day yet"}>
                             {s.cvr !== null ? `${s.cvr.toFixed(2)}%` : "—"}
                             {s.sessions !== null && <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }}>{s.sessions.toLocaleString("en-IE")} sess.</span>}
                           </td>

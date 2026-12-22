@@ -38,6 +38,7 @@ const toResponse = (e: Entry) => new Response(e.body, { status: e.status, header
 export function clearFetchCache() {
   gen++
   cache.clear()
+  inflight.clear() // a read that started before the save isn't shared with the reload after it (audit, 22 Dec 2026)
   total = 0
 }
 

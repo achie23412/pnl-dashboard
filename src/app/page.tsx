@@ -16,12 +16,16 @@ import { StoreComparison } from "@/components/StoreComparison"
 import { DailyTable } from "@/components/DailyTable"
 import { RoasAlertDetail } from "@/components/RoasAlertDetail"
 import { More } from "@/components/Section"
+import { Button, Notice } from "@/components/ui"
 import {
   SpendByChannelChart,
   RevenueByStoreChart,
   SpendByAccountChart,
 } from "@/components/Charts"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
+import { missingCogs, missingPerStore } from "@/lib/missing-cogs"
+import { ordersWithVisits, visitDays } from "@/lib/cvr"
+import { failedRead } from "@/lib/failed-read"
 import { STORE_COLORS, CHANNEL_COLORS, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate, mediaBuyerRateNow } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -63,6 +67,7 @@ type RoasAlert = {
   severity: "loss" | "thin" | "ok"
   recentFrom: string
   baselineFrom: string
+  cogsMissing: boolean // orders without a supplier cost in these days: the break-even is too low
 }
 
 // loss = last 3 days below break-even ROAS (losing money)
@@ -92,6 +97,10 @@ export default function Dashboard() {
   const [includeTxnFees, setIncludeTxnFees] = useState(true)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [sessions, setSessions] = useState<SessionsRow[]>([])
+  // A failed first read shows this line instead of €0 (audit, 22 Dec 2026); later failed reloads keep the good numbers
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [visitsError, setVisitsError] = useState<string | null>(null) // only the visits failed: the rest of the page is right
+  const goodNumbers = useRef(false) // a good read is on screen
   // Details always visible — no toggle needed
 
   useEffect(() => {
@@ -123,11 +132,12 @@ export default function Dashboard() {
       setLastRefresh(cached.lr)
       setRates(cached.rt)
       if (!cached.rt.fallback) goodRates.current = { key: ratesKey(cached.rev, cached.cg), rates: cached.rt }
+      goodNumbers.current = true
       setLoading(false)
       return
     }
 
-    if (!silent) setLoading(true)
+    if (!silent) { setLoadError(null); setLoading(true) }
     const results = await Promise.all([
       supabase.from("daily_revenue").select("*").order("date"),
       supabase.from("daily_spend").select("*").order("date"),
@@ -136,7 +146,10 @@ export default function Dashboard() {
       supabase.from("daily_sessions").select("*").order("date"),
       supabase.from("refunds").select("date,store,amount").order("date"),
     ])
-    if (silent && results.some((r) => r.error)) return
+    const failed = failedRead({ Revenue: results[0], "Ad spend": results[1], COGS: results[2], Refunds: results[5] })
+    const noVisits = results[4].error?.message ?? null
+    if (goodNumbers.current && (failed || noVisits)) return
+    if (failed) { setLoadError(failed); setLoading(false); return }
     const [{ data: rev }, { data: sp }, { data: cg }, { data: log }, { data: ses }, { data: ref }] = results
     // Stopped stores (Blinky) count until their stop date, then drop out
     const revRows = dropStopped(rev as RevenueRow[])
@@ -151,14 +164,18 @@ export default function Dashboard() {
     goodRates.current = kept.last
     const rt = kept.rates
 
-    setCache("hub-data", { rev: revRows, sp: spRows, cg: cogsRows, ses: sesRows, ref: refRows, lr, rt })
+    // Never kept for coming back to this page when a read failed (audit, 22 Dec 2026)
+    if (!results.some((r) => r.error)) setCache("hub-data", { rev: revRows, sp: spRows, cg: cogsRows, ses: sesRows, ref: refRows, lr, rt })
     setSessions(sesRows)
     setRevenue(revRows)
     setSpend(spRows)
     setCogs(cogsRows)
     setRefunds(refRows)
-    setLastRefresh(lr)
+    if (!results[3].error) setLastRefresh(lr)
     setRates(rt)
+    setVisitsError(noVisits)
+    setLoadError(null)
+    goodNumbers.current = true
     setLoading(false)
   }
 
@@ -173,12 +190,17 @@ export default function Dashboard() {
   // COGS like the Daily Report: what the supplier (ShipGoods bill or USAdrop quote) costs for the orders placed
   // that day (per store, store's local day), orders it hasn't priced at the day's or store's average. Read for the last 31 days of
   // the selected range; older days keep the saved daily COGS.
-  const [orderCogsDay, setOrderCogsDay] = useState<{ store: string; date: string; cogs_usd: number; priced: number; pending: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }[]>([])
+  const [orderCogsDay, setOrderCogsDay] = useState<{ store: string; date: string; cogs_usd: number; priced: number; pending: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number; usadrop?: number; unpaid?: number }[]>([])
+  // Which dates' supplier costs are read, and if that worked: only then the orders without a cost can be counted
+  const [supplierRead, setSupplierRead] = useState<{ url: string; ok: boolean } | null>(null)
+  const ordersAt = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of revenue) m.set(`${r.store}|${r.date}`, (m.get(`${r.store}|${r.date}`) || 0) + r.orders)
+    return m
+  }, [revenue])
   const cogsEur = useMemo(() => {
     const base = cogs.map((r) => ({ ...r, cogs: toEur(r.cogs, COGS_CURRENCY, r.date, rates) }))
     if (!orderCogsDay.length) return base
-    const ordersAt = new Map<string, number>()
-    for (const r of revenue) ordersAt.set(`${r.store}|${r.date}`, (ordersAt.get(`${r.store}|${r.date}`) || 0) + r.orders)
     // Unbilled orders at the day's average billed cost (store average when nothing is billed yet), never at €0.
     // Same function as the Daily Report (src/lib/cogs-estimate.ts).
     const supplier = orderCogsDayEur(orderCogsDay, ordersAt, rates)
@@ -186,7 +208,7 @@ export default function Dashboard() {
       ...base.filter((r) => !supplier.has(`${r.store}|${r.date}`)),
       ...Array.from(supplier.entries()).map(([k, v]) => ({ store: k.split("|")[0], date: k.split("|")[1], cogs: v.cogs })),
     ]
-  }, [cogs, rates, orderCogsDay, revenue])
+  }, [cogs, rates, orderCogsDay, ordersAt])
   const refundsEur = useMemo(
     () => refunds.map((r) => ({ ...r, amount: toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates) })),
     [refunds, rates],
@@ -208,18 +230,20 @@ export default function Dashboard() {
   const cmpTitle = live ? "Full days only: today is still running, so it is not in the comparison" : undefined
 
   // Supplier order costs (ShipGoods / USAdrop) per store per day for the last 31 days of the range (same source as Daily Report)
-  const cogsRange = (from: string, to: string) => {
+  const cogsStart = (from: string, to: string) => {
     const from31 = new Date(Date.parse(to) - 30 * 86400000).toISOString().slice(0, 10)
-    return `/api/order-cogs?from=${from > from31 ? from : from31}&to=${to}&by=day`
+    return from > from31 ? from : from31
   }
+  const cogsRange = (from: string, to: string) => `/api/order-cogs?from=${cogsStart(from, to)}&to=${to}&by=day`
   const cogsUrl = useRef("")
   cogsUrl.current = cogsRange(dateFrom, dateTo)
   useEffect(() => {
     let live = true
-    fetch(cogsRange(dateFrom, dateTo))
-      .then((r) => (r.ok ? r.json() : { rows: [] }))
-      .then((d) => live && setOrderCogsDay(dropStopped(d.rows || [])))
-      .catch(() => {})
+    const url = cogsRange(dateFrom, dateTo)
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : { rows: [], error: `HTTP ${r.status}` }))
+      .then((d) => { if (live) { setOrderCogsDay(dropStopped(d.rows || [])); setSupplierRead({ url, ok: !d.error || !!d.stale }) } })
+      .catch(() => { if (live) setSupplierRead({ url, ok: false }) })
     return () => {
       live = false
     }
@@ -231,9 +255,24 @@ export default function Dashboard() {
     const url = cogsUrl.current
     return fetch(url)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.rows && !(d.error && !d.stale) && cogsUrl.current === url) setOrderCogsDay(dropStopped(d.rows)) })
+      .then((d) => { if (d?.rows && !(d.error && !d.stale) && cogsUrl.current === url) { setOrderCogsDay(dropStopped(d.rows)); setSupplierRead({ url, ok: true }) } })
       .catch(() => {})
   })
+
+  // Orders without a supplier cost yet count €0 in the profit: how many, per store and day, for the lines below (audit,
+  // 22 Dec 2026). Supplier costs are read for the last 31 days of the range at most, so the count covers those days.
+  const supplierState = supplierRead?.url !== cogsRange(dateFrom, dateTo) ? "loading" : supplierRead.ok ? "ok" : "failed"
+  const missingOn = useMemo(() => {
+    const supplier = orderCogsDayEur(orderCogsDay, ordersAt, rates)
+    const savedDays = new Set(cogs.map((r) => `${r.store}|${r.date}`))
+    return (from: string, to: string) => missingCogs({ ordersAt, supplier, unpaid: orderCogsDay, savedDays, from, to })
+  }, [orderCogsDay, ordersAt, rates, cogs])
+  const missingBy = useMemo(
+    () => (supplierState === "ok" ? missingPerStore(missingOn(cogsStart(dateFrom, dateTo), dateTo)) : {}),
+    [supplierState, missingOn, dateFrom, dateTo],
+  )
+  const missingN = Object.entries(missingBy).reduce((n, [s, v]) => n + (store === "Overall" || s === store ? v : 0), 0)
+  const missingDays = cogsStart(dateFrom, dateTo) > dateFrom ? " in the last 31 days" : ""
 
   const filtered = useMemo(() => {
     const inRange = (d: string) => d >= dateFrom && d <= dateTo
@@ -260,6 +299,7 @@ export default function Dashboard() {
     cg: typeof filtered.cogs,
     ses: typeof filtered.sessions,
     ref: typeof filtered.refunds,
+    cogsOpen = false, // orders without a supplier cost yet, or the supplier costs could not be read
   ): KPIData {
     const totalRevenue = rev.reduce((s, r) => s + r.revenue, 0)
     const totalOrders = rev.reduce((s, r) => s + r.orders, 0)
@@ -291,11 +331,8 @@ export default function Dashboard() {
     // Revenue is gross (order rows only); refunds are subtracted here.
     const profit = totalRevenue - totalRefundAmount - totalSpend - totalCogs - txnFees - mediaBuyerFees
 
-    const sessionDays = new Set(ses.map((r) => `${r.date}|${r.store}`))
     const totalSessions = ses.reduce((s, r) => s + r.sessions, 0)
-    const ordersWithSessions = rev
-      .filter((r) => sessionDays.has(`${r.date}|${r.store}`))
-      .reduce((s, r) => s + r.orders, 0)
+    const ordersWithSessions = ordersWithVisits(rev, visitDays(ses))
 
     const cogsPercent = totalRevenue > 0 ? (totalCogs / totalRevenue) * 100 : 0
     let weightedTxnRate = 0
@@ -308,10 +345,8 @@ export default function Dashboard() {
     const be = breakEvenRoas(cogsPercent / 100, weightedTxnRate, mbRate)
     const breakevenRoas = Number.isFinite(be) ? be : 0
 
-    const cogsConfidence: CogsConfidence =
-      actualCogs > 0 && estCogs === 0 ? "actual"
-      : actualCogs > 0 && estCogs > 0 ? "partial"
-      : "estimated"
+    // "Partial" next to COGS while orders have no supplier cost yet; nothing is estimated since 12 Dec (audit, 22 Dec 2026)
+    const cogsConfidence: CogsConfidence = cogsOpen ? "partial" : "actual"
 
     return {
       revenue: totalRevenue,
@@ -334,8 +369,8 @@ export default function Dashboard() {
   }
 
   const kpi = useMemo(
-    () => computeKPI(filtered.revenue, filtered.spend, filtered.cogs, filtered.sessions, filtered.refunds),
-    [filtered, includeTxnFees, rates, feeSettings],
+    () => computeKPI(filtered.revenue, filtered.spend, filtered.cogs, filtered.sessions, filtered.refunds, missingN > 0 || supplierState === "failed"),
+    [filtered, includeTxnFees, rates, feeSettings, missingN, supplierState],
   )
 
   const prevKpi = useMemo((): KPIData | null => {
@@ -422,6 +457,7 @@ export default function Dashboard() {
     const refundByDate = new Map<string, number>()
     for (const r of f.refunds) refundByDate.set(r.date, (refundByDate.get(r.date) || 0) + r.amount)
 
+    const withVisits = visitDays(f.sessions) // CVR counts only orders of stores whose visits are in, like the CVR card
     const sessionsByDate = new Map<string, number>()
     for (const r of f.sessions) sessionsByDate.set(r.date, (sessionsByDate.get(r.date) || 0) + r.sessions)
 
@@ -467,7 +503,7 @@ export default function Dashboard() {
           profit: Math.round(rev.revenue - refAmt - sp - totalCog - dayTxn),
           isToday: date === todayStr,
           sessions: ses ?? null,
-          cvr: ses && ses > 0 ? (rev.orders / ses) * 100 : null,
+          cvr: ses && ses > 0 ? (ordersWithVisits(f.revenue.filter((x) => x.date === date), withVisits) / ses) * 100 : null,
           fees: Math.round(dayTxn),
           beRoas: Number.isFinite(be) ? be : null,
         }
@@ -526,12 +562,13 @@ export default function Dashboard() {
         recentRoas < breakevenRoas ? "loss" : recentRoas < breakevenRoas * 1.2 ? "thin" : "ok"
       alerts.push({
         store: s, recentRoas, baselineRoas, breakevenRoas, severity, recentFrom, baselineFrom,
+        cogsMissing: (missingPerStore(missingOn(baselineFrom, dayStr(1)))[s] || 0) > 0,
         drop: ((baselineRoas - recentRoas) / baselineRoas) * 100,
       })
     }
     const rank = { loss: 0, thin: 1, ok: 2 }
     return alerts.sort((a, b) => rank[a.severity] - rank[b.severity])
-  }, [revenueEur, spendEur, cogsEur, store, todayStr, rates, feeSettings])
+  }, [revenueEur, spendEur, cogsEur, store, todayStr, rates, feeSettings, missingOn])
 
   // Dismissed alerts stay hidden for the rest of the day; they come back tomorrow if the drop is still there.
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([])
@@ -674,8 +711,16 @@ export default function Dashboard() {
           </div>
           <span className="text-[11.5px] font-medium uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>Loading…</span>
         </div>
+      ) : loadError ? (
+        <Notice tone="error">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>Couldn&apos;t load the numbers: {loadError}.</span>
+            <Button size="sm" onClick={() => load()}>Try again</Button>
+          </div>
+        </Notice>
       ) : (
         <>
+          {visitsError && <Notice tone="warning">Couldn&apos;t load the visits ({visitsError}), so CVR is not shown.</Notice>}
           {rates.fallback && (
             <div
               className="rounded-xl px-4 py-2.5 mb-4 flex items-center gap-2"
@@ -737,7 +782,7 @@ export default function Dashboard() {
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ background: tone.color }} />
                     <span className="text-[14px] flex-1 min-w-0" style={{ color: "var(--text)" }} title={`Last 3 days ${a.recentRoas.toFixed(2)}x, the 7 days before ${a.baselineRoas.toFixed(2)}x, break-even ${be}`}>
                       {storeLabel(a.store)}: ROAS down {a.drop.toFixed(0)}% to {a.recentRoas.toFixed(2)}x
-                      <span style={{ color: "var(--text-dim)" }}> · {tone.label} (break-even {be})</span>
+                      <span style={{ color: "var(--text-dim)" }}> · {tone.label} (break-even {be}{a.cogsMissing ? ", COGS not complete" : ""})</span>
                     </span>
                     <span className="shrink-0 text-[12.5px] flex items-center gap-1" style={{ color: "#64b5ff" }}>
                       {isOpen ? "Hide" : "Why?"}
@@ -790,6 +835,11 @@ export default function Dashboard() {
                 Compare stores
               </div>
               <StoreComparison stores={storeKPIs} change={"change" in trendSplits.profit ? trendSplits.profit.change : undefined} />
+              {missingN > 0 && (
+                <div className="text-[12px] mt-2" style={{ color: "var(--orange)" }} title="These orders count €0, so the profit of these stores is too high until the supplier quotes or bills them">
+                  No supplier cost yet{missingDays} (counted €0): {storeKPIs.filter((s) => missingBy[s.store]).map((s) => `${storeLabel(s.store)} ${missingBy[s.store]}`).join(" · ")}
+                </div>
+              )}
             </div>
           )}
 
@@ -813,8 +863,10 @@ export default function Dashboard() {
           <div className="flex flex-col items-center gap-1 text-[10.5px] py-3" style={{ color: "var(--text-dim)" }}>
             <div>
               All amounts in EUR
-              {kpi.estCogs > 0 && (
-                <span style={{ color: "var(--orange)" }}> · Some COGS are missing (no real supplier cost yet)</span>
+              {supplierState === "loading" && " · Loading supplier costs…"}
+              {supplierState === "failed" && <span style={{ color: "var(--orange)" }}> · Supplier costs not fully loaded: COGS may be incomplete</span>}
+              {missingN > 0 && (
+                <span style={{ color: "var(--orange)" }}> · {missingN} order{missingN === 1 ? "" : "s"}{missingDays} {missingN === 1 ? "has" : "have"} no supplier cost yet (counted €0)</span>
               )}
             </div>
             <More label="How amounts are converted">

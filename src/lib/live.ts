@@ -6,6 +6,7 @@
 // Pages subscribe with useLiveReload(reload). The reload must be SILENT: no loading spinner, no reset of
 // filters, selections, open rows or form input; just swap in the new data when it arrives.
 import { useEffect, useRef } from "react"
+import { reloadQueue } from "@/lib/reload-queue"
 
 export const LIVE_EVENT = "pnl-live"
 // change = something was just saved in the dashboard (this tab or another open tab)
@@ -59,22 +60,13 @@ export function useLiveReload(reload: (reason: LiveReason) => unknown, enabled =
   ref.current = reload
   useEffect(() => {
     if (!enabled) return
-    let running = false
-    const on = (e: Event) => {
-      if (running) return // the previous reload is still busy: skip this one
-      running = true
-      const reason = ((e as CustomEvent).detail?.reason || "tick") as LiveReason
-      Promise.resolve()
-        .then(() => ref.current(reason))
-        .catch(() => {})
-        .finally(() => {
-          running = false
-        })
-    }
+    const queue = reloadQueue((reason) => ref.current(reason)) // a save during a busy reload runs one more after it
+    const on = (e: Event) => queue.run(((e as CustomEvent).detail?.reason || "tick") as LiveReason)
     listeners++
     window.addEventListener(LIVE_EVENT, on)
     return () => {
       listeners--
+      queue.stop()
       window.removeEventListener(LIVE_EVENT, on)
     }
   }, [enabled])

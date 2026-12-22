@@ -2,13 +2,15 @@
 // Profit & Loss in the exact model of the Ascend "Profit Sheet" (Setup / month tabs / Year Overview):
 // PROFIT = Gross Revenue − Refunds − Cost of Goods − Ad Spend − Media Buyer Fee − Transaction Fee
 // Filled from the dashboard's own data instead of typing it in by hand.
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { db } from "@/lib/db-client"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar } from "@/components/PillSelect"
 import { DatePicker } from "@/components/DatePicker"
 import { RangeButtons } from "@/components/RangeButtons"
 import { getDateRange } from "@/lib/date-range"
+import { comparePeriod } from "@/lib/compare-period"
+import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
@@ -102,6 +104,7 @@ export default function ProfitLossPage() {
   // USAdrop orders of the chosen days without a quote yet (owner, 14 Dec 2026: "add warning"): their unpriced items
   // count $0, so COGS is too low and profit too high until USAdrop quotes or bills them
   const [openCogs, setOpenCogs] = useState<{ store: string; date: string; order: string; unquoted: number }[] | null>(null)
+  const goodRates = useRef<GoodRates>(null) // the last ECB rates that did load, for a reload whose rate download fails
 
   // silent = live reload: a failed reload keeps the numbers on screen and shows no error
   const load = async (silent = false) => {
@@ -114,9 +117,15 @@ export default function ProfitLossPage() {
       ])
       const err = rev.error || sp.error || cg.error || ref.error
       if (err) throw new Error(err.message)
+      // Rates first, then rows and rates together: the amounts were drawn with the backup rates for a moment on every
+      // open, and a failed rate download replaced good rates without a word (audit, 22 Dec 2026)
+      const day = localDay()
+      const rt = keepGoodRates(goodRates.current, `2026-09-01|${day}`, await fetchEurRates("2026-09-01", day))
+      goodRates.current = rt.last
+      setRates(rt.rates)
       // Stopped stores (Blinky) count until their stop date, then drop out
       setRaw({ rev: dropStopped(rev.data as Raw["rev"]), sp: dropStopped(sp.data as Raw["sp"]), cg: dropStopped(cg.data as Raw["cg"]), ref: dropStopped(ref.data as Raw["ref"]) })
-      setRates(await fetchEurRates("2026-09-01", localDay()))
+      setError(null) // a good reload clears the red line of a failed first load (audit, 22 Dec 2026)
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     }
@@ -125,7 +134,6 @@ export default function ProfitLossPage() {
   useEffect(() => {
     load()
   }, [])
-  useLiveReload(() => load(true))
 
   // Per store per day, in EUR
   const byStoreDay = useMemo(() => {
@@ -200,23 +208,31 @@ export default function ProfitLossPage() {
   // A calendar month compares with the same days of the month before (1–8 Dec vs 1–8 Nov)
   const period = preset === "this_month" || preset === "last_month" ? "month" : preset
   const nDays = dayCount(from, to)
-  const pTo = addDays(from, -1)
-  const pFrom = period === "month" ? `${pTo.slice(0, 7)}-01` : addDays(from, -nDays)
-  // A month compares with the same days of last month (1–8 Dec vs 1–8 Nov)
-  const pToCapped = period === "month" ? (addDays(pFrom, nDays - 1) < pTo ? addDays(pFrom, nDays - 1) : pTo) : pTo
+  // While today is still running the % changes compare full days only, like Home (audit, 22 Dec 2026)
+  const cmp = comparePeriod(from, to, today, period === "month")
   const inRange = (d: string) => d >= from && d <= to
+  // Also read again by the live reload: the "COGS not final" line stayed after USAdrop had quoted the orders (audit,
+  // 22 Dec 2026). A failed read keeps what is on screen; an answer for other dates than the chosen ones is dropped.
+  const openRange = useRef("")
+  openRange.current = `${from}|${to}`
+  const loadOpenCogs = async () => {
+    const range = `${from}|${to}`
+    try {
+      const j = await fetch(`/api/usadrop-cogs?from=${from}&to=${to}`, { cache: "no-store" }).then((r) => r.json())
+      if (openRange.current !== range || !Array.isArray(j.orders)) return
+      setOpenCogs((j.orders as { store: string; date: string; order: string; unquoted: number; needs_quote?: boolean }[]).filter((o) => o.needs_quote))
+    } catch { /* keep what is on screen */ }
+  }
   useEffect(() => {
-    let stale = false
     setOpenCogs(null)
-    fetch(`/api/usadrop-cogs?from=${from}&to=${to}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => { if (!stale) setOpenCogs(((j.orders || []) as { store: string; date: string; order: string; unquoted: number; needs_quote?: boolean }[]).filter((o) => o.needs_quote)) })
-      .catch(() => { if (!stale) setOpenCogs(null) })
-    return () => { stale = true }
+    loadOpenCogs()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to])
-  const inPrev = (d: string) => d >= pFrom && d <= pToCapped
+  useLiveReload(() => Promise.all([load(true), loadOpenCogs()]))
+  const inPrev = (d: string) => d >= cmp.prevFrom && d <= cmp.prevTo
   const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inRange), prev: lineFor([s], inPrev) }))
   const monthTotal = lineFor(storesInScope, inRange)
+  const cmpTotal = cmp.running ? lineFor(storesInScope, (d) => d >= from && d <= cmp.to) : monthTotal // only for the % changes
   const prevTotal = lineFor(storesInScope, inPrev)
   const mtdFrom = `${to.slice(0, 7)}-01`
   const mtd = lineFor(storesInScope, (d) => d >= mtdFrom && d <= to)
@@ -315,6 +331,7 @@ export default function ProfitLossPage() {
       </FilterBar>
 
       {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
+      {raw && rates.fallback && <Notice tone="warning">Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off.</Notice>}
       {!raw && !error && <Loading>Loading revenue, ad spend, refunds and COGS…</Loading>}
 
       {raw && (
@@ -323,17 +340,19 @@ export default function ProfitLossPage() {
             const fees = t.mb + t.txn
             const pFees = prevTotal.mb + prevTotal.txn
             const part: Record<string, number> = { cogs: t.cogs, ad: t.ad, fees, refunds: t.refunds, profit: Math.max(0, t.profit) }
-            const prevLabel = rangeLabel(pFrom, pToCapped)
+            const c = cmpTotal
+            const prevLabel = rangeLabel(cmp.prevFrom, cmp.prevTo)
+            const cmpTitle = cmp.running ? "Full days only: today is still running, so it is not in the comparison" : undefined
             const big = "text-[24px] md:text-[28px] font-medium tracking-[-0.01em] tabular-nums leading-none"
             const lab = "text-[11.5px] tracking-[0.06em] uppercase font-medium"
             const kpis = [
-              { label: "Orders", v: String(t.orders), d: <Delta now={t.orders} prev={prevTotal.orders} upGood same /> },
-              { label: "Revenue", v: eur0(t.gross), d: <Delta now={t.gross} prev={prevTotal.gross} upGood /> },
-              { label: "COGS", v: eur0(t.cogs) + (t.cogsEst > 0.005 ? "*" : "") + (openInScope.length ? " !" : ""), d: <Delta now={t.cogs} prev={prevTotal.cogs} upGood={false} /> },
-              { label: "Ad spend", v: eur0(t.ad), d: <Delta now={t.ad} prev={prevTotal.ad} upGood={false} /> },
-              { label: "Refunds", v: eur0(t.refunds), d: <Delta now={t.refunds} prev={prevTotal.refunds} upGood={false} /> },
-              { label: "Fees", v: eur0(fees), d: <Delta now={fees} prev={pFees} upGood={false} /> },
-              { label: "ROAS", v: t.roas !== null ? `${t.roas.toFixed(2)}x` : "—", d: <Delta now={t.roas ?? 0} prev={prevTotal.roas ?? 0} upGood /> },
+              { label: "Orders", v: String(t.orders), d: <Delta now={c.orders} prev={prevTotal.orders} upGood same /> },
+              { label: "Revenue", v: eur0(t.gross), d: <Delta now={c.gross} prev={prevTotal.gross} upGood /> },
+              { label: "COGS", v: eur0(t.cogs) + (t.cogsEst > 0.005 ? "*" : "") + (openInScope.length ? " !" : ""), d: <Delta now={c.cogs} prev={prevTotal.cogs} upGood={false} /> },
+              { label: "Ad spend", v: eur0(t.ad), d: <Delta now={c.ad} prev={prevTotal.ad} upGood={false} /> },
+              { label: "Refunds", v: eur0(t.refunds), d: <Delta now={c.refunds} prev={prevTotal.refunds} upGood={false} /> },
+              { label: "Fees", v: eur0(fees), d: <Delta now={c.mb + c.txn} prev={pFees} upGood={false} /> },
+              { label: "ROAS", v: t.roas !== null ? `${t.roas.toFixed(2)}x` : "—", d: <Delta now={c.roas ?? 0} prev={prevTotal.roas ?? 0} upGood /> },
             ]
             const money = (n: number) => eur(n)
             const pc = (n: number) => (n > 0.005 ? "var(--green)" : n < -0.005 ? "var(--red)" : "var(--text-muted)")
@@ -368,7 +387,7 @@ export default function ProfitLossPage() {
                       </div>
                     )}
                   </div>
-                  <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
+                  <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }} title={cmpTitle}>% = {cmp.running ? `${rangeLabel(from, cmp.to)} ` : ""}vs {prevLabel}</div>
                 </div>
                 {openInScope.length > 0 && (() => {
                   const per = Array.from(new Set(openInScope.map((o) => o.store))).map((st) => `${st} ${openOf(st)}`).join(" · ")
@@ -385,8 +404,8 @@ export default function ProfitLossPage() {
                     <div className={lab} style={{ color: "var(--text-dim)" }}>Profit</div>
                     <div className="text-[44px] md:text-[52px] font-semibold tracking-[-0.02em] tabular-nums leading-none mt-3" style={{ color: t.profit >= 0 ? "var(--green)" : "var(--red)" }}>{eur0(t.profit)}</div>
                     <div className="flex flex-wrap items-center gap-2 mt-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-                      <Delta now={t.profit} prev={prevTotal.profit} upGood />
-                      <span>{t.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(t.profit - prevTotal.profit))} vs {prevLabel}</span>
+                      <Delta now={c.profit} prev={prevTotal.profit} upGood />
+                      <span title={cmpTitle}>{c.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(c.profit - prevTotal.profit))} vs {prevLabel}</span>
                     </div>
                     {t.profitPct !== null && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>{t.profitPct.toFixed(1)}% margin on {eur0(t.gross)} revenue</div>}
                   </div>
