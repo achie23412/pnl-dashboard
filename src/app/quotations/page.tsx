@@ -9,6 +9,7 @@ import { LineIcon } from "@/components/icons"
 import { storeLabel } from "@/lib/constants"
 import { More, FoldLine } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useLiveReload, isUserEditing } from "@/lib/live"
 import { SlidingTabs, PickLine } from "@/components/motion"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -317,13 +318,15 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
   const [q, setQ] = useState("")
   const [prio, setPrio] = useState("All")
   const [shown, setShown] = useState(100)
-  // Owner, 14 Dec 2026 (USAdrop: "I can't see anything"): retry a failed or timed-out load twice before showing an error
-  const load = useCallback((attempt = 0) => {
+  // Owner, 14 Dec 2026 (USAdrop: "I can't see anything"): retry a failed or timed-out load twice before showing an error.
+  // silent = live reload: a failed read keeps the rows, no message, no retry (audit, 22 Dec 2026)
+  const load = useCallback((attempt = 0, silent = false): Promise<void> => {
     const retry = (text: string) => {
+      if (silent) return
       if (attempt < 2) { setTimeout(() => load(attempt + 1), 2000 * (attempt + 1)); return }
       setMsg({ tone: "error", text: `Couldn't load the live products: ${text}. Reload the page in a minute.` }); setRows([])
     }
-    fetch("/api/quotations?live=1", { cache: "no-store" }).then(async (r) => {
+    return fetch("/api/quotations?live=1", { cache: "no-store" }).then(async (r) => {
       const j = await r.json().catch(() => null)
       if (!j) throw new Error(`HTTP ${r.status}`)
       return j
@@ -338,6 +341,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
     }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
   }, [setMsg, onNeeds, onRows])
   useEffect(() => { load() }, [load, ver])
+  useLiveReload((reason) => (reason === "tick" || isUserEditing() ? undefined : load(0, true))) // a heavy read: not on every tick
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
   const list = inStore.filter((r) => (status === "All" || r.status === status) && (prio === "All" || r.priority === prio) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
@@ -437,24 +441,25 @@ export default function QuotationsPage() {
   // (owner, 17 Dec 2026: "also add these to the need quote … but first the new listings have prio")
   const [liveAll, setLiveAll] = useState<Live[] | null>(null)
   const onLiveRows = useCallback((rs: Live[]) => setLiveAll(rs), [])
-  useEffect(() => {
-    if (tab !== "new") return
+  const loadSold = useCallback((silent = false) =>
     fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (Array.isArray(j.rows)) setLiveAll(j.rows)
-      else if (j.error) setMsg({ tone: "error", text: `Live products that sold aren't loaded: ${j.error}` }) // never a silent empty list (audit, 22 Dec 2026)
-    }).catch(() => {})
-  }, [tab, ver])
+      else if (j.error && !silent) setMsg({ tone: "error", text: `Live products that sold aren't loaded: ${j.error}` }) // never a silent empty list (audit, 22 Dec 2026)
+    }).catch(() => {}), [])
+  useEffect(() => { if (tab === "new") loadSold() }, [tab, ver, loadSold])
   const sold = useMemo(() => (liveAll || []).filter((r) => r.status === "needs_quote" && r.priority === "high").sort((a, b) => a.rank - b.rank), [liveAll])
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
   const [usadropSync, setUsadropSync] = useState<{ login: boolean; last: { ran_at: string; ok: boolean; skipped?: string; error?: string } | null } | null>(null)
 
-  const load = useCallback(() => {
+  // silent = live reload: a failed read keeps the list and shows no message (audit, 22 Dec 2026)
+  const load = useCallback((silent = false) =>
     fetch("/api/quotations", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-      if (j.error) { setMsg({ tone: "error", text: j.error }); setItems([]); return }
+      if (j.error) { if (silent) return; setMsg({ tone: "error", text: j.error }); setItems([]); return }
       setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null); setSheetUrl(j.sheet_url || null); setUsadropSync(j.usadrop_sync || null)
-    }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setItems([]) })
-  }, [])
+    }).catch((e) => { if (silent) return; setMsg({ tone: "error", text: String(e) }); setItems([]) }), [])
   useEffect(() => { load() }, [load])
+  // Not while a price is being typed. The live products (heavy) not on every tick; the Live tab reads its own.
+  useLiveReload((reason) => (isUserEditing() ? undefined : Promise.all([load(true), tab === "new" && reason !== "tick" ? loadSold(true) : null])))
 
   const post = async (body: Record<string, unknown>, label: string) => {
     setBusy(label); setMsg(null)

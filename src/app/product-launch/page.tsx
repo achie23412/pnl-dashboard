@@ -114,21 +114,25 @@ export default function ProductLaunchPage() {
   const [storeF, setStoreF] = useState<string>("all")
   const [feed, setFeed] = useState<Record<string, Room>>({})
   const [quoteErr, setQuoteErr] = useState<string | null>(null) // USAdrop's quotes or the exchange rates couldn't be read
+  // The batch plan / the products sent to the importer couldn't be read: said, never counted as none (audit, 22 Dec 2026)
+  const [planErr, setPlanErr] = useState<string | null>(null)
+  const [sentErr, setSentErr] = useState<string | null>(null)
   const runningRef = useRef(false) // a Put live run is going (set below, where the run's state is)
 
   const load = useCallback(async () => {
     try {
       const get = (u: string) => fetch(u, { cache: "no-store" }).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { throw new Error(`${u} answered ${r.status}`) } })
-      const [lw, us, ti, fw] = await Promise.all([get("/api/listing-workflow"), get("/api/upload-schedule").catch(() => null), get("/api/opportunities/to-importer").catch(() => null), get("/api/feed-watch").catch(() => null)])
+      const [lw, us, ti, fw] = await Promise.all([get("/api/listing-workflow"), get("/api/upload-schedule").catch((e) => ({ error: String(e?.message || e) })), get("/api/opportunities/to-importer").catch((e) => ({ error: String(e?.message || e) })), get("/api/feed-watch").catch(() => null)])
       setFeed((fw?.room || {}) as Record<string, Room>)
       if (lw.error) throw new Error(lw.error)
       setJobs((lw.jobs || []) as Job[])
       setPublishedToday(lw.publishedToday || {})
       setQuoteErr(lw.quote_error || null)
       setLimit(lw.limit || 10)
-      setSched((us?.items || []) as Sched[])
-      setShort(us?.short || {})
-      setWaiting(ti?.waiting || {})
+      setPlanErr(us?.error || null)
+      if (!us?.error) { setSched((us?.items || []) as Sched[]); setShort(us?.short || {}) }
+      setSentErr(ti?.error || null)
+      if (!ti?.error) setWaiting(ti?.waiting || {})
       setErr(null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -377,14 +381,14 @@ export default function ProductLaunchPage() {
   // Check all quotes: USAdrop's sheet read now, then every draft (and every product put live before its quote) compared
   // with its quote. Nothing changes until "Set … prices".
   type CheckRow = { id: number; store: string; title: string; live: boolean; now_price: number | null; new_price: number | null; status: string; error?: string }
-  const [check, setCheck] = useState<{ rows: CheckRow[]; sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null } | null>(null)
+  const [check, setCheck] = useState<{ rows: CheckRow[]; sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null; cogsError: string | null } | null>(null)
   const checkQuotes = async () => {
     setBusy("check")
     setMsg(null)
     const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", sheet: true }) })
       .then((x) => x.json()).catch((e) => ({ error: String(e) }))
     if (r?.error) setMsg({ text: `Couldn't check the quotes: ${r.error}`, error: true })
-    else setCheck({ rows: (r.rows || []) as CheckRow[], sheet: r.sheet ?? null })
+    else setCheck({ rows: (r.rows || []) as CheckRow[], sheet: r.sheet ?? null, cogsError: r.cogs_error || null })
     setBusy(null)
     load()
   }
@@ -474,10 +478,12 @@ export default function ProductLaunchPage() {
       <ResearchFlow />
       {/* Going live is a feed change (owner, 17 Dec 2026: "add this to product launch also since it counts as feed % change") */}
       <FeedLimitBar />
-      <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
+      <FullProcess onChanged={load} coming={loaded && !err && !sentErr ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {loaded && quoteErr && <Notice tone="warning">USAdrop&apos;s quote prices couldn&apos;t be checked ({quoteErr.slice(0, 120)}), so nothing is ticked by itself. The page tries again.</Notice>}
+      {loaded && planErr && <Notice tone="warning">The batch plan didn&apos;t load ({planErr.slice(0, 120)}). The page tries again.</Notice>}
+      {loaded && sentErr && <Notice tone="warning">Products sent to the Product Importer didn&apos;t load ({sentErr.slice(0, 120)}), so they may be missing from the counts. The page tries again.</Notice>}
       {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "nothing is ticked by itself until they are complete")}</Notice>}
       {!!rankData?.noSeason.length && <Notice tone="warning">The season data of {rankData.noSeason.map(storeLabel).join(", ")} didn&apos;t load, so nothing is ticked by itself there. The page tries again.</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}
@@ -560,6 +566,7 @@ export default function ProductLaunchPage() {
                 Couldn&apos;t check: {other.map((r) => `${r.title.slice(0, 40)}: ${r.error || r.status}`).join(" · ").slice(0, 400)}
               </div>
             )}
+            {check.cogsError && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>Cost not updated: {check.cogsError.slice(0, 300)}. Check all quotes tries again.</div>}
             {sh && !("error" in sh) && sh.problems.length > 0 && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>In USAdrop&apos;s sheet: {sh.problems.join(" · ").slice(0, 400)}</div>}
           </div>
         )
@@ -894,7 +901,7 @@ export default function ProductLaunchPage() {
                     <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</td>
                     {week.map((d) => {
                       const n = s.plannedOn(d)
-                      return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#30d158" : n > 0 ? "#ff9f0a" : "var(--text-dim)" }}>{n}/{limit}</td>
+                      return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: planErr ? "var(--text-dim)" : n >= limit ? "#30d158" : n > 0 ? "#ff9f0a" : "var(--text-dim)" }}>{planErr ? "…" : `${n}/${limit}`}</td>
                     })}
                     {/* one place: "Plan a new batch → Product Ideas" is the store card's to-do line (same link) (owner, 17 Dec 2026) */}
                   </tr>

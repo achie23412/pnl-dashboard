@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
-import { setStatus } from "@/lib/opportunity-db"
+import { selectAll, setStatus } from "@/lib/opportunity-db"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { checkIdeaLinks, goneReason, type IdeaLink } from "@/lib/opportunity-links"
 
@@ -63,23 +63,23 @@ const STAGE: Record<string, string> = {
 
 export async function GET() {
   const db = getServiceClient()
-  const [jobsRes, oppsRes] = await Promise.all([
-    db.from("listing_jobs").select("id,store,source_url,status,updated_at").order("id", { ascending: false }).limit(5000),
-    db.from("opportunities").select("id,status,target_store,source_url,last_import_job_id").not("source_url", "is", null).in("status", ["queued", "importing", "failed", "imported", "adapting", "ready_for_review", "ready_to_publish"]),
-  ])
-  if (jobsRes.error) return NextResponse.json({ error: jobsRes.error.message }, { status: 500 })
-  if (oppsRes.error) return NextResponse.json({ error: oppsRes.error.message }, { status: 500 })
-  // newest job per store + link
+  // Both lists in full, page by page: a plain read stops at 1,000 rows (audit, 22 Dec 2026)
+  let jobRows: { id: number; store: string; source_url: string; status: string }[]
+  let opps: (Pick<Opp, "id" | "status" | "target_store" | "source_url"> & { last_import_job_id: number | null })[]
+  try {
+    ;[jobRows, opps] = await Promise.all([
+      selectAll<(typeof jobRows)[number]>(db, "listing_jobs", "id,store,source_url,status", undefined, "id"),
+      selectAll<(typeof opps)[number]>(db, "opportunities", "id,status,target_store,source_url,last_import_job_id", (q) => q.not("source_url", "is", null).in("status", ["queued", "importing", "failed", "imported", "adapting", "ready_for_review", "ready_to_publish"]), "id"),
+    ])
+  } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
+  // newest job per store + link (oldest first, so the last one stays)
   const jobs = new Map<string, { id: number; status: string }>()
-  for (const j of jobsRes.data || []) {
-    const k = `${j.store}|${norm(j.source_url)}`
-    if (!jobs.has(k)) jobs.set(k, { id: j.id, status: j.status })
-  }
+  for (const j of jobRows) jobs.set(`${j.store}|${norm(j.source_url)}`, { id: j.id, status: j.status })
   const links: Record<number, { jobId: number; status: string; label: string }> = {}
   const synced: number[] = []
   // Sent from Product Ideas but no listing written yet: the Product Importer offers to load these
   const waiting: Record<string, { id: number; url: string }[]> = {}
-  for (const o of oppsRes.data || []) {
+  for (const o of opps) {
     if (!o.target_store) continue
     const j = jobs.get(`${o.target_store}|${norm(o.source_url)}`)
     if (!j) {

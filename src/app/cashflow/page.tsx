@@ -123,7 +123,8 @@ export default function CashflowPage() {
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   // USAdrop orders not on an invoice yet = money we still owe USAdrop (USAdrop prices only; no price = $0)
   // last: the latest uploaded USAdrop invoice (its orders count as paid and leave the open invoices)
-  type UdOpen = { usd: number; orders: number; unpriced: number; error: string | null; byStore: Record<string, number>; last: { at: string; file: string; usd: number; orders: number } | null }
+  // failed: the stores whose orders couldn't be read (null = nothing was read, so the amount isn't known; audit, 22 Dec 2026)
+  type UdOpen = { usd: number; orders: number; unpriced: number; error: string | null; failed: string[] | null; byStore: Record<string, number>; last: { at: string; file: string; usd: number; orders: number } | null }
   const [udOpen, setUdOpen] = useState<UdOpen | null>(null)
   const loadUdOpen = () =>
     fetch("/api/usadrop-invoices")
@@ -136,11 +137,11 @@ export default function CashflowPage() {
         const onLast = lu ? ((j.orders || []) as { file: string; billed_usd: number }[]).filter((o) => o.file === lu.file) : []
         setUdOpen({
           usd: open.reduce((a, o) => a + (Number(o.estimate_usd) || 0), 0), orders: open.length, unpriced: open.filter((o) => o.unquoted > 0).length,
-          error: j.open_error || j.error || null, byStore,
+          error: j.open_error || j.error || null, failed: Array.isArray(j.open_failed) ? j.open_failed : null, byStore,
           last: lu ? { at: lu.at, file: lu.file, usd: onLast.reduce((a, o) => a + (Number(o.billed_usd) || 0), 0), orders: onLast.length } : null,
         })
       })
-      .catch((e) => setUdOpen({ usd: 0, orders: 0, unpriced: 0, error: String(e), byStore: {}, last: null }))
+      .catch((e) => setUdOpen({ usd: 0, orders: 0, unpriced: 0, error: String(e), failed: null, byStore: {}, last: null }))
   useEffect(() => { loadUdOpen() }, [])
 
   useEffect(() => {
@@ -299,11 +300,13 @@ export default function CashflowPage() {
   const bankStale = whopSinceBank > 0.5
     ? `${eur(whopSinceBank)} from Whop reached your bank after you last typed in the bank balance (${fmtDay(bankAsOf!)}). Update the bank balance so the total is right.`
     : null
+  const udUnread = !!udOpen?.error && !udOpen.failed // nothing was read: no amount, never €0 (audit, 22 Dec 2026)
+  const udMissing = udOpen?.error && udOpen.failed?.length ? udOpen.failed.join(", ") : ""
   const dueRows: BalRow[] = udOpen ? [{
     label: "USAdrop: orders not paid yet",
-    eur: toEur(udOpen.usd, "USD", todayIso, rates),
-    live: true,
-    sub: udOpen.error ? `could not read: ${udOpen.error.slice(0, 80)}` : `$${udOpen.usd.toFixed(2)} · ${udOpen.orders} orders not on an invoice yet${udOpen.unpriced ? ` · ${udOpen.unpriced} with items without a USAdrop price (counted $0)` : ""}${udOpen.last ? ` · last invoice ${fmtDay(udOpen.last.at.slice(0, 10))}: $${udOpen.last.usd.toFixed(2)} for ${udOpen.last.orders} orders, counted as paid` : ""}`,
+    eur: udUnread ? null : toEur(udOpen.usd, "USD", todayIso, rates),
+    live: !udOpen.error,
+    sub: udUnread ? `could not read: ${udOpen.error!.slice(0, 80)}` : `${udMissing ? `not read: ${udMissing} · ` : ""}$${udOpen.usd.toFixed(2)} · ${udOpen.orders} orders not on an invoice yet${udOpen.unpriced ? ` · ${udOpen.unpriced} with items without a USAdrop price (counted $0)` : ""}${udOpen.last ? ` · last invoice ${fmtDay(udOpen.last.at.slice(0, 10))}: $${udOpen.last.usd.toFixed(2)} for ${udOpen.last.orders} orders, counted as paid` : ""}`,
     parts: Object.entries(udOpen.byStore).filter(([, v]) => v > 0.005).sort(([, a], [, b]) => b - a).map(([st, v]) => ({ label: st, eur: toEur(v, "USD", todayIso, rates), sub: `$${v.toFixed(2)}` })),
   }] : []
 
@@ -322,8 +325,9 @@ export default function CashflowPage() {
 
       {data && t && (
         <>
+        {!!data.unread_stores?.length && <Notice tone="warning">No sales read for: {data.unread_stores.join(", ")}. Their money in is missing here.</Notice>}
         {bankStale && <Notice tone="warning">{bankStale}</Notice>}
-        <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
+        <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} extraMissing={udMissing ? [`USAdrop orders of ${udMissing}`] : []} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
         {/* Paid USAdrop? Drop the invoice here: its orders count as paid, leave "Open invoices" and get their exact COGS
             (the same upload as COGS Invoices; both pages update by themselves). */}
         <div className="mb-4"><UsadropInvoiceUpload /></div>

@@ -127,9 +127,10 @@ export function UsadropInvoiceUpload() {
         right={saved && !saved.error ? (
           <div className="flex flex-wrap gap-2">
             <Badge tone="green" title="Orders on an uploaded invoice: COGS is exactly what USAdrop billed">Paid: {saved.count} orders · ${saved.total.toFixed(2)}</Badge>
-            <Badge tone={open.length ? (oldest >= 3 ? "red" : "amber") : "green"} title="USAdrop orders of the last 45 days not on an invoice yet. Amount = USAdrop prices only; items without a price count $0">
+            {/* The list wasn't (fully) read: never the green "nothing waiting" (audit, 22 Dec 2026) */}
+            {saved.openError && !open.length ? <Badge tone="amber" title={saved.openError}>Not fully read</Badge> : <Badge tone={open.length ? (oldest >= 3 ? "red" : "amber") : "green"} title="USAdrop orders of the last 45 days not on an invoice yet. Amount = USAdrop prices only; items without a price count $0">
               {open.length ? `Not paid: ${open.length} orders · oldest ${oldest} ${oldest === 1 ? "day" : "days"}` : "Nothing waiting for payment"}
-            </Badge>
+            </Badge>}
           </div>
         ) : undefined}
         className="mb-4"

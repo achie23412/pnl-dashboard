@@ -77,3 +77,17 @@ test("a store neither Shopify nor Windsor could read is named, and that answer i
   windsor.rows = [{ date: today, account_name: WF, order_id: "9", order_total_price: 80, order_payment_gateways: "shopify_payments" }]
   assert.deepEqual((await cash.buildCashflow()).unread_stores, [])
 })
+
+test("the Cashflow page gets a half answer with its note once; only a complete one is kept, under the cashflow tag", async () => {
+  let kept = null, tags = null
+  fake("next/cache", { unstable_cache: (fn, _k, o) => { tags = o.tags; return async () => (kept ||= await fn()) }, revalidateTag: () => {} })
+  const { GET } = await import("../src/app/api/cashflow/route.ts")
+  const get = () => GET(new Request("https://dash.test/api/cashflow")).then(async (r) => [r.status, (await r.json()).unread_stores])
+  windsor.down = true
+  assert.deepEqual(await get(), [200, ["Walsh & Farley"]])
+  assert.equal(kept, null)
+  windsor.down = false
+  assert.deepEqual(await get(), [200, []])
+  assert.ok(kept)
+  assert.deepEqual(tags, ["cashflow"])
+})

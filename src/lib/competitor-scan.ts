@@ -8,6 +8,7 @@ import { db } from "@/lib/db-client"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { currencyForMarkets } from "@/lib/opportunity-engine"
 import type { SourceProduct } from "@/lib/shopify-import"
+import { readCatalogue } from "@/lib/own-catalogue"
 
 const NEWEST_LIMIT = 60
 const BESTSELLER_LIMIT = 30
@@ -111,15 +112,13 @@ async function scanCompetitor(c: CompetitorRow, host: string) {
   }
 }
 
+// complete = every page was read (lib/own-catalogue.ts): half a list never replaces the full one (audit, 22 Dec 2026)
 async function scanOwnStore(store: string, domain: string) {
-  const products: { id: number; handle: string; title: string; product_type: string | null }[] = []
-  for (let page = 1; page <= OWN_PAGES; page++) {
+  const { products, complete } = await readCatalogue(async (page) => {
     const r = await getJson<{ products: FeedProduct[] }>(`https://${domain}/products.json?limit=250&page=${page}`)
-    if (!r?.products?.length) break
-    products.push(...r.products.map((p) => ({ id: p.id, handle: p.handle, title: p.title, product_type: p.product_type || null })))
-    if (r.products.length < 250) break
-  }
-  return { store, products }
+    return Array.isArray(r?.products) ? r.products.map((p) => ({ id: p.id, handle: p.handle, title: p.title, product_type: p.product_type || null })) : null
+  }, undefined, OWN_PAGES)
+  return { store, products, complete }
 }
 
 async function post(body: unknown) {
@@ -176,14 +175,14 @@ export async function runCompetitorScan(onProgress: (p: ScanProgress) => void, o
     if (cfg) own.push(await scanOwnStore(name, cfg.domain))
   }
   // One store per post: whole catalogues together could pass the 4.5 MB a request may carry
-  for (const o of own.filter((x) => x.products.length > 0)) await post({ own: [o] })
+  for (const o of own.filter((x) => x.complete)) await post({ own: [{ store: o.store, products: o.products }] })
   progress.done++
   onProgress({ ...progress, current: "rebuilding opportunities" })
 
   const res = await fetch("/api/opportunities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recompute" }) })
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(json.error || "Rebuilding opportunities failed")
-  return { ...json, failed: progress.failed, own_scanned: own.map((o) => `${o.store}: ${o.products.length}`) }
+  return { ...json, failed: progress.failed, own_scanned: own.map((o) => (o.complete ? `${o.store}: ${o.products.length}` : `${o.store}: only ${o.products.length} read, the list from before stays`)) }
 }
 
 // Source product for a Kopy-style import (public JSON, read in the browser).

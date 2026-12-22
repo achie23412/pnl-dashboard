@@ -154,3 +154,28 @@ test("EXTRA LAUNCH-3: a group Shopify couldn't read says so on its rows, never a
   const r = await patch({ action: "quote_resync" })
   assert.deepEqual([r.rows[0].error, r.rows[0].now_price, r.rows[0].status], ["Shopify 503", null, ""])
 })
+
+test("LAUNCH-3: the quotes not read = the reason on the page, and nothing goes live or changes price", async () => {
+  db = fakeDb({ listing_jobs: [job(1)], usadrop_prices: [] })
+  shop.set(gid(1), product())
+  app.loadQuotes = async () => { throw new Error("USAdrop quotes couldn't be read: busy") }
+  for (const body of [{ action: "publish_batch", ids: [1] }, { action: "quote_resync" }, { action: "set_price", id: 1, price: 59 }, { action: "ask_quotes", ids: [1] }]) {
+    const r = await route.PATCH(req(body))
+    assert.equal(r.status, 500, body.action)
+    assert.match((await r.json()).error, /quotes couldn't be read/)
+  }
+  assert.deepEqual([shop.get(gid(1)).status, row(1).status, calls.priced.length], ["DRAFT", "in_shopify", 0])
+  await assert.rejects(launchStatus(), /quotes couldn't be read/) // not in stock isn't known: no count
+})
+
+test("COGS-14: quotes in but their cost not saved is said, once", async () => {
+  db = fakeDb({ listing_jobs: [job(1)], usadrop_prices: [] })
+  shop.set(gid(1), product())
+  assert.equal("cogs_error" in (await patch({ action: "quote_resync", sheet: true })), false)
+  app.importSheetQuotes = async () => ({ quoted: [], no_stock: [], problems: [], cogs: 0, live: [], cogs_error: "usadrop_prices: busy" })
+  app.quoteCogsForListings = async () => { throw new Error("usadrop_prices: busy") }
+  const r = await patch({ action: "quote_resync", sheet: true })
+  assert.deepEqual([r.ok, r.cogs, r.cogs_error], [true, 0, "usadrop_prices: busy"])
+  app.usdRates = async () => { throw new Error("HTTP 503") }
+  assert.match((await patch({ action: "quote_resync" })).error, /exchange rates couldn't be read: HTTP 503/)
+})

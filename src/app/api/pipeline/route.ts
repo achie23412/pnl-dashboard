@@ -11,10 +11,14 @@ export const maxDuration = 300
 // = one round on the server.
 const cronAuth = () => (process.env.CRON_SECRET ? `Bearer ${process.env.CRON_SECRET}` : "")
 
+// The run not read = said on the page, never "no run" (audit, 22 Dec 2026)
+const readError = (e: unknown) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+
 export async function GET(req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Owner only" }, { status: 403 })
-  const run = await loadRun()
+  let run: PipelineRun | null
+  try { run = await loadRun() } catch (e) { return readError(e) }
   let resumed = false
   if (isStalled(run) && cronAuth()) { await kick(req.nextUrl.origin, cronAuth()); resumed = true }
   return NextResponse.json({ run, active: isActive(run), resumed })
@@ -24,12 +28,12 @@ export async function POST(req: NextRequest) {
   const origin = req.nextUrl.origin
   if (req.nextUrl.searchParams.get("work")) {
     if (!cronAuth() || req.headers.get("authorization") !== cronAuth()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    return NextResponse.json(await workRound(origin, cronAuth()))
+    return workRound(origin, cronAuth()).then((r) => NextResponse.json(r), readError)
   }
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   const b = (await req.json().catch(() => null)) as { action?: string; stores?: string[]; batches?: number; store?: string; items?: RunItem[]; picked?: number; note?: string; error?: string; waiting?: number; wanted?: number } | null
-  const cur = await loadRun()
   try {
+    const cur = await loadRun()
     switch (b?.action) {
       case "start": {
         // One run at a time; one that stopped answering (no round for 6 minutes) can be replaced

@@ -52,9 +52,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
     return () => window.removeEventListener("pnl-fullprocess-store", on)
   }, [])
 
+  const [readErr, setReadErr] = useState<string | null>(null)
   const load = useCallback(async () => {
     try {
       const j = await fetch("/api/pipeline?fresh=1", { cache: "no-store" }).then((r) => r.json())
+      setReadErr(j.error || null)
+      if (j.error) return // not read = not known, never "finished" (audit, 22 Dec 2026)
       if (j.run !== undefined) setRun(j.run)
       const active = !!j.active
       if (wasActive.current && !active) { onChanged?.(); window.dispatchEvent(new Event("pnl-launch-changed")) }
@@ -144,7 +147,8 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           const dayOf = new Map(sched.days.flatMap((d) => d.items.map((o) => [o.id, d.date] as [number, string])))
           const title = new Map(plan.picks.map((p) => [p.id, p.title]))
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
-          await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
+          const saved = await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
+          if (saved.error) setErr((x) => [x, `${st}: go-live days not saved (${saved.error}). Its listings are still made.`].filter(Boolean).join(" ")) // audit, 22 Dec 2026
           const dropped = approved.length - (links.length - reuse.length)
           await post({ action: "add", store: st, items, picked: plan.picks.length, waiting, wanted, note: [reuse.length ? `${reuse.length} also picked for another store (one quote for both).` : "", dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
         } catch (e) {
@@ -204,6 +208,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         </div>
       )}
       {err && <div className="mt-3"><Notice tone="error">{err}</Notice></div>}
+      {readErr && !err && <div className="mt-3"><Notice tone="warning">{readErr.slice(0, 160)}. It tries again by itself.</Notice></div>}
 
       {showRun && run && (() => {
         const made = run.items.filter((i) => i.state === "draft").length

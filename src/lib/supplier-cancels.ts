@@ -14,7 +14,9 @@ let cache: { at: number; rows: SupplierCancel[] } | null = null
 
 export async function loadSupplierCancels(fresh = false): Promise<{ rows: SupplierCancel[]; set: Set<string> }> {
   if (fresh || !cache || Date.now() - cache.at > 60 * 1000) {
-    const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KEY).maybeSingle()
+    const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", KEY).maybeSingle()
+    // Not read = an error, never "nothing cancelled": the next mark then saved over every earlier one (audit, 22 Dec 2026)
+    if (error) throw new Error(error.message)
     cache = { at: Date.now(), rows: ((data?.result as { rows?: SupplierCancel[] } | null)?.rows || []) }
   }
   return { rows: cache.rows, set: new Set(cache.rows.map((r) => cancelKey(r.store, r.order))) }

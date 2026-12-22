@@ -33,7 +33,7 @@ export async function launchStatus(): Promise<LaunchStatus[]> {
     selectAll<Row & { status: string; published_at: string | null; notes: string | null }>(db, "listing_jobs", "id,store,source_url,status,published_at,notes", (q) => q.eq("status", "in_shopify"), "id"),
     selectAll<Row>(db, "listing_jobs", "id,store,source_url", (q) => q.eq("status", "approved"), "id"),
     selectAll<Row>(db, "listing_jobs", "id,store,source_url", (q) => q.gte("published_at", amsDayStart()), "id"),
-    loadQuotes().catch(() => []),
+    loadQuotes(), // not read = no count at all: products not in stock would count as waiting (audit, 22 Dec 2026)
     feedRoomToday().catch(() => null),
   ])
   const noStock = new Set(quotes.filter((q) => q.status === "no_stock" || q.in_stock === false).map((q) => q.id))

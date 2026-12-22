@@ -75,6 +75,7 @@ function query(db, table) {
     in: (c, v) => { q.filters.push((r) => v.includes(r[c])); return api }, is: (c, v) => { q.filters.push((r) => (r[c] ?? null) === v); return api },
     gt: (c, v) => { q.filters.push((r) => r[c] > v); return api }, gte: (c, v) => { q.filters.push((r) => r[c] >= v); return api },
     lt: (c, v) => { q.filters.push((r) => r[c] < v); return api }, lte: (c, v) => { q.filters.push((r) => r[c] <= v); return api },
+    like: (c, v) => { q.filters.push((r) => String(r[c] ?? "").startsWith(v.replace(/%$/, ""))); return api }, // "abc%" only
     not: (c, op, v) => { q.filters.push((r) => (op === "is" ? (r[c] ?? null) !== v : true)); return api },
     maybeSingle: () => { q.one = true; return api }, single: () => { q.one = true; return api },
     insert: (v) => { q.action = "insert"; q.values = v; return api }, update: (v) => { q.action = "update"; q.values = v; return api },

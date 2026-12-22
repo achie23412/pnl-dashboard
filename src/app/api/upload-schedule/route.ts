@@ -5,11 +5,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
-import { loadSchedule, SCHEDULE_KV as KV } from "@/lib/upload-schedule"
+import { loadSchedule, SCHEDULE_KV as KV, type ScheduleItem } from "@/lib/upload-schedule"
+import { selectAll } from "@/lib/opportunity-db"
 
 export const dynamic = "force-dynamic"
 
 const norm = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+// Not read = said, never an empty schedule or "no listings" (audit, 22 Dec 2026)
+const readError = (e: unknown) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
 const amsDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
 
 // GET → { items, short }. short (owner, 17 Dec 2026: "2 products failed so add a refill button that adds the rest till we
@@ -17,21 +20,24 @@ const amsDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amster
 // out of the batch: the idea failed or was rejected (gone at every competitor), or its listing errored or was rejected
 // in the Product Importer. The Product Importer's Refill button replaces exactly these.
 export async function GET() {
-  const items = await loadSchedule()
+  let items: ScheduleItem[]
+  try { items = await loadSchedule() } catch (e) { return readError(e) }
   const today = amsDay()
   const ahead = items.filter((i) => i.date >= today)
   const short: Record<string, { wanted: number; items: { opp_id: number; title: string; date: string; why: string }[] }> = {}
   if (ahead.length) {
     const db = getServiceClient()
     const ids = Array.from(new Set(ahead.map((i) => i.opp_id)))
+    // Every listing, page by page (a plain read stops at 1,000), oldest first
     const [opps, jobs] = await Promise.all([
       db.from("opportunities").select("id,status,source_url,target_store").in("id", ids),
-      db.from("listing_jobs").select("id,store,source_url,status").order("id", { ascending: false }).limit(3000),
+      selectAll<{ id: number; store: string; source_url: string; status: string }>(db, "listing_jobs", "id,store,source_url,status", undefined, "id").catch((e) => (e instanceof Error ? e : new Error(String(e)))),
     ])
     if (opps.error) return NextResponse.json({ error: opps.error.message }, { status: 500 })
+    if (jobs instanceof Error) return readError(jobs)
     const opp = new Map((opps.data || []).map((o) => [Number(o.id), o]))
     const job = new Map<string, string>()
-    for (const j of jobs.data || []) { const k = `${j.store}|${norm(j.source_url)}`; if (!job.has(k)) job.set(k, j.status) }
+    for (const j of jobs) job.set(`${j.store}|${norm(j.source_url)}`, j.status) // the newest one stays
     for (const i of ahead) {
       const s = (short[i.store] ||= { wanted: 0, items: [] })
       s.wanted++
@@ -61,7 +67,9 @@ export async function POST(req: NextRequest) {
     .map((i) => ({ store: body.store!, opp_id: Number(i.opp_id), title: String(i.title || "").slice(0, 200), date: i.date, planned_at: now }))
   const ids = new Set([...fresh.map((i) => i.opp_id), ...(body.remove || []).map(Number)])
   const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
-  const items = [...(await loadSchedule()).filter((i) => !(i.store === body.store && ids.has(i.opp_id)) && i.date >= cutoff), ...fresh]
+  let saved: ScheduleItem[]
+  try { saved = await loadSchedule() } catch (e) { return readError(e) } // nothing is saved over days that weren't read
+  const items = [...saved.filter((i) => !(i.store === body.store && ids.has(i.opp_id)) && i.date >= cutoff), ...fresh]
   const { error } = await getServiceClient().from("sync_status").upsert({ key: KV, ran_at: now, ok: true, result: { items } }, { onConflict: "key" })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, saved: fresh.length })

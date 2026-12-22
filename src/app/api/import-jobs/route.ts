@@ -22,7 +22,8 @@ import { sourceSizePlan } from "@/lib/source-sizes"
 // price after the chosen price rule, as the stand-in, ending in 4.95 / 9.95 (never a guessed COGS). Compare-at: the
 // competitor's % off rounded to 40/50/60/70%, or none when they show none.
 async function launchPrice(store: string, sourceUrl: string, src: SourceProduct, rule: PriceRule): Promise<{ launch: LaunchPrice | null; note: string; unitUsd: number | null }> {
-  const q = (await loadQuotes().catch(() => [])).find((x) => x.id === quoteKey(store, sourceUrl))
+  // Quotes not read = not imported: it went in at the competitor's price, also when USAdrop has no stock (audit, 22 Dec 2026)
+  const q = (await loadQuotes()).find((x) => x.id === quoteKey(store, sourceUrl))
   // Not in stock at USAdrop = not listed, the same rule as the Product Importer's draft step (audit, 20 Dec 2026)
   if (q && (q.status === "no_stock" || q.in_stock === false)) throw new Error("USAdrop says this product is not in stock: don't list it")
   const vs = (src.variants || []).filter((v) => Number(v.price) > 0)

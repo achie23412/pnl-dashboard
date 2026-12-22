@@ -49,7 +49,7 @@ class Query {
   limit(n) { this.max = Math.min(1000, n); return this }
   range(a, b) { this.from = a; this.max = Math.min(1000, b - a + 1); return this }
   single() { this.one = true; return this }
-  maybeSingle() { this.one = true; return this }
+  maybeSingle() { this.one = this.maybe = true; return this } // no row = null, not an error
   run() {
     const bad = this.db.fail?.(this)
     if (bad) return { data: null, error: { message: bad } }
@@ -68,7 +68,7 @@ class Query {
     }
     out = structuredClone(out)
     for (const m of String(this.cols || "").matchAll(/(\w+):(\w+->>\w+)/g)) for (const r of out) r[m[1]] = get(r, m[2])
-    return this.one ? { data: out[0] ?? null, error: out[0] ? null : { message: "no row" } } : { data: out, count: out.length, error: null }
+    return this.one ? { data: out[0] ?? null, error: out[0] || this.maybe ? null : { message: "no row" } } : { data: out, count: out.length, error: null }
   }
   then(ok, no) { return Promise.resolve().then(() => this.run()).then(ok, no) }
 }

@@ -15,6 +15,7 @@ import { createSession, SESSION_COOKIE } from "@/lib/session"
 import { normLink } from "@/lib/opportunity-links"
 import { loadQuotes, quoteKey } from "@/lib/product-quotes"
 import { addToQuoteSheet, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
+import { selectAll } from "@/lib/opportunity-db"
 
 export const RUN_KEY = "pipeline-run"
 const ROUND_MS = 110_000 // a round stops starting new listings after this: writing (~60 s) + approving with the draft (~30 s)
@@ -41,7 +42,9 @@ const now = () => new Date().toISOString()
 export const DONE: ItemState[] = ["draft", "approved", "needs_check", "error"]
 
 export async function loadRun(): Promise<PipelineRun | null> {
-  const { data } = await db().from("sync_status").select("result").eq("key", RUN_KEY).maybeSingle()
+  const { data, error } = await db().from("sync_status").select("result").eq("key", RUN_KEY).maybeSingle()
+  // Not read = an error, never "no run" (audit, 22 Dec 2026): a second run could start, or a finished listing's result got lost
+  if (error) throw new Error(`Couldn't read the run: ${error.message}`)
   return (data?.result as PipelineRun | null) || null
 }
 export async function saveRun(r: PipelineRun) {
@@ -83,10 +86,11 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
     method, headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(ms),
   }).then(async (x) => ({ status: x.status, j: (await x.json().catch(() => ({}))) as Job & { error?: string } }))
   let job: Job | null = null
-  // A round that was cut off may have left the job half-way: find it by store + product link first
-  const { data } = await db().from("listing_jobs").select("id,status,error,updated_at,source_url").eq("store", it.store).order("id", { ascending: false }).limit(3000)
-  const prev = ((data || []) as (Job & { updated_at: string; source_url: string })[])
-  const found = prev.find((p) => normLink(p.source_url) === normLink(it.url) && p.status !== "rejected")
+  // A round that was cut off may have left the job half-way: find it by store + product link first (the newest one). Every
+  // listing of the store, page by page (a plain read stops at 1,000); not read = stop, never a second listing (audit, 22 Dec 2026)
+  const prev = await selectAll<Job & { updated_at: string; source_url: string }>(db(), "listing_jobs", "id,status,error,updated_at,source_url", (q) => q.eq("store", it.store), "id")
+    .catch((e) => { throw new Error(`Couldn't check if this product is already listed (${e instanceof Error ? e.message : String(e)}), so nothing was written`) })
+  const found = prev.filter((p) => normLink(p.source_url) === normLink(it.url) && p.status !== "rejected").pop()
   // An error (also a listing the importer marked "Writing was cut off" after 10 minutes) is retried on the same job, not
   // written again as a second job for the same store + link (audit, 20 Dec 2026)
   if (found && (found.status === "error" || (found.status === "working" && Date.now() - Date.parse(found.updated_at) > 8 * 60_000))) {
@@ -156,10 +160,11 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
   const left = r.items.filter((i) => !DONE.includes(i.state)).length
   if (!left && r.phase === "working") {
     // Ready for Quotation: every product of this run that waits for a quote goes into USAdrop's sheet now
-    const quotes = await loadQuotes().catch(() => [])
+    let quotesErr: string | undefined // not read = said on the page; the 2-hourly run puts them in the sheet (audit, 22 Dec 2026)
+    const quotes = await loadQuotes().catch((e) => { quotesErr = e instanceof Error ? e.message : String(e); return [] })
     const keys = new Set(r.items.map((i) => quoteKey(i.store, i.url)))
     const want = quotes.filter((q) => q.status === "waiting" && keys.has(q.id)).map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })).filter((x) => x.country)
-    r.sheet = want.length ? await addToQuoteSheet(want).then((s) => ({ added: s.added, ...(s.error ? { error: s.error } : {}) })).catch((e) => ({ added: 0, error: e instanceof Error ? e.message : String(e) })) : { added: 0 }
+    r.sheet = want.length ? await addToQuoteSheet(want).then((s) => ({ added: s.added, ...(s.error ? { error: s.error } : {}) })).catch((e) => ({ added: 0, error: e instanceof Error ? e.message : String(e) })) : { added: 0, ...(quotesErr ? { error: quotesErr } : {}) }
     r.phase = "done"
     r.finished_at = now()
     r.heartbeat = now()

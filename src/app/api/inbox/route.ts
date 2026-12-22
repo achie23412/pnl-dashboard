@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
 import {
   cl, clAll, pool, commslayerTokens, inboxNames, conversationUrl, storeFromName, priorityOf, detailsFromMessages, withDetails, sortInbox, RateLimited, SLA_HOURS,
   type ClConversation, type ClMessage, type ClContact, type ConvDetails, type InboxRow,
@@ -61,8 +62,13 @@ async function inbox(fresh: boolean, known: Record<string, string>, knownContact
   const list = await loadList(fresh).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))))
   if (list instanceof RateLimited) return NextResponse.json({ configured: true, rateLimited: true, retryAfter: list.retryAfter, error: list.message }, { status: 429 })
   if (list instanceof Error) throw list
-  const { data: tickets } = await getServiceClient().from("cs_tickets").select("*")
-  const tmap = new Map<string, Ticket>((tickets || []).map((t: Ticket) => [`${t.account_id}:${t.conversation_id}`, t]))
+  // Every note, page by page. Not read = an error: tickets would show without their notes, and saving one would write the
+  // empty fields over them (audit, 22 Dec 2026)
+  let tickets: Ticket[]
+  try { tickets = await selectAll<Ticket>(getServiceClient(), "cs_tickets", "*", undefined, "id") } catch (e) {
+    return NextResponse.json({ configured: true, error: `Our ticket notes couldn't be read (${e instanceof Error ? e.message : String(e)})` }, { status: 500 })
+  }
+  const tmap = new Map<string, Ticket>(tickets.map((t) => [`${t.account_id}:${t.conversation_id}`, t]))
   const keyOf = (c: ClConversation) => `${c.account_id}:${c.id}`
 
   // Read messages for what nobody has cached yet: open before pending, newest activity first

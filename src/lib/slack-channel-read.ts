@@ -237,6 +237,10 @@ export async function backfillSlackCosts(days = 30): Promise<{ learned: number; 
   return { learned, quotes, errors }
 }
 
+// The supplier's cancel couldn't be saved: the message isn't handled yet, so the next run reads it again. Its cases were
+// closed all the same, and the order kept its COGS with no to-do (audit, 22 Dec 2026)
+class NotSaved extends Error {}
+
 async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State; touched?: Set<number> }): Promise<number> {
   const text = m.text || ""
   // Every case this message changes is remembered, so a Slack event brings only those in line with Slack
@@ -290,7 +294,7 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
       const store = mine[0].store
       if (store) {
         try { await markSupplierCancelled({ store, order: num, supplier: S, by: S, at, text: text.replace(/\s+/g, " "), link }) }
-        catch (e) { errors.push(`#${num}: ${e instanceof Error ? e.message : String(e)}`) }
+        catch (e) { throw new NotSaved(`#${num}: cancel not saved, read again next run (${e instanceof Error ? e.message : String(e)})`) }
       }
       for (const c of mine.filter((x) => !x.closed_at)) {
         if (c.kind === "change") {
@@ -400,7 +404,10 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
         }
         read++
         const link = `https://slack.com/archives/${ch.id}/p${m.ts.replace(".", "")}`
-        try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state, touched }) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
+        try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state, touched }) } catch (e) {
+          errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`)
+          if (e instanceof NotSaved) continue // not done and not marked applied: its claim runs out, then it's read again
+        }
         if (!root && (!m.thread_ts || m.thread_ts === m.ts)) {
           const posts = (state.posts ||= {})
           for (const num of orderNumbersIn(m.text || "")) if (!posts[`${ch.id}|${num}`]) posts[`${ch.id}|${num}`] = m.ts

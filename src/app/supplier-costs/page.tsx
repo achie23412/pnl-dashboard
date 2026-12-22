@@ -83,6 +83,8 @@ const shopSign = (c?: string) => (c === "GBP" ? "£" : c === "EUR" ? "€" : c =
 
 const LINK_CACHE = "pnl:supplier-costs-links"
 
+const paKey = (store: string, title: string) => `${store}|${title.toLowerCase().replace(/[^a-z0-9]/g, "")}`
+
 export default function SupplierCostsPage() {
   const feeSettings = useFeeSettings()
   const [products, setProducts] = useState<SupplierProduct[]>([])
@@ -152,27 +154,30 @@ export default function SupplierCostsPage() {
   // orange if there getting worked on"): a product on a ladder gets no new Product Actions card, the ladder steps it
   type PaLadder = { store: string; product_name: string; status: string; current_price: number; next_price: number | null; target_price: number | null; is_last: boolean; can_advance: boolean }
   const [paLadders, setPaLadders] = useState<Map<string, PaLadder>>(new Map())
-  const paKey = (store: string, title: string) => `${store}|${title.toLowerCase().replace(/[^a-z0-9]/g, "")}`
-  useEffect(() => {
+  // Read again with the live reload too (they stayed as they were when the page opened). silent = live reload: a failed
+  // read keeps what's on the page and shows no message (audit, 22 Dec 2026)
+  const loadStatus = useCallback((silent = false) => Promise.all([
     fetch("/api/price-ladder", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setPaLadders(new Map(((j.ladders || []) as PaLadder[]).filter((l) => l.status === "active" && !l.is_last).map((l) => [paKey(l.store, l.product_name), l]))))
-      .catch(() => {})
+      .then((j) => { if (Array.isArray(j.ladders)) setPaLadders(new Map((j.ladders as PaLadder[]).filter((l) => l.status === "active" && !l.is_last).map((l) => [paKey(l.store, l.product_name), l]))) })
+      .catch(() => {}),
     fetch("/api/price-suggestions", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
-        if (j.error) { setPaError(String(j.error)); return }
+        if (j.error || !Array.isArray(j.suggestions)) throw new Error(String(j.error || "no list"))
         const m = new Map<string, PaSug>()
         // Raises and cuts (a cut: COGS under 28% on a quote from 18 Dec on)
-        for (const sg of (j.suggestions || []) as PaSug[]) if (sg.suggested_price !== sg.current_price) m.set(paKey(sg.store, sg.product_name), sg)
+        for (const sg of j.suggestions as PaSug[]) if (sg.suggested_price !== sg.current_price) m.set(paKey(sg.store, sg.product_name), sg)
         setPaSugs(m)
+        setPaError("")
       })
-      .catch((e) => setPaError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => { if (!silent) setPaError(e instanceof Error ? e.message : String(e)) }),
     fetch("/api/usadrop-prices", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setUdPrices(new Map(((j.prices || []) as { store: string; title: string | null; price_usd: number }[]).filter((r) => r.title).map((r) => [paKey(r.store, r.title!), Number(r.price_usd)]))))
-      .catch(() => {})
-  }, [])
+      .then((j) => { if (Array.isArray(j.prices)) setUdPrices(new Map((j.prices as { store: string; title: string | null; price_usd: number }[]).filter((r) => r.title).map((r) => [paKey(r.store, r.title!), Number(r.price_usd)]))) })
+      .catch(() => {}),
+  ]), [])
+  useEffect(() => { loadStatus() }, [loadStatus])
   const loadDone = useCallback(
     () =>
       fetch("/api/todos", { cache: "no-store" })
@@ -184,7 +189,7 @@ export default function SupplierCostsPage() {
   useEffect(() => {
     loadDone()
   }, [loadDone])
-  useLiveReload(() => Promise.all([fetchData(true), loadDone()]))
+  useLiveReload(() => Promise.all([fetchData(true), loadDone(), loadStatus(true)]))
   const setIssueDone = async (key: string, label: string, done: boolean) => {
     const flip = (on: boolean) =>
       setDoneKeys((s) => {

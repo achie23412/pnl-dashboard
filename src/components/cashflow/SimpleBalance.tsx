@@ -105,10 +105,11 @@ function Block({ title, total, children, color }: { title: string; total: number
 
 const sumTyped = (manual: Manual, prefix: string) => Object.entries(manual).filter(([k]) => k.startsWith(prefix)).reduce((a, [, v]) => a + v.balance, 0)
 
-export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRemove }: {
+export function SimpleBalance({ liquid, nonLiquid, autoDue, extraMissing = [], manual, onSave, onRemove }: {
   liquid: BalRow[]
   nonLiquid: BalRow[]
   autoDue: BalRow[]
+  extraMissing?: string[] // parts of a line that couldn't be read
   manual: Manual
   onSave: (k: string, v: number) => Promise<void>
   onRemove: (k: string) => Promise<void>
@@ -120,7 +121,8 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
   const dueDelayed = sumTyped(manual, TYPED.delayed)
   const balance = funds - dueWeek - dueDelayed
   const missing = [
-    ...[...liquid, ...nonLiquid].filter((r) => r.eur == null).map((r) => r.label),
+    ...[...liquid, ...nonLiquid, ...autoDue].filter((r) => r.eur == null).map((r) => r.label), // bills too (audit, 22 Dec 2026)
+    ...extraMissing,
     ...(Object.keys(manual).some((k) => k.startsWith(TYPED.bank)) ? [] : ["bank"]),
   ]
   const pctOf = (n: number) => (funds > 0 ? `${((n / funds) * 100).toFixed(1)}%` : "—")
@@ -166,7 +168,7 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
           {nonLiquid.length ? nonLiquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={r.editKey ? <EditAmount k={r.editKey} value={r.eur} onSave={onSave} /> : eur(r.eur)} />) : <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing held back.</div>}
         </Block>
         <Block title="Open invoices: pay this week" total={dueWeek} color="var(--orange)">
-          {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
+          {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
           <TypedRows prefix={TYPED.due} manual={manual} onSave={onSave} onRemove={rm} placeholder="Supplier or bill, e.g. Shipgoods" />
         </Block>
         <Block title="Open invoices: delayed" total={dueDelayed} color="var(--orange)">

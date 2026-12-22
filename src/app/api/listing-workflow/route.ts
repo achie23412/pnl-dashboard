@@ -217,7 +217,7 @@ export async function GET(req: NextRequest) {
       for (const x of sched) { const u = urlOf.get(x.opp_id); if (u) when.set(`${x.store}|${nu(u)}`, x.date) }
       for (const j of data) { const d = when.get(`${j.store}|${nu(j.source_url)}`); if (d) (j as Job & { planned_live?: string }).planned_live = d }
     }
-  } catch { /* no schedule shown */ }
+  } catch { /* no planned day on the cards; both pages read /api/upload-schedule too and show why (audit, 22 Dec 2026) */ }
   // The product idea behind each open listing: Product Launch ranks what to put live first with it (owner, 17 Dec 2026:
   // "rank them in what order is recommended most based on data"). Matched on the product link (+ store when it has one).
   try {
@@ -445,6 +445,10 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
   }
 }
 
+// The quotes or the rates couldn't be read: the reason, not a bare HTTP 500 (audit, 22 Dec 2026)
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const readError = (e: unknown) => NextResponse.json({ error: errText(e) }, { status: 500 })
+
 // PATCH { id, action, ... }  ·  { action: "ask_quotes", ids: [...] } puts listings on Ready for quotation
 export async function PATCH(req: NextRequest) {
   const body = await req.json()
@@ -452,7 +456,7 @@ export async function PATCH(req: NextRequest) {
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => n > 0).slice(0, 200)
     const { data: js, error: e } = await getServiceClient().from("listing_jobs").select("id,store,source_url").in("id", ids)
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
-    return NextResponse.json({ ok: true, added: await askQuotes((js || []) as Job[]) })
+    return askQuotes((js || []) as Job[]).then((added) => NextResponse.json({ ok: true, added }), readError)
   }
   // { action: "publish_batch", ids } (owner, 17 Dec 2026: "make putting live flawless"): a store's ticked products in one
   // server job, instead of one browser call per product (~7 s each, and a page reload half-way stopped the run). The same
@@ -476,12 +480,13 @@ export async function PATCH(req: NextRequest) {
       await db.from("listing_jobs").update({ error, updated_at: new Date().toISOString() }).eq("id", j.id)
     }
     const [quotes, rates, known, counted, rooms] = await Promise.all([
-      loadQuotes(),
+      loadQuotes().catch((x) => new Error(errText(x))),
       usdRates().catch(() => null),
       allPublications(store).catch((x) => ({ pubs: [] as { id: string; name: string }[], note: `channels not readable: ${x instanceof Error ? x.message.slice(0, 140) : String(x)}` })),
       db.from("listing_jobs").select("id", { count: "exact", head: true }).eq("store", store).gte("published_at", amsterdamDayStart()),
       isGoogleStore(store) ? feedRoomToday().catch(() => null) : Promise.resolve(null),
     ])
+    if (quotes instanceof Error) return readError(quotes) // before anything goes live
     const qmap = new Map(quotes.map((q) => [q.id, q]))
     let left = PUBLISH_PER_DAY - (counted.count || 0)
     let feedLeft = isGoogleStore(store) ? rooms?.[store]?.hardLeft ?? null : Infinity
@@ -560,9 +565,11 @@ export async function PATCH(req: NextRequest) {
     const onlyIds = Array.isArray(body.only) ? (body.only as unknown[]).map(Number).filter(Number.isFinite) : null
     let sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null = null
     let costsSaved = false
+    const cogsErrors: string[] = [] // quotes in, but their COGS not saved: said on the page (audit, 22 Dec 2026)
     if (body.sheet === true && !onlyIds) {
       sheet = await importSheetQuotes().then((r) => {
         if (r.cogs || r.live.length) { costsSaved = true; clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+        if (r.cogs_error) cogsErrors.push(r.cogs_error)
         return { quoted: r.quoted.length, no_stock: r.no_stock.length, problems: r.problems.slice(0, 10) }
       }, (x) => ({ error: x instanceof Error ? x.message : String(x) }))
     }
@@ -576,14 +583,16 @@ export async function PATCH(req: NextRequest) {
       }, "id")
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
     const asked = onlyIds ? 0 : await askQuotes(jobs.filter((j) => j.status !== "published")).catch(() => 0)
-    const quoteList = await loadQuotes()
+    const quoteList = await loadQuotes().catch((e) => new Error(errText(e)))
+    if (quoteList instanceof Error) return readError(quoteList)
     // Drafts and live products made before USAdrop quoted them: a quote that's in now becomes their COGS
-    const cogs = onlyIds ? 0 : await quoteCogsForListings(quoteList).catch(() => 0)
+    const cogs = onlyIds ? 0 : await quoteCogsForListings(quoteList).catch((e) => { cogsErrors.push(errText(e)); return 0 })
     if (cogs) { costsSaved = true; clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
     // New costs: Profit & Loss is worked out again at once, one time per click (audit, 22 Dec 2026)
     if (costsSaved) await kickPnl(req)
     const quotes = new Map(quoteList.map((q) => [q.id, q]))
-    const rates = await usdRates()
+    const rates = await usdRates().catch((e) => new Error(`exchange rates couldn't be read: ${errText(e)}`))
+    if (rates instanceof Error) return readError(rates)
     const applyIds = Array.isArray(body.apply) ? new Set(body.apply.map(Number)) : null
     type Row = { id: number; store: string; title: string; shopify: string; live: boolean; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; after_price?: number | null; after_compare?: number | null; status: string; done?: string; error?: string }
     const rows: Row[] = []
@@ -649,7 +658,7 @@ export async function PATCH(req: NextRequest) {
         }
       } catch (x) { row.error = x instanceof Error ? x.message : String(x) }
     }
-    return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date })
+    return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date, ...(cogsErrors.length ? { cogs_error: Array.from(new Set(cogsErrors)).join("; ") } : {}) })
   }
   // { action: "set_price", id, price } (owner, 19 Dec 2026: "make me be able to change pricing" on Product Launch's ready
   // list): a Shopify draft that USAdrop hasn't quoted yet gets the owner's price, at the nearest 4.95/9.95 (owner, 17 Dec),
@@ -665,7 +674,9 @@ export async function PATCH(req: NextRequest) {
     if (e || !job) return NextResponse.json({ error: "Listing not found" }, { status: 404 })
     const j = job as Job
     if (j.status !== "in_shopify" || !j.shopify_product_id) return NextResponse.json({ error: "Not a Shopify draft (any more): reload the page" }, { status: 409 })
-    const q = (await loadQuotes()).find((x) => x.id === quoteKey(j.store, j.source_url))
+    const quotes = await loadQuotes().catch((x) => new Error(errText(x)))
+    if (quotes instanceof Error) return readError(quotes)
+    const q = quotes.find((x) => x.id === quoteKey(j.store, j.source_url))
     if (q && q.status !== "waiting") return NextResponse.json({ error: q.status === "quoted" ? "USAdrop quoted it: it keeps the quote price (28-32% COGS)" : "USAdrop says it's not in stock: don't list it" }, { status: 409 })
     const pid = String(j.shopify_product_id).split("/").pop()!
     const gid = `gid://shopify/Product/${pid}`

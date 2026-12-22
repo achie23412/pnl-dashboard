@@ -92,7 +92,7 @@ async function buildSupplyChain(): Promise<SupplyChainData> {
     fetchOrders(from),
     fetchProducts(),
     fetchSummary(),
-    loadUsadropSwitch().catch(() => ({})),
+    loadUsadropSwitch(), // not read = an error: every USAdrop order would show as waiting at ShipGoods (audit, 22 Dec 2026)
   ])
   // ShipGoods still imports every Shopify order of the Google stores but USAdrop fulfils them from the switch order on
   // (W&F #1133, C&C #1064, S&A #51037, Helen Downey all), so ShipGoods leaves them "waiting to be processed" for ever.
