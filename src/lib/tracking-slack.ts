@@ -157,7 +157,9 @@ export async function ordersWithoutTracking() {
 
 export type Thread = { store: string; order: string; channel: string; ts: string; opened_at: string; issue: string }
 export async function loadThreads(): Promise<Record<string, Thread>> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", THREADS_KV).maybeSingle()
+  // A failed read is an error, never "no threads": the next save would wipe the list (audit, 22 Dec 2026)
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", THREADS_KV).maybeSingle()
+  if (error) throw new Error(`Slack order threads couldn't be read: ${error.message}`)
   return ((data?.result as { threads?: Record<string, Thread> } | null)?.threads || {})
 }
 export async function saveThreads(threads: Record<string, Thread>) {

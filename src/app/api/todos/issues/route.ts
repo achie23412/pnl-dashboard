@@ -14,6 +14,7 @@ import { loadCostWeek } from "@/lib/cost-week"
 import { notChecked } from "@/lib/dispute-rules"
 import { STOPPED_STORES } from "@/lib/constants"
 import { withoutReason } from "@/lib/refund-rows"
+import { latest } from "@/lib/case-rules"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
 type InboxPage = { rows?: NonNullable<IssueInput["inbox"]>; pending?: number; errors?: string[] }
@@ -134,11 +135,12 @@ export async function GET(req: NextRequest) {
     priceLadders: ladders?.ladders || null,
     usadrop: usadrop?.missing ? usadrop : null,
     slackAsks: await loadAsks().catch(() => null),
-    overdueCases: await db.from("slack_cases").select("id,kind,supplier,store,order_number,title,opened_at,data").is("closed_at", null).eq("overdue", true).eq("status", "waiting_supplier").limit(500)
-      .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; data: { posted_at?: string; base_at?: string } | null }[])
+    overdueCases: await db.from("slack_cases").select("id,kind,supplier,store,order_number,title,opened_at,supplier_replied_at,data").is("closed_at", null).eq("overdue", true).eq("status", "waiting_supplier").limit(500)
+      .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; supplier_replied_at: string | null; data: { posted_at?: string; base_at?: string; last_reply_at?: string } | null }[])
         .map((c) => ({ id: c.id, kind: c.kind, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store,
           ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}${c.store ? ` (${c.store === "LUMEGLASSES" ? "Lumé" : c.store})` : ""}` : c.title.replace(/\s+—.*$/, "").slice(0, 60),
-          since: c.data?.posted_at || c.data?.base_at || c.opened_at })), () => null),
+          // Days without a word = since their newest reply, as the overdue clock counts them (audit, 22 Dec 2026)
+          since: latest(c.data?.posted_at || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) })), () => null),
     costWeekLoose: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const st = await loadCostWeek(s)
       return [st.current, st.previous].flatMap((x) => x?.loose || []).filter((l) => Number(l.ts) > Date.now() / 1000 - 7 * 86400).map((l) => ({ ...l, supplier: s === "usadrop" ? "USAdrop" : "ShipGoods" }))

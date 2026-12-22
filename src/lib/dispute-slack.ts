@@ -11,6 +11,7 @@
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId } from "./slack-channels"
+import { orderDisputeId } from "./dispute-rules"
 import type { Dispute } from "@/app/api/disputes/route"
 import { slackPost, reminder, solved, orderRef, storeName, EMOJI } from "./slack-format"
 
@@ -48,11 +49,20 @@ export async function runDisputeSlack(origin: string, headers: Record<string, st
   const errors: string[] = (j.stores || []).filter((s) => s.error && !/not active/i.test(s.error)).map((s) => `${s.store}: ${s.error}`)
   const db = getServiceClient()
   const kv = await db.from("sync_status").select("result").eq("key", KV).maybeSingle()
+  if (kv.error) throw new Error(`dispute threads couldn't be read: ${kv.error.message}`) // never "no threads": the save below would wipe them
   const threads: Record<string, Thread> = ((kv.data?.result as { threads?: Record<string, Thread> } | null)?.threads || {})
   let channel: string
   try { channel = await channelId(CHANNEL) } catch (e) { return { posted: 0, replies: 0, errors: [...errors, e instanceof Error ? e.message : String(e)] } }
 
+  // Done under the dispute's old id (the order's, before 22 Dec 2026) = done: never posted again because the id changed.
+  // Not readable = not posted now, the next run looks again.
   const claim = async (d: Dispute, step: Step) => {
+    const old = key({ ...d, id: orderDisputeId(d.id) }, step)
+    if (old !== key(d, step)) {
+      const { data, error } = await db.from("todos").select("auto_key").eq("auto_key", old).limit(1)
+      if (error) { errors.push(`${d.store} ${d.order_name || d.id}: ${error.message}`); return false }
+      if (data?.length) return false
+    }
     const now = new Date().toISOString()
     const { error } = await db.from("todos").insert({ auto_key: key(d, step), label: `Dispute ${step} in #${CHANNEL}: ${d.store} ${d.order_name || d.id}`.slice(0, 300), source: "auto", date: now.slice(0, 10), done: true, done_at: now })
     return !error
@@ -65,7 +75,7 @@ export async function runDisputeSlack(origin: string, headers: Record<string, st
   let posted = 0, replies = 0, changed = false
 
   for (const d of j.disputes) {
-    const t = threads[d.key]
+    const t = threads[d.key] || threads[orderDisputeId(d.key)]
     if (!t) {
       // Only open disputes get a thread; one that was already closed before we saw it is not news
       if (!OPEN.has(d.status)) continue

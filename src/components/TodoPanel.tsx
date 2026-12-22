@@ -177,12 +177,14 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
 
   // Tell the menu which pages still have open to-dos (grey dots)
   const pageCounts = JSON.stringify(todoPageCounts(mustDos))
+  // The page check failed and there is no saved list: the count would be too low, so the menu keeps its own (audit, 22 Dec 2026)
+  const halfList = issuesState !== "done" && issues.length === 0
   useEffect(() => {
-    if (!today || refreshing) return
+    if (!today || refreshing || halfList) return
     const v: TodoPages = { today, counts: JSON.parse(pageCounts) }
     writeCache(TODO_PAGES_CACHE, v)
     window.dispatchEvent(new CustomEvent(TODO_PAGES_EVENT, { detail: v }))
-  }, [today, refreshing, pageCounts])
+  }, [today, refreshing, halfList, pageCounts])
 
   const setTick = (key: string, done: boolean) => {
     ticked.current.set(key, { done, at: Date.now() })

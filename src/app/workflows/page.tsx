@@ -542,6 +542,7 @@ export default function WorkflowsPage() {
       setTodos(v.counts["/todos"] || 0)
     }).catch(() => setTodos(null))
     fetch("/api/disputes").then((r) => r.json()).then((d) => {
+      if (d.error) throw new Error(d.error) // not read is never "0 to answer" (audit, 22 Dec 2026)
       const act = (d.disputes || []).filter((x: { status: string; submitted_at: string | null }) => /needs_response/i.test(x.status) && !x.submitted_at)
       const urgent = act.filter((x: { evidence_due_by: string | null }) => x.evidence_due_by && Date.parse(x.evidence_due_by) - Date.now() < 3 * 86400000).length
       setDisputes({ act: act.length, urgent })

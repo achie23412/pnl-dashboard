@@ -232,7 +232,10 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   if (!force) await db.from("sync_status").upsert({ key: URGENT_KV, ran_at: new Date().toISOString(), ok: true, result: { urgent } }, { onConflict: "key" })
   if (!force && await slackPaused()) return { posted: false, why: "paused" }
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
-  const st = ((await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()).data?.result || {}) as { date?: string; keys?: string[] }
+  // Not readable = we don't know if it already went out today: nothing now, the next run tries again (audit, 22 Dec 2026)
+  const { data: alertRow, error: alertErr } = await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()
+  if (alertErr) return { posted: false, why: "could not check if it already went out today" }
+  const st = (alertRow?.result || {}) as { date?: string; keys?: string[] }
   const items = await loadQuotes()
   const base = quoteBase(items) // the save writes only alerted_at (audit, 20 Dec 2026: the sheet and Slack are slow)
   const waiting = items.filter((q) => q.status === "waiting")

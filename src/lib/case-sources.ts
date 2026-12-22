@@ -12,7 +12,7 @@ import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "./usadr
 import { openOrderIssues, type OpenOrder } from "./tracking-slack"
 import { shopifyAddressErrors, type AddressCheckStore } from "./address-slack"
 import { reasonLabel } from "./cs-log"
-import { IMPORTED_BY } from "./refund-import"
+import { cleanNote, isGuessed } from "./refund-rows"
 import { findAboveAgreed, titleKey } from "./usadrop-agreed"
 import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { hasSwitched } from "./usadrop-switch"
@@ -299,7 +299,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
   const db = getServiceClient()
   const errors: string[] = []
   // Every row, page by page (audit, 22 Dec 2026): with a limit of 500, oldest first, newer refunds were never read
-  const readLog = <X,>(table: string, cols: string, what: string) => selectAll<X>(db, table, cols, (q) => q.gte("created_at", SINCE))
+  const readLog = <X,>(table: string, cols: string, what: string) => selectAll<X>(db, table, cols, (q) => q.gte("created_at", SINCE), "id")
     .catch((e) => { errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`); return [] as X[] })
   const [r, c] = await Promise.all([
     readLog<Omit<Row, "kind">>("cs_refunds", "id,created_at,store,order_number,reason,reason_note,logged_by,items", "refunds"),
@@ -308,7 +308,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
   // The log rows that already have their case, read once (not one database call per row)
   const handled = new Set<string>()
   try {
-    for (const k of await selectAll<Pick<Case, "id" | "kind" | "key" | "data">>(db, "slack_cases", "id,kind,key,data", (q) => q.in("kind", ["bad_item", "sizing", "stuck", "change"])))
+    for (const k of await selectAll<Pick<Case, "id" | "kind" | "key" | "data">>(db, "slack_cases", "id,kind,key,data", (q) => q.in("kind", ["bad_item", "sizing", "stuck", "change"]), "id"))
       for (const rowKey of (k.data?.rows as string[] | undefined) || []) handled.add(`${k.kind}|${k.key}|${rowKey}`)
   } catch (e) { return { opened: 0, lines: 0, errors: [...errors, `cases: ${e instanceof Error ? e.message : String(e)}`] } }
   const rows: Row[] = [
@@ -316,7 +316,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
     ...c.map((x) => ({ ...x, kind: "credit" as const, items: [] })),
   ].filter((x) => digits(x.order_number) && !STOPPED_STORES[x.store] && SHOPIFY_STORES[x.store])
     // never a guess: auto-imported refunds wait until CS checked the reason
-    .filter((x) => !(x.logged_by === IMPORTED_BY && /reason guessed/i.test(x.reason_note || "")))
+    .filter((x) => !isGuessed(x))
   const sw = await loadUsadropSwitch()
   let opened = 0, lines = 0
   for (const x of rows) {
@@ -325,7 +325,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
     const S = SUPPLIER_NAME[s]
     const rowKey = `${x.kind}:${x.id}`
     const item = x.items.filter((i) => i.title).map((i) => `${i.title}${i.variant ? ` (${i.variant})` : ""}`).join("; ") || "-"
-    const said = x.reason_note ? x.reason_note.slice(0, 300) : "-"
+    const said = cleanNote(x.reason_note).slice(0, 300) || "-" // without the import's marks (audit, 22 Dec 2026)
     const got = x.kind === "refund" ? "refund" : "store credit"
     let kind: "bad_item" | "sizing" | "stuck" | "change" | null = null
     let label = "", fields: Field[] = []
@@ -353,7 +353,7 @@ export async function syncCsLogCases(): Promise<{ opened: number; lines: number;
       // replies there. So these stay on the dashboard (who refunded what, and the supplier's-fault cost for the weekly
       // credits list) and are never posted by the bot: no second thread for the same order.
       if (prev) {
-        await patchCase(prev, { data: { rows: [...done, rowKey], ...(SUPPLIER_FAULT.has(x.reason) ? { credit: true } : {}) }, log: `CS log: ${label.toLowerCase()}${x.reason_note ? ` ("${said}")` : ""}` })
+        await patchCase(prev, { data: { rows: [...done, rowKey], ...(SUPPLIER_FAULT.has(x.reason) ? { credit: true } : {}) }, log: `CS log: ${label.toLowerCase()}${said !== "-" ? ` ("${said}")` : ""}` })
         lines++
         continue
       }
@@ -707,5 +707,5 @@ async function recentClosed(kinds: Case["kind"][]): Promise<Case[]> {
   // By last change, not by closing date (audit, 22 Dec 2026): a refund logged on a case that closed weeks ago was missed.
   // Closed ones only: the open ones are read by openCases, and twice = the same refund asked back twice
   const since = new Date(Date.now() - 14 * 86400000).toISOString()
-  return selectAll<Case>(getServiceClient(), "slack_cases", "*", (q) => q.in("kind", kinds).not("closed_at", "is", null).gte("updated_at", since))
+  return selectAll<Case>(getServiceClient(), "slack_cases", "*", (q) => q.in("kind", kinds).not("closed_at", "is", null).gte("updated_at", since), "id")
 }

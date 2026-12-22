@@ -4,6 +4,8 @@
 // One id per dispute. The order lists it as ".../OrderDisputeSummary/1", Shopify Payments as ".../ShopifyPaymentsDispute/1".
 // Saved decisions, notes and "Evidence sent" are stored under the id, so both ways of reading must give the same one.
 export const disputeId = (id: string): string => id.replace("/OrderDisputeSummary/", "/ShopifyPaymentsDispute/")
+// The other way round: a Slack thread and its "posted" marks from before 22 Dec 2026 can be under the order's id
+export const orderDisputeId = (id: string): string => id.replace("/ShopifyPaymentsDispute/", "/OrderDisputeSummary/")
 
 // The disputes that are still to be decided, for the "never refund during a dispute" check
 type Node = { status?: string | null; type?: string | null; initiatedAs?: string | null; order?: { name?: string | null } | null }

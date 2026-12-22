@@ -20,7 +20,8 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { openCase, patchCase, getCase, getCaseById, applyReplyTo, parseWords, isInternal, KIND, SUPPLIER_NAME, CLOSED, channelNameFor, tagSupplier, type Case, type Kind, type Supplier, type Topic, type Patch } from "./slack-cases"
+import { openCase, patchCase, getCase, getCaseById, applyReplyTo, isInternal, KIND, SUPPLIER_NAME, CLOSED, channelNameFor, tagSupplier, type Case, type Kind, type Supplier, type Topic, type Patch } from "./slack-cases"
+import { replyWords } from "./slack-words"
 
 const T = "slack_cases"
 const db = () => getServiceClient()
@@ -403,7 +404,7 @@ export async function readListThread(list: Case): Promise<{ changed: boolean; un
         targets = ms.filter((c) => !CLOSED.includes(c.status) && !/^yes/i.test(f(c, "Supplier confirmed")))
       }
       if (!targets.length) { if (p.order) unmatched.push(`${p.order}: not on this list`); continue }
-      const words = parseWords(p.body)
+      const words = replyWords(p.body, fromSupplier) // our own question is not the supplier's answer (audit, 22 Dec 2026)
       for (const c of targets) {
         const patch: Patch | null = applyReplyTo(c, words, fromSupplier, (m.files || []) as never)
         await patchCase(c, {

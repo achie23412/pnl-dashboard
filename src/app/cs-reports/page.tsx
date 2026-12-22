@@ -12,7 +12,8 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
-import { reasonLabel, reasonShort, money, type CsRefund, type CsStoreCredit } from "@/lib/cs-log"
+import { reasonLabel, reasonShort, money, isGuessed, type CsRefund, type CsStoreCredit } from "@/lib/cs-log"
+import { withoutReason } from "@/lib/refund-rows"
 import { storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -20,7 +21,7 @@ const supabase = db
 const UNLOGGED = "unlogged"
 const reasonName = (k: string) => (k === UNLOGGED ? "No reason logged yet" : reasonLabel(k))
 const digits = (id: string | null | undefined) => (id ? (String(id).match(/(\d+)\D*$/)?.[1] ?? "") : "")
-type ShopifyRefund = { date: string; store: string; amount: number; order_id: string | null; source: string | null }
+type ShopifyRefund = { date: string; store: string; amount: number; order_id: string | null; source: string | null; reason: string | null }
 
 type Case = {
   // "unlogged" = refunded in Shopify but CS hasn't logged why yet
@@ -120,13 +121,13 @@ export default function CSReportsPage() {
       fetch("/api/cs-log?kind=refund").then((r) => r.json()),
       fetch("/api/cs-log?kind=credit").then((r) => r.json()),
       fetchEurRates(day(120), day(0)),
-      supabase.from("refunds").select("date,store,amount,order_id,source").gte("date", day(120)).limit(5000),
+      supabase.from("refunds").select("date,store,amount,order_id,source,reason").gte("date", day(120)).limit(5000),
     ])
       .then(([a, b, x, f]) => {
         // Live reload: keep the old numbers if any part failed
         if (silent && (a.error || b.error || f.error)) return
         setShopify(((f.data || []) as ShopifyRefund[]).filter((r) => r.source === "shopify"))
-        if (a.error || b.error) setError(a.error || b.error)
+        if (a.error || b.error || f.error) setError(a.error || b.error || `Shopify refunds: ${f.error?.message}`)
         else if (silent) setError(null)
         setRefunds(a.rows || [])
         setCredits(b.rows || [])
@@ -182,13 +183,14 @@ export default function CSReportsPage() {
   const cases: Case[] = useMemo(() => {
     const eur = (n: number, c: string, d: string) => (rates ? toEur(n, asCur(c), d, rates) : n)
     const list: Case[] = [
-      ...refunds.map((r) => ({
-        kind: (r.refund_type === "partial" ? "partial" : "full") as "full" | "partial",
+      // Only the import's guess = nobody gave a reason yet, and nobody on the team handled it (audit, 22 Dec 2026)
+      ...refunds.map((r): Case => ({
+        kind: isGuessed(r) ? "unlogged" : r.refund_type === "partial" ? "partial" : "full",
         date: r.refund_date,
         store: r.store,
-        reason: r.reason,
+        reason: isGuessed(r) ? UNLOGGED : r.reason,
         eur: eur(Number(r.amount) || 0, r.currency, r.refund_date),
-        by: r.logged_by || "(no name)",
+        by: isGuessed(r) ? "(not logged)" : r.logged_by || "(no name)",
         products: r.items.map((i) => i.title),
       })),
       ...credits.map((c) => ({
@@ -201,13 +203,11 @@ export default function CSReportsPage() {
         products: [],
       })),
     ]
-    // Shopify refunds without a CS log entry (matched on the Shopify order id) count as "no reason logged yet".
+    // Shopify refunds without a CS log entry count as "no reason logged yet" (the same rule as the Refund Report).
     // A logged refund without the order id is matched on store + order number (its id looked up above).
-    const loggedIds = new Set(
-      refunds.map((r) => digits(r.shopify_order_id) || digits(foundIds[`${r.store}|${digits(r.order_number)}`])).filter(Boolean),
-    )
-    for (const r of shopify) {
-      if (digits(r.order_id) && loggedIds.has(digits(r.order_id))) continue
+    const log = refunds.map((r) => (digits(r.shopify_order_id) ? r : { ...r, shopify_order_id: foundIds[`${r.store}|${digits(r.order_number)}`] || null }))
+    for (const { refund: r, row } of withoutReason(shopify, log)) {
+      if (row) continue // in the log with only a guess: counted above
       list.push({ kind: "unlogged", date: r.date, store: r.store, reason: UNLOGGED, eur: eur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date), by: "(not logged)", products: [] })
     }
     return list.filter((c) => c.date >= from && passes(stores, c.store))

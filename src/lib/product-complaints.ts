@@ -1,6 +1,6 @@
 // Product complaints from the CS refund log (cs_refunds) and Inbox Queue tickets marked as a
 // product complaint (cs_tickets). Used by Quality Checks, Risky Products and the to-do list.
-import { reasonLabel } from "@/lib/cs-log"
+import { cleanNote, reasonLabel } from "@/lib/cs-log"
 import { STOPPED_STORES } from "@/lib/constants"
 
 // Reasons that say something about the product itself
@@ -54,7 +54,7 @@ export function complaintEvents(refunds: RefundRow[], tickets: TicketRow[]): Com
       out.push({
         store: r.store, product: it.title, key: productKey(r.store, it.title), date: r.refund_date,
         reason: r.reason, reasonLabel: reasonLabel(r.reason), order: r.order_number, source: "refund",
-        url: r.conversation_url, note: r.reason_note,
+        url: r.conversation_url, note: cleanNote(r.reason_note) || null,
       })
     }
   }

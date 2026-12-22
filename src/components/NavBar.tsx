@@ -765,7 +765,8 @@ export function NavBar() {
           fetch("/api/supplier-data")
             .then((res) => res.json())
             .then((d) => {
-              if (d.summary) setSupplierBadge(d.summary.cogs_list_open ?? d.summary.cogs_out_of_range ?? 0)
+              // null = the ticks couldn't be read: the number that is there stays (audit, 22 Dec 2026)
+              if (d.summary?.cogs_list_open != null) setSupplierBadge(d.summary.cogs_list_open)
             })
             .catch(() => {})
         }
@@ -783,9 +784,10 @@ export function NavBar() {
           const started = (todosAt = Date.now())
           loadTodoCounts(todosRead)
             .then((v) => {
+              if (!v) return // not read: the next read still asks for fresh page data (audit, 22 Dec 2026)
               todosRead = started
               // The To-do list or Home sent newer counts meanwhile (a tick): those stay
-              if (!v || pageCountsAt.current > started) return
+              if (pageCountsAt.current > started) return
               writeCache(TODO_PAGES_CACHE, v)
               setTodoCounts(v.counts)
             })
