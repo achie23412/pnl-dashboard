@@ -161,7 +161,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         <div>
           <div className="text-[14px] font-medium" style={{ color: "var(--text)" }}>Plan the next upload</div>
           <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
-            Picks the bestsellers of strong competitors that fit your sales and the season. Nothing is approved until you click Approve.
+            Picks the bestsellers of validated competitors that fit your sales and the season. Nothing is approved until you click Approve.
           </div>
         </div>
         <span className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
@@ -426,14 +426,14 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   }
   // One number per product: its score, high priority ×1.5, its own searches this month
   const worth = (o: PlannerOpp) => ((o.commercial_score || 0) / 100) * ((o.evidence_score || 0) / 100) * (o.priority === "high" ? 1.5 : 1) * (seasonOfIdea.get(o.id) ?? 1)
-  if (!opps.some((o) => isStrongPick(o.priority_reason))) notes.push("The bestsellers of the strong competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
+  if (!opps.some((o) => isStrongPick(o.priority_reason))) notes.push("The bestsellers of the validated competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
   if (otherSeason) notes.push(`Left out ${otherSeason} bestseller${otherSeason === 1 ? "" : "s"} from the other half of the world: not searched for more here now.`)
   if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
-  if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Only bestsellers of strong competitors count; add more strong competitors to get more.`) }
+  if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Only bestsellers of validated competitors count; add more of those to get more.`) }
   else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
-  if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Only bestsellers of strong competitors count. Add more strong competitors to get more.`)
+  if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Only bestsellers of validated competitors count. Add more of those to get more.`)
 
   // Your own results per category, and per gender + category (last 30 days, EUR)
   const own = new Map<string, { spend: number; revenue: number }>()

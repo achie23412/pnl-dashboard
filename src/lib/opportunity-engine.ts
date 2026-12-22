@@ -1,7 +1,7 @@
 // Product Opportunities engine. Pure functions, so npm test can run it.
 //
-// What becomes an idea (owner, 22 Dec 2026): a top-20 bestseller of a strong competitor (20K+ visits a month, or 10K+
-// and doubled: lib/competitor-rules.ts). How many stores list a product no longer decides anything by itself.
+// What becomes an idea (owner, 22 Dec 2026): a top-20 bestseller of a strong competitor (20K+ visits a month and not
+// falling, or 10K+ and doubled: lib/competitor-rules.ts). How many stores list a product no longer decides anything by itself.
 //
 // Principles:
 //  - Observations are facts from the competitor scan (who lists what, when, at

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { safeHref } from "@/lib/safe-href"
-import { isFastGrower, isStrongPick, pickLine, shortVisits } from "@/lib/competitor-rules"
+import { growthText, isFastGrower, pickLine, pickSource, shortVisits, VALIDATED } from "@/lib/competitor-rules"
 import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
@@ -36,6 +36,7 @@ interface Evidence {
   published_at: string | null
   bestseller_rank: number | null
   visits?: number
+  visits_before?: number | null
 }
 
 interface Opportunity {
@@ -181,7 +182,7 @@ export default function OpportunitiesPage() {
   // Batch from the upload planner: when set, the list shows only these
   const [batch, setBatch] = useState<{ ids: Set<number>; store: string } | null>(null)
 
-  const CACHE_KEY = "opportunities:v3"
+  const CACHE_KEY = "opportunities:v4" // v4 (22 Dec 2026): v3 still held ideas that aren't a strong competitor's bestseller
   const applyData = (json: { opportunities?: Opportunity[]; jobs?: ImportJob[]; patterns?: { label: string; detail: string }[]; scan?: typeof scanInfo; tab_counts?: Record<string, number | null>; review_cap?: number }) => {
     const list = json.opportunities || []
     setOpps(list)
@@ -199,6 +200,7 @@ export default function OpportunitiesPage() {
   // Show the last loaded list right away (this browser only), then refresh.
   useEffect(() => {
     try {
+      localStorage.removeItem("opportunities:v3")
       const raw = localStorage.getItem(CACHE_KEY)
       if (raw) {
         applyData(JSON.parse(raw))
@@ -319,7 +321,7 @@ export default function OpportunitiesPage() {
 
   // "Scan all competitors now" (owner, 16 Dec 2026): starts the full server scan (same as 06:30) and shows its
   // progress. The page can be closed; it keeps running.
-  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number | null; finished?: boolean; error?: string; ran_at?: string | null; run_started?: string; finished_at?: string | null; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null; rebuilding?: boolean; waiting?: boolean } | null>(null)
+  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number | null; finished?: boolean; error?: string; ran_at?: string | null; run_started?: string; finished_at?: string | null; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null; rebuilding?: boolean; waiting?: boolean; recompute?: { validated?: number } | null } | null>(null)
   const [tick, setTick] = useState(0)
   const pollFull = useCallback(async () => {
     const j = await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
@@ -462,10 +464,12 @@ export default function OpportunitiesPage() {
     const mks = o.target_store ? [STORE_MARKET[o.target_store]].filter(Boolean) : Array.from(new Set(o.markets.map((m) => (m === "GB" ? "UK" : m))))
     return mks.map((market) => ({ market, s: o.category ? seasons[market]?.get(o.category) : undefined })).filter((x): x is { market: string; s: CategorySeason } => !!x.s)
   }, [seasons])
+  // A store's all-time bestsellers hold summer sandals in December too: types nobody searches for now go last in To review
+  const offNow = useCallback((o: Opportunity) => { const l = seasonFor(o); return l.length > 0 && l.every((x) => ["off_season", "phase_out"].includes(x.s.status)) }, [seasonFor])
   const tabStatuses = TABS.find((t) => t.key === tab)?.statuses || []
   const visible = useMemo(
-    () =>
-      opps.filter(
+    () => {
+      const list = opps.filter(
         (o) =>
           tabStatuses.includes(o.status) &&
           (!batch || batch.ids.has(o.id)) &&
@@ -478,8 +482,10 @@ export default function OpportunitiesPage() {
           kwMatch(o.title) &&
           (!fastOnly || !fastDomains || (o.competitor_domains || []).some((d) => fastDomains.has(d.toLowerCase().replace(/^www\./, "")))) &&
           (!inSeasonOnly || seasonFor(o).some((x) => x.s.inSeason)),
-      ),
-    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor],
+      )
+      return tab === "review" ? [...list.filter((o) => !offNow(o)), ...list.filter(offNow)] : list
+    },
+    [opps, tab, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor, offNow],
   )
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length + (hidden[t.key] || 0)])), [opps, hidden])
   useEffect(() => setLimit(50), [tab, batch, kwq, fastOnly, inSeasonOnly, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority])
@@ -519,7 +525,7 @@ export default function OpportunitiesPage() {
     <PageShell
       title="Product Ideas"
       breadcrumb="Front End → Product Ideas"
-      description="Exactly what to list: the bestsellers of strong competitors that we don't sell, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
+      description="Exactly what to list: the bestsellers of validated competitors that we don't sell, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startFullScan} disabled={!!full?.running || setupNeeded}>
           {full?.running ? `Scanning all competitors… batch ${full.round || 1}` : "Scan all competitors now"}
@@ -528,7 +534,7 @@ export default function OpportunitiesPage() {
     >
       <div className="text-[11.5px] -mt-2 mb-4" style={{ color: "var(--text-dim)" }} title="Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves.">
         {scanInfo?.last_scan
-          ? `Last scan ${tidyDay(scanInfo.last_scan)} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days) · scans by itself every morning`
+          ? `Last scan ${tidyDay(scanInfo.last_scan)} · ${full?.recompute?.validated ? `bestsellers of ${full.recompute.validated.toLocaleString()} validated competitors` : "only bestsellers of validated competitors"} (${VALIDATED}) out of ${scanInfo.competitors_in_window.toLocaleString()} we track · scans by itself every morning`
           : "No scan yet."}
         {full?.running && ` · Full scan running on the server: batch ${full.round || 1} (the list updates when it's done)`}
         {full && !full.running && full.error && ` · Last full scan stopped: ${full.error}`}
@@ -627,7 +633,7 @@ export default function OpportunitiesPage() {
       </div>
       {(hidden[tab] || 0) > 0 && (
         <div className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-muted)" }}>
-          This list holds the top {(counts[tab] - (hidden[tab] || 0)).toLocaleString()} of {(counts[tab] || 0).toLocaleString()} (high priority first, best scores first). A keyword searches all of them.
+          This list holds the top {(counts[tab] - (hidden[tab] || 0)).toLocaleString()} of {(counts[tab] || 0).toLocaleString()} (in season first, then high priority, then the stores with the most visits and growth). A keyword searches all of them.
         </div>
       )}
 
@@ -681,7 +687,9 @@ export default function OpportunitiesPage() {
         <Loading>Loading products…</Loading>
       ) : visible.length === 0 ? (
         opps.length === 0 ? (
-          <EmptyState title="No products yet">Click &ldquo;Scan competitors&rdquo;. It reads all products of the competitors we track.</EmptyState>
+          <EmptyState title="No products yet">Click &ldquo;Scan all competitors now&rdquo;. It reads the bestsellers of the competitors we track.</EmptyState>
+        ) : tab === "review" && !counts.review ? (
+          <EmptyState title="No bestsellers to review">{full?.running ? "The bestsellers of the validated competitors are being read. They show up here when the scan is done." : <>Only bestsellers of validated competitors show here: {VALIDATED}. Click &ldquo;Scan all competitors now&rdquo; to read them.</>}</EmptyState>
         ) : (
           <EmptyState title="Nothing here with these filters">{kwq ? <>No product idea in this tab has every word of &ldquo;{kwq}&rdquo;. Try another tab, or clear the keyword.</> : "Try another tab or clear a filter."}</EmptyState>
         )
@@ -754,6 +762,7 @@ function OpportunityCard(props: {
   const evidence = detail?.evidence || o.evidence || []
   const d = detail || o // long texts (observations, gaps…) come with the detail request
   const sourceUrl = o.source_url || o.first_source_url || evidence[0]?.url
+  const from = pickSource(o.priority_reason)
   const lockedStore = ["queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"].includes(o.status)
 
   return (
@@ -777,8 +786,19 @@ function OpportunityCard(props: {
             )}
             {o.status !== "new" && <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>}
           </div>
+          {/* Where it comes from (owner, 22 Dec 2026: "say where did you get the products from: competitor 300K monthly visits, their 3rd bestseller") */}
+          {from && (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] mt-1" style={{ color: "var(--text-muted)" }} title={pickLine(o.priority_reason)}>
+              <Badge tone="green" title={`Validated: ${VALIDATED}`}>Validated competitor</Badge>
+              <b className="font-semibold" style={{ color: "var(--text)" }}>{from.domain}</b>
+              <span>· this is their <b className="font-semibold" style={{ color: "var(--green)" }}>#{from.rank} bestseller</b></span>
+              <span>· <b className="font-semibold" style={{ color: "var(--text)" }}>{from.visits}</b> visits a month</span>
+              {from.growth && <span>· <span style={from.up ? { color: "var(--green)" } : undefined}>{from.growth}</span></span>}
+              {from.others > 0 && <span>· also a bestseller at {from.others} other validated competitor{from.others === 1 ? "" : "s"}</span>}
+            </div>
+          )}
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }} title={`Sold by ${o.competitor_count} tracked store${o.competitor_count === 1 ? "" : "s"} · Evidence ${o.evidence_score ?? "—"}/100 · Potential ${o.commercial_score ?? "—"}/100`}>
-            {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {isStrongPick(o.priority_reason) ? <span style={{ color: "var(--green)" }}>{pickLine(o.priority_reason)}</span> : <>{o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100</>}
+            {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"}{!from && <> · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · not a validated competitor&apos;s bestseller</>}
           </div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {o.event_label || o.season || "No season"}
@@ -928,7 +948,7 @@ function OpportunityCard(props: {
                     </td>
                     <td className="py-1 pr-2">
                       <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{e.title}</a>
-                      <span style={{ color: "var(--text-dim)" }}> · {e.competitor_name || e.competitor_domain}{e.visits != null ? ` · ${shortVisits(e.visits)} visits a month` : ""}</span>
+                      <span style={{ color: "var(--text-dim)" }}> · {e.competitor_name || e.competitor_domain}{e.visits != null ? ` · ${shortVisits(e.visits)} visits a month · ${growthText(e.visits, e.visits_before)}` : ""}</span>
                     </td>
                     <td className="py-1 pr-2 text-right tabular-nums" style={{ color: "var(--text)" }}>{money(e.price, e.currency, e.currency_assumed)}</td>
                     <td className="py-1 pr-2 text-right" style={{ color: "var(--text-muted)" }}>{e.bestseller_rank ?? "—"}</td>

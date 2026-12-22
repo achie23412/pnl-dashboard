@@ -109,7 +109,7 @@ export async function setStatus(db: Db, id: number, to: OppStatus, note: string,
 
 // Rebuild opportunities from the latest scan. Existing rows keep their status,
 // notes and store choice; only evidence, scores and timing are refreshed.
-export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) => Promise<void> | void): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number }> {
+export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) => Promise<void> | void): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number; validated: number }> {
   // Phase marks (saved by the caller) show where a slow rebuild spends its time (16 Dec 2026: it ran past 300 s)
   const t0 = Date.now()
   const mark = async (phase: string) => { try { await onPhase?.(`${phase} (${Math.round((Date.now() - t0) / 1000)} s)`) } catch { /* marks are optional */ } }
@@ -126,8 +126,8 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   const strong = strongStores(stores_)
   const fresh = new Date(Date.now() - RANK_DAYS * 86400000).toISOString().slice(0, 10)
   const ranked = new Set(products.filter((p) => p.bestseller_rank != null && p.last_seen >= fresh && strong.has(p.competitor_domain)).map((p) => p.competitor_domain))
-  if (!strong.size) throw new Error("No competitor has 20K+ visits saved, so there is nothing to pick from. The ideas stay as they were; check the TrendTrack sync on Competitors.")
-  if (ranked.size < strong.size * MIN_RANKED) throw new Error(`Bestsellers read for only ${ranked.size} of ${strong.size} strong competitors. The ideas stay as they were; the next full scan reads the rest.`)
+  if (!strong.size) throw new Error("No competitor has 20K+ visits saved without losing visits, so there is nothing to pick from. The ideas stay as they were; check the TrendTrack sync on Competitors.")
+  if (ranked.size < strong.size * MIN_RANKED) throw new Error(`Bestsellers read for only ${ranked.size} of ${strong.size} validated competitors. The ideas stay as they were; the next full scan reads the rest.`)
   // The Product Ideas page shows a summary of all ~74k competitor products: saved here once per rebuild, so the page
   // reads one row instead of every product (that took over 60 s after each deploy; owner, 11 Dec 2026: "bulletproof")
   await mark(`read ${products.length} competitor products`)
@@ -265,7 +265,7 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   // Launch puts it last
   const gone = new Set(stale)
   await markNotStrong(db, existing.filter((e) => !claimed.has(e.id) && !gone.has(e.id) && e.status !== "rejected").map((e) => e.id))
-  return { created: inserts.length, updated: updates.length, resurfaced: resurfaced.length, removed: removed.length, total: drafts.length }
+  return { created: inserts.length, updated: updates.length, resurfaced: resurfaced.length, removed: removed.length, total: drafts.length, validated: new Set(drafts.flatMap((d) => d.evidence.filter((e) => e.visits != null).map((e) => e.competitor_domain))).size }
 }
 
 export const PATTERN_KEY = "opportunity-patterns"

@@ -47,6 +47,10 @@ const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority
 // tabs, the real count per tab, and searches all ideas on the server for a keyword (?q=).
 const REVIEW_CAP = 1000
 const REVIEW = ["new", "under_review"]
+// "To review" holds only bestsellers of strong competitors, in the list, the keyword search and the count (owner, 22 Dec
+// 2026: "not just random products"). Until the first rebuild after that rule the table still has ~28k ideas from before
+// it. What someone put under review stays visible.
+const ONLY_STRONG = "status.eq.under_review,priority_reason.like.Bestseller*"
 // Rejected ideas only grow (links found gone are rejected by themselves): all of them pushed the answer toward Vercel's
 // 4.5 MB limit, and then Product Ideas, the Full process and Refill didn't load (audit, 20 Dec 2026). The newest
 // REJECTED_CAP are sent; the tab count stays the real number, as for "To review".
@@ -70,7 +74,7 @@ async function topReview(db: Db, cap: number, apply?: (q: any) => any) {
   for (const pr of ["high", "medium", "low", null]) {
     for (let off = 0; out.length < cap; off += 1000) {
       const want = Math.min(1000, cap - out.length)
-      let q = db.from("opportunities").select(LIST_COLUMNS).in("status", REVIEW)
+      let q = db.from("opportunities").select(LIST_COLUMNS).in("status", REVIEW).or(ONLY_STRONG)
       q = pr ? q.eq("priority", pr) : q.is("priority", null)
       if (apply) q = apply(q)
       const { data, error } = await q
@@ -152,7 +156,8 @@ export async function GET(req: NextRequest) {
     // Real number of ideas per tab (the list holds at most REVIEW_CAP of "To review")
     const countsR = await Promise.all(
       Object.entries(TAB_STATUSES).map(async ([k, st]) => {
-        const { count } = await db.from("opportunities").select("id", { count: "exact", head: true }).in("status", st)
+        const all = db.from("opportunities").select("id", { count: "exact", head: true }).in("status", st)
+        const { count } = await (k === "review" ? all.or(ONLY_STRONG) : all)
         return [k, count ?? null] as const
       }),
     )

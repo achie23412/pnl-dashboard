@@ -34,22 +34,26 @@ export function bracketOf(visits: number | null | undefined): string {
 // earlier bar for a good competitor), or 10K+ and at least doubled in a month (sagebailey.com in the owner's example:
 // 165 → 13.3K). Counted on 4,481 tracked stores that day: 63% had under 5K visits, 14% had 20K+.
 // The 10K floor, the points and the top 20 are our own numbers (coach: "10–20 best-sellers each"), no numbers were given.
+// And never a store that is losing visits, however big (owner, later that day: "good competitors with high monthly
+// visitors and good MoM"). No number for the month before = still counts on its size, and the page says so.
+// IDEA_RULE: change it with every change of what becomes an idea, then the list is rebuilt by itself (scan-watchdog).
+export const IDEA_RULE = "2026-12-22 growing"
 export const HIGH_VISITS = 20_000
 export const GROW_MIN = 10_000
 export const TOP_BESTSELLERS = 20
 export type StoreVisits = { last_full_month_visits?: number | null; prior_month_visits?: number | null; monthly_visits?: number | null }
-// points 0–60: size and growth weigh the same (25 each). 10K visits = 0, 100K = 12.5, 1M = 25; doubled = 12.5, 4x = 25;
-// a store that loses visits loses up to 10. No number for the month before = no growth points, never a guess.
+// points 0–60: size and growth weigh the same (25 each). 10K visits = 0, 100K = 12.5, 1M = 25; doubled = 12.5, 4x = 25.
+// No number for the month before = no growth points, never a guess.
 export type Strength = { visits: number; before: number | null; growing: boolean; points: number }
 export function strengthOf(c: StoreVisits): Strength | null {
   const visits = c.last_full_month_visits ?? c.monthly_visits ?? null
   const before = c.last_full_month_visits != null ? c.prior_month_visits ?? null : null
-  if (visits == null) return null
+  if (visits == null || (before != null && visits < before)) return null
   const growing = before != null && visits >= GROW_MIN && visits >= before * 2
   if (visits < HIGH_VISITS && !growing) return null
   const within = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
   const size = within(Math.log10(visits / GROW_MIN) * 12.5, 0, 25)
-  const growth = before == null ? 0 : within(Math.log2(visits / Math.max(before, 1)) * 12.5, -10, 25)
+  const growth = before == null ? 0 : within(Math.log2(visits / Math.max(before, 1)) * 12.5, 0, 25)
   return { visits, before, growing, points: Math.round(10 + size + growth) }
 }
 
@@ -76,13 +80,27 @@ export const inEnglish = (markets: string[] | null | undefined) => !markets?.len
 // How an idea says where it comes from. Pages read the start of the line, so an idea from before this rule (neither
 // start) is told apart from one that was checked and isn't a strong bestseller.
 export const shortVisits = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e5 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(n))
+export const growthText = (visits: number, before: number | null | undefined) =>
+  before == null ? "growth not known yet" : before === 0 ? "had 0 visits the month before" : visits === before ? "same as the month before" : `${visits > before ? "+" : ""}${Math.round((visits / before - 1) * 100).toLocaleString("en-US")}% in a month (was ${shortVisits(before)})`
 export const bestsellerLine = (rank: number, domain: string, s: Pick<Strength, "visits" | "before">, others = 0) =>
-  `Bestseller #${rank} at ${domain} · ${shortVisits(s.visits)} visits a month${s.before != null ? ` (${shortVisits(s.before)} the month before)` : ""}${others ? ` · also a bestseller at ${others} other strong store${others === 1 ? "" : "s"}` : ""}`
-export const NOT_STRONG = `Not a bestseller of a strong competitor (${HIGH_VISITS / 1000}K+ visits a month, or ${GROW_MIN / 1000}K+ and doubled)`
+  `Bestseller #${rank} at ${domain} · ${shortVisits(s.visits)} visits a month · ${growthText(s.visits, s.before)}${others ? ` · also a bestseller at ${others} other validated competitor${others === 1 ? "" : "s"}` : ""}`
+// "Validated competitor" = how the pages call a strong one (owner, 22 Dec 2026: "it should say validated competitors and
+// what rank the bestseller this product is")
+export const VALIDATED = `${HIGH_VISITS / 1000}K+ visits a month and not falling, or ${GROW_MIN / 1000}K+ and at least doubled in a month`
+export const NOT_STRONG = `Not a bestseller of a validated competitor (${VALIDATED})`
 export const isStrongPick = (reason: string | null | undefined) => /^Bestseller #\d/.test(reason || "")
-export const isNotStrong = (reason: string | null | undefined) => (reason || "").startsWith("Not a bestseller of a strong")
+export const isNotStrong = (reason: string | null | undefined) => /^Not a bestseller of a (strong|validated)/.test(reason || "")
 export const pickLine = (reason: string | null | undefined) => (reason || "").split(". Potential ")[0]
 export const pickRank = (reason: string | null | undefined) => Number(/^Bestseller #(\d+)/.exec(reason || "")?.[1]) || null
+// The same line in parts, for the product card. growth also reads the line from before IDEA_RULE: "(1.4K the month before)"
+export type PickSource = { rank: number; domain: string; visits: string; growth: string; up: boolean; others: number }
+export function pickSource(reason: string | null | undefined): PickSource | null {
+  const m = /^Bestseller #(\d+) at (\S+) · (\S+) visits a month(?: \((\S+) the month before\))?(?: · ([^·]+?))?(?: · also a bestseller at (\d+) .*)?$/.exec(pickLine(reason))
+  if (!m) return null
+  const also = /^also a bestseller at (\d+)/.exec(m[5] || "")
+  const growth = m[4] ? `${m[4]} the month before` : (!also && m[5]) || ""
+  return { rank: Number(m[1]), domain: m[2], visits: m[3], growth, up: growth.startsWith("+"), others: Number(m[6] || also?.[1] || 0) }
+}
 
 // A real brand's product (or its model name) in a title: never picked. The owner's rule is "no real brands"; the list is
 // ours: names that can't mean anything else (not "mango", "roman", "joseph"). bylainy.com's top 3 on 22 Dec 2026 were

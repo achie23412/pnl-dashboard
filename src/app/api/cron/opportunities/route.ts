@@ -3,6 +3,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { runAutoScan } from "@/lib/opportunity-autoscan"
 import { revalidateTag } from "next/cache"
 import { cronLogged } from "@/lib/cron-health"
+import { IDEA_RULE } from "@/lib/competitor-rules"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -28,10 +29,12 @@ async function run(req: NextRequest) {
   // every competitor product (~75k); squeezed into the ~100 s left after a scan round it could be cut off (16 Dec 2026).
   if (req.nextUrl.searchParams.get("rebuild")) {
     const prevR = ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result || {}) as Record<string, unknown>
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: true, rebuilding: true } }, { onConflict: "key" })
+    // finished: false while it runs, also when only the rule changed after a finished scan (lib/scan-watchdog.ts)
+    const busy = { error: null, running: true, rebuilding: true, finished: false, rule: IDEA_RULE }
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, ...busy } }, { onConflict: "key" })
     try {
       const onPhase = async (phase: string) => {
-        await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: true, rebuilding: true, phase } }, { onConflict: "key" })
+        await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, ...busy, phase } }, { onConflict: "key" })
       }
       const recompute = (await runAutoScan(db, { budgetMs: 0, recompute: true, onPhase })).recompute
       revalidateTag("opportunity-patterns")
@@ -41,11 +44,11 @@ async function run(req: NextRequest) {
       for (const mk of ["US", "UK", "IE", "AU"]) {
         await fetch(`${req.nextUrl.origin}/api/competitor-finder?market=${mk}&view=domains`, { headers: { authorization: auth || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
       }
-      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, rule: IDEA_RULE, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
       return NextResponse.json({ ok: true, rebuild: true, recompute })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
-      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, running: false, rebuilding: false, error: `Rebuilding the product ideas failed: ${msg}` } }, { onConflict: "key" })
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, running: false, rebuilding: false, rule: IDEA_RULE, error: `Rebuilding the product ideas failed: ${msg}` } }, { onConflict: "key" })
       return NextResponse.json({ error: msg }, { status: 500 })
     }
   }

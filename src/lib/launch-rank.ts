@@ -67,7 +67,7 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     if (o && o.commercial_score != null && o.evidence_score != null) {
       idea = (o.commercial_score / 100) * (o.evidence_score / 100) * (o.priority === "high" ? 1.5 : 1)
       if (isStrongPick(o.priority_reason)) why.push({ tag: `Bestseller #${pickRank(o.priority_reason)}`, text: pickLine(o.priority_reason), tone: "green", tip: `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100 · sold by ${o.competitor_count ?? 0} tracked stores` })
-      else if (isNotStrong(o.priority_reason)) why.push({ tag: "Not a strong bestseller", text: o.priority_reason!, tone: "red", tip: "Picked before 22 Dec 2026. Delete it, or put it live if you still want it." })
+      else if (isNotStrong(o.priority_reason)) why.push({ tag: "Not a validated bestseller", text: o.priority_reason!, tone: "red", tip: "Picked before 22 Dec 2026. Delete it, or put it live if you still want it." })
       else why.push({ tag: o.priority === "high" ? "Strong idea" : o.priority === "low" ? "Weak idea" : "Medium idea", text: `Idea ${o.priority || "-"} · ${o.competitor_count ?? 0} competitor${o.competitor_count === 1 ? "" : "s"}`, tone: o.priority === "high" ? "green" : o.priority === "low" ? "red" : "orange", tip: o.priority_reason || `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100` })
     } else why.push({ tag: "No idea data", text: "No Product Ideas data", tone: "orange", tip: "Not found on Product Ideas, so no idea score: ranked after the products that have one" })
     const byTitle = exactType(it.title)
