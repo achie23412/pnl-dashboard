@@ -317,7 +317,8 @@ async function usableSales(store: string) {
 
 // listings: /api/listings already read for this run (the Full process reads it once for all stores, not once per store).
 // skip: ideas not to pick (the Full process: picked for an earlier store but not sent).
-export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number>; listings?: unknown; skip?: Set<number> }): Promise<Plan> {
+// sent: just sent for this store in this run, no listing yet: counts as already in the store.
+export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number>; listings?: unknown; skip?: Set<number>; sent?: { url: string; title: string }[] }): Promise<Plan> {
   const { store, days } = a
   const step = a.onStep || (() => {})
   const to = new Date().toISOString().slice(0, 10)
@@ -336,7 +337,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   if (!Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
   const have = new Set(a.opps.map((o) => o.id))
   const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
@@ -359,6 +360,36 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   if (gone.size) p.notes.unshift(`Left out ${gone.size} product${gone.size === 1 ? "" : "s"} no competitor sells any more (every product link is offline, checked just now; set to Rejected): ${Array.from(gone.values()).map((t) => t.slice(0, 40)).join(" · ")}.`)
   if (p.picks.length) p.notes.unshift(`Every product below was checked at the competitor just now: the page is there.${unclear ? ` ${unclear} store${unclear === 1 ? "" : "s"} didn't answer clearly; the Product Importer checks those again and reads the product from another competitor if needed.` : ""}`)
   return p
+}
+
+// Is this product in season in this store on that day? hold = its own season says no; far = a bestseller from the other
+// half of the world that isn't searched for here now
+const SOUTH = "Helen Downey"
+const isSouth = (m: string) => m === "AU" || m === "NZ"
+export function seasonHere(o: { title: string; markets: string[] | null }, a: { store: string; kinds: SearchKind[]; dates: SeasonDates; day: string }) {
+  const fit = seasonFit({ title: o.title, kinds: a.kinds, dates: a.dates, today: a.day })
+  const m = o.markets || []
+  const away = a.store === SOUTH ? !m.some(isSouth) : m.length > 0 && m.every(isSouth)
+  return { fit, far: away && !(fit && fit.mult >= 1) }
+}
+
+// Sent to the Product Importer before, but no listing was ever written: counted as "coming", never made (owner, 22 Dec
+// 2026: "if i press run all get pushed"). The Full process writes them too: only validated bestsellers in season here.
+export async function sentBefore(store: string, waiting: { id: number; url: string }[], ideas: PlannerOpp[]): Promise<{ write: { id: number; url: string; title: string }[]; left: number }> {
+  if (!waiting.length) return { write: [], left: 0 }
+  const country = PLANNER_STORES[store][0]
+  const s = await fetch(`/api/season?country=${country}&view=categories`).then((r) => r.json()).catch(() => null)
+  const by = new Map(ideas.map((o) => [o.id, o]))
+  const links = new Set<string>()
+  const write = waiting.flatMap((w) => {
+    const o = by.get(w.id)
+    if (!o || !isStrongPick(o.priority_reason) || links.has(normUrl(w.url))) return []
+    const { fit, far } = seasonHere(o, { store, kinds: (s?.kinds || []) as SearchKind[], dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
+    if (fit?.hold || far) return []
+    links.add(normUrl(w.url))
+    return [{ id: w.id, url: w.url, title: o.title }]
+  })
+  return { write, left: waiting.length - write.length }
 }
 
 // Exported for npm test
@@ -410,15 +441,13 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   const outOfSeason: string[] = []
   // A bestseller from the other half of the world is in ITS season (a US wool coat in December for Helen Downey): only
   // when the searches here say this product is in season or sells all year. No search data = not picked.
-  const isSouth = (m: string) => m === "AU" || m === "NZ"
-  const farAway = (o: PlannerOpp) => (south(store) ? !o.markets.some(isSouth) : o.markets.length > 0 && o.markets.every(isSouth))
   let otherSeason = 0
   const seasonOfIdea = new Map<number, number>() // in season ×1.4, starting ×1.6, searches falling ×0.7
   const cands: PlannerOpp[] = []
   for (const o of fits) {
-    const f = seasonFit({ title: o.title, kinds: a.kinds, dates: a.dates, today: windowEnd })
+    const { fit: f, far } = seasonHere(o, { store, kinds: a.kinds, dates: a.dates, day: windowEnd })
     if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
-    else if (farAway(o) && !(f && f.mult >= 1)) otherSeason++
+    else if (far) otherSeason++
     else {
       seasonOfIdea.set(o.id, f?.mult ?? 1)
       cands.push({ ...o, category: catOf(o.title) === "Other" ? o.category : catOf(o.title) })

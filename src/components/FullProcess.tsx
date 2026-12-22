@@ -15,9 +15,10 @@ import Link from "next/link"
 import { FoldLine } from "@/components/Section"
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
+import { pickChecked, sentBefore, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
 import { useLiveReload } from "@/lib/live"
 import { hasIdeas, emptyListText } from "@/lib/idea-list"
+import { fillStore, notSentText } from "@/lib/fill-store"
 import { Button, Notice } from "@/components/ui"
 
 type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
@@ -118,53 +119,50 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
       const today = new Date().toISOString().slice(0, 10)
       // Our stores' live products, read once for every store of the run (was read again per store: every store's whole
       // public catalogue each time; audit, 20 Dec 2026)
-      const listings = await fetch("/api/listings").then((r) => r.json()).catch(() => null)
+      const [listings, importer] = await Promise.all([
+        fetch("/api/listings").then((r) => r.json()).catch(() => null),
+        fetch("/api/opportunities/to-importer", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+      ])
+      const before = (importer?.waiting || {}) as Record<string, { id: number; url: string }[]> // sent, no listing yet
       for (const st of stores) {
         // Batches are NEW products on top of what's already coming (owner, 17 Dec 2026: 1 batch made nothing because
         // every store already had a day of drafts waiting); the coming ones keep the first go-live days
         const waiting = coming[st] ?? ideas.opportunities.filter((o) => o.target_store === st && PIPELINE.includes(o.status)).length
         const wanted = fill(waiting) + (round ? 0 : batches * PUBLISH_PER_DAY)
+        const early = await sentBefore(st, before[st] || [], ideas.opportunities) // sent before, never written: this run writes them
+        const old = early.write.map((l) => ({ opp_id: l.id, url: l.url, title: l.title }))
+        const oldNote = [old.length ? `${old.length} sent earlier ${old.length === 1 ? "is" : "are"} written too.` : "", early.left ? `${early.left} sent earlier stay${early.left === 1 ? "s" : ""} in the Product Importer (out of season or no validated bestseller).` : ""].filter(Boolean).join(" ")
+        const total = wanted + old.length
         try {
-          if (!wanted) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted: 0, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}).` }); continue }
+          if (!wanted) { await post({ action: "add", store: st, items: old, picked: 0, waiting, wanted: old.length, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}). ${oldNote}`.trim() }); continue }
           const dates = publishDates(today, Math.ceil((waiting + wanted) / PUBLISH_PER_DAY), [0, 1, 2, 3, 4, 5, 6])
           setPlanning(`${st}: picking ${wanted} new products…`)
-          const opps = ideas.opportunities.filter((o) => !tried.has(o.id) || shared.has(o.id))
-          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, shared, checked: new Set(shared.keys()), listings, skip: new Set(Array.from(tried).filter((id) => !shared.has(id))), onStep: (t) => setPlanning(`${st}: ${t}`) })
-          const note = plan.notes.slice(0, 3).join(" ")
-          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
           // Picks already sent for another store this run: same product link, no new approval (the idea stays on its
-          // first store); the rest are approved for this store and sent as before
-          for (const p of plan.picks) tried.add(p.id)
-          const reuse = plan.picks.filter((p) => shared.has(p.id)).map((p) => ({ id: p.id, url: shared.get(p.id)! }))
-          const fresh = plan.picks.filter((p) => !shared.has(p.id))
-          let links: { id: number; url: string }[] = [...reuse]
-          let approved: number[] = []
-          if (fresh.length) {
-            setPlanning(`${st}: approving ${fresh.length}…`)
-            const ap = await postJ("/api/opportunities/bulk", { ids: fresh.map((p) => p.id), to: "approved", target_store: st })
-            approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
-            if (!approved.length && !reuse.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}`)
-            if (approved.length) {
-              setPlanning(`${st}: sending ${approved.length} to the Product Importer…`)
-              const sent = await postJ("/api/opportunities/to-importer", { ids: approved })
-              const got = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
-              if (!got.length && !reuse.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
-              links = [...links, ...got]
-              for (const l of got) shared.set(l.id, l.url)
-            }
-          }
+          // first store); the rest are approved for this store and sent. One that drops out is replaced (fill-store.ts)
+          const got = await fillStore({
+            store: st, wanted, shared, tried, post: postJ, step: (t) => setPlanning(`${st}: ${t}`),
+            pick: (amount, sent) => {
+              const out = new Set(sent.map((x) => x.url))
+              const open = new Map(Array.from(shared).filter(([, url]) => !out.has(url)))
+              return pickChecked({ opps: ideas.opportunities!.filter((o) => !tried.has(o.id) || open.has(o.id)), store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount, shared: open, checked: new Set(open.keys()), listings, sent: [...early.write, ...sent], skip: new Set(Array.from(tried).filter((id) => !open.has(id))), onStep: (t) => setPlanning(`${st}: ${t}`) })
+            },
+          })
+          const links = got.links
           // Go-live days, as the planner spreads them (deadlines first, a mix of types each day, 10 a day)
           const sentIds = new Set(links.map((l) => l.id))
-          const sched = spreadOver(plan.picks.filter((p) => sentIds.has(p.id)), dates, waiting)
+          const sched = spreadOver(got.picks.filter((p) => sentIds.has(p.id)), dates, waiting)
           const dayOf = new Map(sched.days.flatMap((d) => d.items.map((o) => [o.id, d.date] as [number, string])))
-          const title = new Map(plan.picks.map((p) => [p.id, p.title]))
+          const title = new Map(got.picks.map((p) => [p.id, p.title]))
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
-          const saved = await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
+          const dated = items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date }))
+          const saved = dated.length ? await postJ("/api/upload-schedule", { store: st, items: dated }) : {}
           if (saved.error) setErr((x) => [x, `${st}: go-live days not saved (${saved.error}). Its listings are still made.`].filter(Boolean).join(" ")) // audit, 22 Dec 2026
-          const dropped = approved.length - (links.length - reuse.length)
-          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting, wanted, note: [reuse.length ? `${reuse.length} also picked for another store (one quote for both).` : "", dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
+          // Short = why, in the server's own words (never "no competitor sells it any more" for a product that went elsewhere)
+          const why = links.length < wanted ? [...got.notes.filter((n) => !n.startsWith("Every product below")).slice(0, 3), notSentText(got.notSent)] : []
+          await post({ action: "add", store: st, items: [...old, ...items], picked: got.picks.length, waiting, wanted: total, note: [oldNote, got.reused ? `${got.reused} also picked for another store (one quote for both).` : "", ...why].filter(Boolean).join(" ") })
         } catch (e) {
-          await post({ action: "add", store: st, items: [], picked: 0, wanted, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
+          // The new ones failed: what was sent before is still written
+          await post({ action: "add", store: st, items: old, picked: 0, wanted: total, ...(old.length ? { note: `New products not picked: ${e instanceof Error ? e.message : String(e)}` } : {}), ...(old.length ? {} : { error: e instanceof Error ? e.message : String(e) }) }).catch(() => null)
         }
       }
       setPlanning("Starting the server run…")
@@ -250,6 +248,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                 const p = run.plan[st]
                 const n = run.items.filter((i) => i.store === st).length
                 const d = count(st, ["draft"])
+                const short = !!p?.wanted && n < p.wanted
                 const doneStore = !!p && n > 0 && d + count(st, ["needs_check", "approved", "error"]) === n
                 return (
                   <div key={st} className="rounded-lg p-3" style={box}>
@@ -258,15 +257,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                       : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
                       : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
                       : <>
-                        <div className="text-[18px] font-bold" style={{ color: doneStore ? "#30d158" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
+                        <div className="text-[18px] font-bold" style={{ color: doneStore ? (short ? "#ff9f0a" : "#30d158") : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? (short ? `, ${p.wanted} wanted` : ": done") : ""}</span></div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                          {p.waiting ? `${p.waiting} were already waiting` : ""}
-                          {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} in the queue · ` : ""}
-                          {count(st, ["needs_check"]) ? <span style={{ color: "#ff9f0a" }}>{count(st, ["needs_check"])} to check · </span> : null}
-                          {count(st, ["approved"]) ? <span style={{ color: "#facc15" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
-                          {count(st, ["error"]) ? <span style={{ color: "#ff453a" }}>{count(st, ["error"])} failed</span> : null}
+                          {([[p.waiting || 0, "were already waiting"], [count(st, ["writing"]), "being written"], [count(st, ["waiting"]), "in the queue"], [count(st, ["needs_check"]), "to check", "#ff9f0a"], [count(st, ["approved"]), "approved, no draft yet", "#facc15"], [count(st, ["error"]), "failed", "#ff453a"]] as [number, string, string?][])
+                            .filter(([k]) => k).map(([k, text, color], x) => <span key={text}>{x ? " · " : ""}<span style={color ? { color } : undefined}>{k} {text}</span></span>)}
                         </div>
-                        {p.wanted && n < p.wanted ? <div className="text-[11.5px] mt-0.5" style={{ color: "#ff9f0a" }}>{n} of {p.wanted} wanted: {p.note || "not enough strong candidates"}</div> : null}
+                        {short ? <div className="text-[11.5px] mt-0.5" style={{ color: "#ff9f0a" }}>{n} of {p.wanted} wanted: {p.note || "not enough strong candidates"}</div> : null}
                       </>}
                   </div>
                 )

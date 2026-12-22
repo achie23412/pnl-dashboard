@@ -12,6 +12,7 @@ import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
 import { pickChecked, normUrl, type PlannerOpp } from "@/components/UploadPlanner"
+import { fillStore, notSentText } from "@/lib/fill-store"
 import { Badge, Button, Notice } from "@/components/ui"
 import { wasLive } from "@/lib/launch-step"
 import { notAdded, notAddedText, type NotAdded } from "@/lib/not-added"
@@ -229,20 +230,17 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
       if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
       const days = Array.from(new Set(gaps.map((g) => g.date)))
-      const plan = await pickChecked({ opps: ideas.opportunities, store: st, days: days.length, windowEnd: days[days.length - 1], amount: gaps.length, onStep: (t) => setRefillMsg({ store: st, text: t }) })
-      if (!plan.picks.length) throw new Error(`No strong candidates left for ${st}. Run a new competitor scan on Product Ideas, then Refill again.`)
-      setRefillMsg({ store: st, text: `Approving ${plan.picks.length}…` })
-      const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
-      const ap = await post("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
-      const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
-      if (!approved.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}. Nothing was changed.`)
-      setRefillMsg({ store: st, text: `Sending ${approved.length} to the Product Importer…` })
-      const sent = await post("/api/opportunities/to-importer", { ids: approved })
-      const links = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
-      if (!links.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
+      const tried = new Set<number>()
+      const post: Parameters<typeof fillStore>[0]["post"] = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
+      const got = await fillStore({
+        store: st, wanted: gaps.length, tried, post, step: (t) => setRefillMsg({ store: st, text: t[0].toUpperCase() + t.slice(1) }),
+        pick: (amount, sent) => pickChecked({ opps: ideas.opportunities!.filter((o) => !tried.has(o.id)), store: st, days: days.length, windowEnd: days[days.length - 1], amount, sent, skip: tried, onStep: (t) => setRefillMsg({ store: st, text: t }) }),
+      })
+      const links = got.links
+      if (!links.length) throw new Error(`No validated bestsellers left for ${st}. ${notSentText(got.notSent) || "Run a new competitor scan on Product Ideas, then Refill again."}`)
       // The new products take the go-live days of the ones they replace; those leave the batch
       const replaced = gaps.slice(0, links.length)
-      const title = new Map(plan.picks.map((p) => [p.id, p.title]))
+      const title = new Map(got.picks.map((p) => [p.id, p.title]))
       const saved = await post("/api/upload-schedule", { store: st, items: links.map((l, i) => ({ opp_id: l.id, title: title.get(l.id) || "", date: replaced[i].date })), remove: replaced.map((g) => g.opp_id) })
       const left = gaps.length - links.length
       setRefillMsg({ store: st, text: `Added ${links.length} to the ${st} batch: ${links.map((l) => (title.get(l.id) || "").slice(0, 45)).join(" · ")}.${saved.error ? ` Their go-live days weren't saved: ${saved.error}.` : ""}${left ? ` Still ${left} short: no more strong candidates (run a new scan).` : ""} Writing their listings now; they appear under Check.` })
