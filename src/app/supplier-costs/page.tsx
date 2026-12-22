@@ -12,8 +12,9 @@ import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { TRANSACTION_FEE_RATE, breakEvenRoas, storeLabel } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
-import { useFeeSettings } from "@/lib/use-fee-settings"
+import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import { tidyDay } from "@/lib/tidy-number"
+import { reloadHeavy } from "@/lib/supplier-guards"
 
 // Breakeven ROAS for one product: (1 + media buyer fee) / (1 − COGS% − transaction fee).
 // Same formula as Product Performance and the Ascend profit sheet.
@@ -86,7 +87,7 @@ const LINK_CACHE = "pnl:supplier-costs-links"
 const paKey = (store: string, title: string) => `${store}|${title.toLowerCase().replace(/[^a-z0-9]/g, "")}`
 
 export default function SupplierCostsPage() {
-  const feeSettings = useFeeSettings()
+  const { feeSettings, feeNotLoaded } = useFeeSettingsRead()
   const [products, setProducts] = useState<SupplierProduct[]>([])
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
@@ -189,7 +190,7 @@ export default function SupplierCostsPage() {
   useEffect(() => {
     loadDone()
   }, [loadDone])
-  useLiveReload(() => Promise.all([fetchData(true), loadDone(), loadStatus(true)]))
+  useLiveReload((reason) => Promise.all([fetchData(true), loadDone(), reloadHeavy(reason) ? loadStatus(true) : null]))
   const setIssueDone = async (key: string, label: string, done: boolean) => {
     const flip = (on: boolean) =>
       setDoneKeys((s) => {
@@ -474,6 +475,8 @@ export default function SupplierCostsPage() {
       </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load supplier costs: {error}.</Notice>}
+
+      {feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so break-even ROAS is without it.</Notice>}
 
       {usadropErrors.length > 0 && <Notice tone="warning">USAdrop not fully read: {usadropErrors.join("; ")}. {oldLines.length ? `Shown from the last good read: ${oldLines.join(", ")}.` : ""} {oldLines.length < Object.keys(unread).length || !oldLines.length ? "Products or prices may be missing." : ""}</Notice>}
 

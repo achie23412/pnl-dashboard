@@ -93,6 +93,14 @@ test("Refresh reads now, and another server then shows the new numbers too", asy
   assert.equal((await b()).summary.total_invoiced_30d, 50) // was 20 for up to 70 minutes
 })
 
+test("Refresh also reads a USAdrop price saved seconds ago (this server's prices are kept a minute)", async () => {
+  const db = await setup()
+  const get = await server()
+  assert.equal(wool(await get())[0].cogs_unit, 20)
+  db.tables.usadrop_prices[0].price_usd = 12
+  assert.equal(wool(await get("?fresh=1"))[0].cogs_unit, 12)
+})
+
 test("a tick changes the sidebar number in the saved copy; unreadable ticks keep the old number", async () => {
   const db = await setup()
   const get = await server()

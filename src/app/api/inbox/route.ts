@@ -158,9 +158,11 @@ async function inbox(fresh: boolean, known: Record<string, string>, knownContact
 export async function GET(req: NextRequest) {
   // ?only=complaints → our ticket notes marked as a product complaint (for Quality Checks / Risky Products)
   if (new URL(req.url).searchParams.get("only") === "complaints") {
-    const { data, error } = await getServiceClient().from("cs_tickets").select("*").eq("complaint", true).order("updated_at", { ascending: false }).limit(2000)
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ rows: data || [] })
+    // Page by page: one read stops at 1,000 rows, whatever the limit says (audit, 22 Dec 2026). Newest first, as before
+    try {
+      const rows = await selectAll<Ticket & { updated_at: string }>(getServiceClient(), "cs_tickets", "*", (q) => q.eq("complaint", true), "id")
+      return NextResponse.json({ rows: rows.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))) })
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
   }
   return inbox(new URL(req.url).searchParams.get("fresh") === "1", {}, new Set())
 }

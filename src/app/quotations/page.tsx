@@ -10,6 +10,7 @@ import { storeLabel } from "@/lib/constants"
 import { More, FoldLine } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLiveReload, isUserEditing } from "@/lib/live"
+import { reloadHeavy } from "@/lib/supplier-guards"
 import { SlidingTabs, PickLine } from "@/components/motion"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -341,7 +342,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
     }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
   }, [setMsg, onNeeds, onRows])
   useEffect(() => { load() }, [load, ver])
-  useLiveReload((reason) => (reason === "tick" || isUserEditing() ? undefined : load(0, true))) // a heavy read: not on every tick
+  useLiveReload((reason) => (!reloadHeavy(reason) || isUserEditing() ? undefined : load(0, true)))
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
   const list = inStore.filter((r) => (status === "All" || r.status === status) && (prio === "All" || r.priority === prio) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
@@ -458,8 +459,8 @@ export default function QuotationsPage() {
       setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null); setSheetUrl(j.sheet_url || null); setUsadropSync(j.usadrop_sync || null)
     }).catch((e) => { if (silent) return; setMsg({ tone: "error", text: String(e) }); setItems([]) }), [])
   useEffect(() => { load() }, [load])
-  // Not while a price is being typed. The live products (heavy) not on every tick; the Live tab reads its own.
-  useLiveReload((reason) => (isUserEditing() ? undefined : Promise.all([load(true), tab === "new" && reason !== "tick" ? loadSold(true) : null])))
+  // Not while a price is being typed. The live products (reloadHeavy) less often; the Live tab reads its own.
+  useLiveReload((reason) => (isUserEditing() ? undefined : Promise.all([load(true), tab === "new" && reloadHeavy(reason) ? loadSold(true) : null])))
 
   const post = async (body: Record<string, unknown>, label: string) => {
     setBusy(label); setMsg(null)

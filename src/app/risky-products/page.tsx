@@ -35,6 +35,7 @@ export default function RiskyProductsPage() {
   const [events, setEvents] = useState<ComplaintEvent[] | null>(null)
   const [flags, setFlags] = useState<ProductFlag[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [inboxError, setInboxError] = useState<string | null>(null) // Inbox complaints not read: the list is refunds only
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [open, setOpen] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -50,6 +51,8 @@ export default function RiskyProductsPage() {
     Promise.all([fetch("/api/cs-log?kind=refund").then((r) => r.json()), fetch("/api/inbox?only=complaints").then((r) => r.json())])
       .then(([ref, tix]) => {
         if (ref.error) throw new Error(`refund log: ${ref.error}`)
+        if (tix.error && silent) return // a live reload keeps the full list that is there (audit, 22 Dec 2026)
+        setInboxError(tix.error || null)
         setEvents(complaintEvents(ref.rows || [], tix.rows || []))
         setError(null)
       })
@@ -109,6 +112,7 @@ export default function RiskyProductsPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load complaints: {error}.</Notice>}
+      {inboxError && <Notice tone="warning">Inbox complaints not loaded ({inboxError}), so this list is refunds only.</Notice>}
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: risky.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         {/* one place: this filter used to be the Risky now / Supplier told tiles (owner, 17 Dec 2026) */}

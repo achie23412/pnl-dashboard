@@ -7,6 +7,7 @@ import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { gql } from "./shopify-direct"
 import { paidForOrder } from "./finance-guards"
+import { withTimeLimit } from "./time-limit"
 
 const API = "2025-07"
 type Row = Record<string, unknown>
@@ -92,7 +93,8 @@ export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: strin
         const token = await getShopifyToken(domain, envKey)
         if (!token) throw new Error("no token")
         if (kind === "orders") {
-          rows.push(...(await orderRows(domain, token, from, to)))
+          // gql has no time limit of its own: one store that hangs would take the whole page with it (audit, 22 Dec 2026)
+          rows.push(...(await withTimeLimit(orderRows(domain, token, from, to), 25_000)))
         } else if (kind === "payouts") {
           const list = await getAll(domain, token, `shopify_payments/payouts.json?date_min=${from}&date_max=${to}&limit=250`, "payouts")
           for (const p of list) {

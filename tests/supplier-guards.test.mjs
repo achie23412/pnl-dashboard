@@ -2,7 +2,7 @@
 // supplier-data, saved-lists, usadrop-costs, supplier-cases and cashflow-orders. (audit, 22 Dec 2026)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { afterAgreed, chargedUsd, copyLifeMs, costCaseChecked, groupInvoiceRows, keepUnreadStores, orderCost, unitsInFulfilment, unitsToBuy, unreadStores } from "../src/lib/supplier-guards.ts"
+import { afterAgreed, chargedUsd, copyLifeMs, costCaseChecked, groupInvoiceRows, keepUnreadStores, orderCost, reloadHeavy, unitsInFulfilment, unitsToBuy, unreadStores } from "../src/lib/supplier-guards.ts"
 
 test("invoice rows: a row without an address joins the order with that number, whichever comes first", () => {
   const r = (order, address, market = null) => ({ order, address, market })
@@ -50,4 +50,8 @@ test("older lines: at most 24 hours, only for the store that failed, never from 
 
 test("cashflow: a stopped store and a store Windsor had are not missing", () => {
   assert.deepEqual(unreadStores(["a", "b", "c"], ["b"], { a: "Walsh & Farley", c: "Blinky" }, { Blinky: "2026-11-26" }), ["Walsh & Farley"])
+})
+
+test("a list that reads every store from Shopify isn't reloaded by a tick or by each save", () => {
+  assert.deepEqual(["tick", "change", "focus", "sync", "fresh"].filter(reloadHeavy), ["focus", "sync", "fresh"])
 })

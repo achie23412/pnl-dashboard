@@ -92,3 +92,8 @@ export function keepUnreadStores<P extends { store: string }>(products: P[], fai
   }
   return { products: [...products.filter((p) => !unread[p.store]), ...old.filter((p) => unread[p.store])], unread }
 }
+
+// Live reload of a list that reads every live product from Shopify (Ready for Quotation, Supplier Costs' price status):
+// when you come back to the tab and after a data sync, not on every 3-minute tick or every single save. A save of that
+// list reloads it by itself, so each typed quote read all stores twice (audit, 22 Dec 2026)
+export const reloadHeavy = (reason: string) => reason !== "tick" && reason !== "change"

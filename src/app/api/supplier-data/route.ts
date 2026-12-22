@@ -12,7 +12,7 @@ import { selectAll } from "@/lib/opportunity-db"
 import { STORE_SHEET_TAB } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
-import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
+import { clearUsadropPrices, loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/google-product-metrics"
 import { cogsHighTodos } from "@/lib/issue-todos"
@@ -38,6 +38,7 @@ let refreshing = false
 export async function GET(req: Request) {
   // ?fresh (the Refresh buttons): skip the 2-minute shared copy and read ShipGoods now
   const fresh = new URL(req.url).searchParams.has("fresh")
+  if (fresh) clearUsadropPrices() // also a price saved seconds ago: this server keeps them a minute (audit, 22 Dec 2026)
   const rebuild = () => {
     // The saved copy is written before the answer goes out, so the hourly refresh (its own run) always stores it
     const p = build().then(async (r) => {

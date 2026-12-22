@@ -12,6 +12,7 @@ fake("@/lib/shopify-sessions", { getShopifyToken: async () => "test" })
 fake("@/lib/shopify-direct", {
   gql: async (domain, _t, query) => {
     if (shop.down.has(domain)) throw new Error("HTTP 429")
+    if (domain === shop.hangs) return new Promise(() => {})
     if (/ianaTimezone/.test(query)) return { shop: { ianaTimezone: shop.tz } }
     return { orders: { nodes: shop.orders[domain] || [], pageInfo: { hasNextPage: false, endCursor: null } } }
   },
@@ -55,6 +56,18 @@ test("too many requests is tried again, not counted as a failed store", async ()
   const asked = {}
   rest = (u) => ((asked[u] = (asked[u] || 0) + 1) === 1 ? new Response("", { status: 429, headers: { "retry-after": "0.01" } }) : Response.json({ payouts: [] }))
   assert.deepEqual((await shopifyCashflowRows("payouts", today, today)).failed, [])
+})
+
+test("a store that never answers counts as failed, the other stores are still shown", async (t) => {
+  shop.orders = { [domainOf("Carter & Collins")]: [order(7, 20, 20)] }
+  shop.hangs = WF
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const read = shopifyCashflowRows("orders", today, today)
+  await new Promise((r) => setImmediate(r))
+  t.mock.timers.tick(30_000)
+  const got = await Promise.race([read, new Promise((r) => setImmediate(() => setImmediate(() => r("still waiting"))))])
+  shop.hangs = null
+  assert.deepEqual([got.failed, got.rows?.map((r) => r.order_id)], [[WF], ["7"]])
 })
 
 test("a store neither Shopify nor Windsor could read is named, and that answer is not for the cache", async () => {

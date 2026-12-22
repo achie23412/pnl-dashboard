@@ -279,10 +279,14 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
     ...(sheet.missing.length ? ["Not in the sheet yet, please add them (product link · country):", ...sheet.missing.slice(0, 40).map((m) => `- ${m.link} · ${m.country}`), ...(sheet.missing.length > 40 ? [`- and ${sheet.missing.length - 40} more`] : [])] : []),
     "Per product: the price per item incl. shipping (USD) in the price($) column, and \"no stock\" in the note if you can't get it. Fill it in the sheet, not here.",
   ].join("\n")
-  await postText(channel, text)
+  // "Sent today" is saved first and only then posted: a save that failed after the post sent it again two hours later.
+  // Not posted = the old value goes back, so the next run tries again (audit, 22 Dec 2026)
   const now = new Date().toISOString()
+  const saveSent = (result: { date?: string; keys?: string[] }) => db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result }, { onConflict: "key" })
+  const { error: sentErr } = await saveSent({ date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) })
+  if (sentErr) return { posted: false, why: "could not save that it goes out today", sheet: sheetOut }
+  try { await postText(channel, text) } catch (e) { await saveSent(st); throw e }
   for (const q of waiting) q.alerted_at = q.alerted_at || now
   await saveQuoteChanges(base, items)
-  await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) } }, { onConflict: "key" })
   return { posted: true, why: `${total} products`, total, sheet: sheetOut }
 }
