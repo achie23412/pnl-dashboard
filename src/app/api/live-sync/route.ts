@@ -115,7 +115,11 @@ export async function POST(req: NextRequest) {
       const used = await googleReadsToday().catch(() => null)
       await recordRun("google-ads-api", result.ok, result.notes.join("; ") || null, used == null ? null : `${used} of ${GOOGLE_DAILY_READS} Google Ads reads used today`).catch(() => null)
     }
-    return NextResponse.json({ ...result, ran_at: startedAt })
+    // A new full refund (by hand or Disputifier): the supplier is asked to cancel the order now (owner, 23 Dec 2026). No
+    // time left in this run (60 s) or an error = the 15-minute case run does it
+    const cancels = what === "shopify" && Date.now() - Date.parse(startedAt) < 35_000
+      ? await import("@/lib/case-run").then((m) => m.sendRefundCancels()).catch((e) => ({ errors: [e instanceof Error ? e.message : String(e)] })) : undefined
+    return NextResponse.json({ ...result, ...(cancels ? { cancels } : {}), ran_at: startedAt })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await db.from("sync_status").upsert({ key, ran_at: startedAt, ok: false, result: { error: msg } }, { onConflict: "key" })

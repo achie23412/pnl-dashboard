@@ -9,9 +9,10 @@ const shop = { orders: {}, timeline: {}, noTimeline: false, down: false, asked: 
 const carrier = { delivered: [] }
 fake("@/lib/gmc-health", { shopifyGql: async (_s, _q, v) => { shop.asked.push(v.ids.length); if (shop.down) throw new Error("HTTP 503"); if (/events\(/.test(_q)) { if (shop.noTimeline) throw new Error("HTTP 503"); return { nodes: v.ids.map((id) => shop.timeline[id.split("/").pop()] || null) } } return { nodes: v.ids.map((id) => shop.orders[id.split("/").pop()] || null) } }, shopify: async () => ({}) })
 fake("@/lib/seventeen-track", { carrierTracks: async (ns, register) => { assert.equal(register, false); return { tracks: new Map(ns.filter((n) => carrier.delivered.includes(n)).map((n) => [n, { status: "Delivered" }])), errors: [], registered: 0 } }, has17track: () => true })
-const { refundState, cancelFields, refundedReply, isDispute, cogAgreed } = await import("../src/lib/refund-cancel-rules.ts")
-const { refundsToCancel, cancelRefunded, deliveredCancels } = await import("../src/lib/refund-cancel.ts")
+const { refundState, cancelFields, refundedReply, isDispute, cogAgreed, refundsToCheck, needsYou } = await import("../src/lib/refund-cancel-rules.ts")
+const { refundsToCancel, cancelRefunded, deliveredCancels, autoCancelRefunded } = await import("../src/lib/refund-cancel.ts")
 const { applyReplyTo, render } = await import("../src/lib/slack-cases.ts")
+const { stopOrder } = await import("../src/lib/slack-lists.ts")
 const { clearUsadropSwitchCache } = await import("../src/lib/usadrop-switch.ts")
 const { loadSupplierCancels } = await import("../src/lib/supplier-cancels.ts")
 const { buildIssueTodos } = await import("../src/lib/issue-todos.ts")
@@ -132,6 +133,70 @@ test("the button checks Shopify again, opens one case per order and never a seco
   assert.equal(db.tables.slack_cases.length, 1)
 })
 
+// ---- By itself (owner, 23 Dec 2026: "it should be done automatically direct when you see it's refunded") ----
+const today = new Date().toISOString().slice(0, 10)
+const row = (id, order_id, x = {}) => ({ id, source: "shopify", store: WF, order_id: String(order_id), amount: 80, date: today, ...x })
+
+test("by itself: every new full refund is asked once; a part is looked at again only when more is refunded", async () => {
+  const db = await base({ refunds: [row(1, 1200), row(2, 1201), row(3, 1202, { amount: 20 }), row(4, 1203), row(5, 1204, { date: "2026-01-02" }), row(6, 1205, { source: "manual" })] })
+  shop.orders[1200] = order(1200)
+  shop.orders[1201] = order(1201, { fulfillments: [], displayFulfillmentStatus: "UNFULFILLED" })
+  shop.orders[1202] = order(1202, { transactions: [refund("SUCCESS", 20)] })
+  shop.orders[1203] = order(1203, { fulfillments: [parcel("A1", { displayStatus: "DELIVERED" })] })
+  for (const n of [1204, 1205]) shop.orders[n] = order(n)
+  const cases = () => db.tables.slack_cases.map((c) => c.order_number).sort()
+  const first = await autoCancelRefunded()
+  assert.deepEqual([first.checked, first.errors, cases()], [4, [], ["1200", "1201"]]) // not the part, the delivered one, the old one or a hand-typed one
+  assert.equal(db.tables.slack_cases[0].history[0].by, "bot")
+  assert.equal(db.tables.slack_cases[0].fields.find((f) => f.k === "Reason").v, "dispute risk order, the customer is already refunded")
+  shop.asked = []
+  assert.deepEqual(await autoCancelRefunded(), { checked: 0, case_ids: [], errors: [] })
+  assert.deepEqual(shop.asked, []) // nothing new = Shopify isn't asked again
+  shop.orders[1202] = order(1202); db.tables.refunds.push(row(7, 1202, { amount: 60 }))
+  assert.equal((await autoCancelRefunded()).checked, 1)
+  assert.deepEqual(cases(), ["1200", "1201", "1202"])
+})
+
+test("by itself: Shopify not answering is tried again; the cases or refunds not readable is an error", async () => {
+  const db = await base({ refunds: [row(1, 1200)] })
+  shop.orders[1200] = order(1200); shop.down = true
+  assert.match((await autoCancelRefunded()).errors[0], /didn't answer/)
+  shop.down = false
+  assert.equal((await autoCancelRefunded()).checked, 1)
+  assert.equal(db.tables.slack_cases.length, 1)
+  for (const t of ["refunds", "slack_cases", "sync_status"]) {
+    const x = await base({ refunds: [row(1, 1200)] })
+    x.fail = (name) => (name === t ? "timeout" : null)
+    await assert.rejects(autoCancelRefunded(), undefined, t)
+    assert.equal(x.tables.slack_cases.length, 0)
+  }
+})
+
+test("by itself: nobody is asked twice, and 'please ship today' stops at once", async () => {
+  const open = (kind, n, id) => ({ id, kind, key: `${WF}|${n}`, store: WF, order_number: String(n), supplier: "usadrop", status: "waiting_supplier", title: `Order #${n}`, fields: [], data: {}, history: [], ts: "1.1", closed_at: null, updated_at: "2026-12-23T10:00:00Z" })
+  const db = await base({ refunds: [row(1, 1200), row(2, 1201), row(3, 1202)], slack_cases: [open("not_shipped", 1200, 901), open("not_shipped", 1299, 902), { ...asked("#1201", { ts: null, data: { dashboard_only: true, thread: { ts: "3" } } }), id: 903 }] })
+  shop.orders[1200] = order(1200, { fulfillments: [], displayFulfillmentStatus: "UNFULFILLED" }); shop.orders[1201] = order(1201); shop.orders[1202] = order(1202)
+  await autoCancelRefunded()
+  const by = (n) => db.tables.slack_cases.filter((c) => c.order_number.replace("#", "") === String(n)).map((c) => `${c.kind}:${c.status || "asked"}`)
+  assert.deepEqual([by(1200), by(1201), by(1202), by(1299)], [["not_shipped:refunded", "change:waiting_supplier"], ["change:asked"], ["change:waiting_supplier"], ["not_shipped:waiting_supplier"]]) // 1201: a teammate asked
+  // The 2-hourly run closing an order later neither asks again nor makes the first text softer
+  const text = JSON.stringify(db.tables.slack_cases.find((c) => c.key === `${WF}|1200|stop`).fields)
+  await stopOrder({ store: WF, order_number: "1200", supplier: "usadrop" }, "refunded, not shipped in time")
+  await stopOrder({ store: WF, order_number: "#1201", supplier: "usadrop" }, "refunded")
+  assert.equal(db.tables.slack_cases.length, 5)
+  assert.equal(JSON.stringify(db.tables.slack_cases.find((c) => c.key === `${WF}|1200|stop`).fields), text)
+  await stopOrder({ store: WF, order_number: "1299", supplier: "usadrop" }, "customer cancelled")
+  assert.equal(db.tables.slack_cases.length, 6) // an order nobody asked about still goes out
+})
+
+test("what is looked at, and what still needs you", () => {
+  const rows = [row(1, 1200, { amount: 30 }), row(2, 1200, { amount: 50 }), row(3, 1201)]
+  assert.deepEqual(refundsToCheck(rows, {}).map((x) => x.sig), ["2:80.00", "1:80.00"])
+  assert.deepEqual(refundsToCheck(rows, { [`${WF}|1200`]: "2:80.00", [`${WF}|1201`]: "1:20.00" }).map((x) => x.order_id), ["1201"])
+  const now = Date.parse("2026-12-23T12:00:00Z")
+  assert.deepEqual(["2026-12-23T11:45:00Z", "2026-12-23T11:00:00Z", null].map((at) => needsYou(at, now)), [false, true, true])
+})
+
 test("a refund without a note: Disputifier made it = dispute risk; by hand or timeline not readable = not said", async () => {
   const made = (app) => ({ refunds: [{ createdAt: "2026-12-23T08:45:00Z" }], events: { nodes: [{ createdAt: "2026-12-23T08:45:20Z", message: `${app || "Keano"} refunded €80.00`, appTitle: app, attributeToApp: !!app, attributeToUser: !app }] } })
   const db = await base()
@@ -159,10 +224,12 @@ test("delivered after all: goes to Keano once, COG still open; a refund that fai
 })
 
 test("the to-do: one line per order, one row for all, under Orders", () => {
-  const o = (n, x) => ({ ...refundState(order(n, x)), store: WF, supplier: "USAdrop" })
+  const o = (n, x) => ({ ...refundState(order(n, x)), store: WF, supplier: "USAdrop", old: n === 1196 })
   const list = buildIssueTodos({ refundsToCancel: [o(1195), o(1196, { fulfillments: [], displayFulfillmentStatus: "UNFULFILLED" })] })
   assert.deepEqual(list.map((t) => t.title), ["Cancel #1195 at USAdrop: refunded, already shipped", "Cancel #1196 at USAdrop: refunded, not shipped yet"])
   assert.match(list[0].why, /80\.00 EUR back on 23 Dec \(still processing\)\. A parcel is on its way and not delivered \(UL123456789YQ\)\./)
+  assert.match(list[0].why, /wasn't asked to cancel it: it should have gone by itself and didn't\.$/)
+  assert.match(list[1].why, /wasn't asked to cancel it: only refunds of the last 3 days go by themselves\.$/)
   assert.deepEqual(list[0].cancel, { store: WF, order_id: "1195", order: "#1195" })
   const [g, ...rest] = groupMustDos(list.map((t) => ({ ...t, done: false })))
   assert.deepEqual([g.title, g.area, g.where, rest.length], ["Cancel 2 refunded orders at the supplier", "orders", "W&F", 0])

@@ -26,7 +26,7 @@ import { loadOrderQuotes } from "./usadrop-order-quotes"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
-import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, productList, refundedLines } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines } from "./case-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -374,7 +374,7 @@ export const isoWeek = (d = new Date()) => {
   const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
   return `${t.getUTCFullYear()}-W${String(Math.ceil(((t.getTime() - y.getTime()) / 86400000 + 1) / 7)).padStart(2, "0")}`
 }
-type CreditItem = { key: string; text: string; amount: number | null; paid: boolean }
+type CreditItem = { key: string; text: string; amount: number | null; paid: boolean; order?: string } // order "store|number": a line for the whole order
 const FROM = "2026-12-01" // invoices from this date on (USAdrop started early Dec; older ShipGoods differences were handled by hand)
 
 type SgLine = { title: string; quantity: number; unit_cost: number; quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null }
@@ -542,7 +542,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
         if (!o || !refundedOrCancelled(so)) continue
         const shipped = (so.fulfillments || []).some((f) => f.status !== "cancelled" && f.status !== "failure" && f.status !== "error")
         if (shipped) continue
-        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)})${named(o.lines)}: ${so.cancelled_at ? `cancelled on ${day(so.cancelled_at)}` : "refunded in full"} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, order: `${store}|${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)})${named(o.lines)}: ${so.cancelled_at ? `cancelled on ${day(so.cancelled_at)}` : "refunded in full"} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
       }
     }
   } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
@@ -556,7 +556,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       const o = billed.find((x) => x.store === c.store && digits(x.order_key) === digits(c.order_number) && x.billed_usd > 0)
       const key = `cancel:${c.store}:${digits(c.order_number)}`
       if (!o || items.usadrop.some((i) => i.key === key)) continue
-      items.usadrop.push({ key, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(o.store)})${named(o.lines)}: cancelled, customer refunded, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+      items.usadrop.push({ key, order: `${c.store}|${digits(c.order_number)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(o.store)})${named(o.lines)}: cancelled, customer refunded, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
     }
   } catch (e) { errors.push(`USAdrop refunded orders: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
@@ -564,7 +564,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     if (!c.data.credit || !c.order_number || !c.store) continue
     const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.kind === "change" ? "cancelled" : c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
     const key = `refund:${c.id}`
-    items[c.supplier].push({ key, paid: true, amount: null, text: text("") })
+    items[c.supplier].push({ key, order: `${c.store}|${digits(c.order_number)}`, paid: true, amount: null, text: text("") })
     // The product, read from the Shopify order only when the line goes out (not for every old refund, every run)
     withProduct.set(key, async () => {
       const logged = c.fields.find((f) => f.k === "Item")?.v || ""
@@ -601,15 +601,27 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     return { ...i, amount: rest, text: `${i.text.replace(/\. Please credit the full .*$/, "")}. ${usd(before)} of it was already asked back on an earlier message, so please credit the other ${usd(rest)}` }
   }).filter((i) => !i.key.startsWith("cancel:") || (i.amount || 0) > 0.5)
   items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
+  // Orders whose whole cost was already asked back. Lines from before 23 Dec 2026 don't name their order: a cancel line has
+  // it in its key, a refund line has its case
+  const wholeOrder = new Set<string>()
+  const posted = ((all || []) as { data: { items?: CreditItem[] } }[]).flatMap((r) => r.data?.items || [])
+  for (const i of posted) { const k = i.order || (i.key.startsWith("cancel:") ? orderOfKey(i.key) : null); if (k) wholeOrder.add(k) }
+  const ids = posted.filter((i) => !i.order && /^refund:\d+$/.test(i.key)).map((i) => Number(i.key.slice(7)))
+  let ordersErr = false
+  for (let i = 0; i < ids.length && !allErr && !ordersErr; i += 200) {
+    const { data: rows, error } = await db.from("slack_cases").select("id,store,order_number").in("id", ids.slice(i, i + 200))
+    if (error) { ordersErr = true; errors.push(`orders on earlier credits messages: ${error.message}`) }
+    for (const r of (rows || []) as { store: string; order_number: string }[]) wholeOrder.add(`${r.store}|${digits(r.order_number)}`)
+  }
   let added = 0
-  for (const s of (allErr ? [] : ["usadrop", "shipgoods"]) as Supplier[]) {
+  for (const s of (ordersErr || allErr ? [] : ["usadrop", "shipgoods"]) as Supplier[]) {
     const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
-    let fresh = items[s].filter((i) => {
+    let fresh = oneClaimPerOrder(items[s].filter((i) => {
       const id = creditId(i.key)
       if (listed.has(id)) return false // two lines of one product in one order (other colours) both stay: only earlier posts block
       if (id.startsWith("product|")) { const pr = productOf(id)!; if (listedProducts.has(pr) || nowProducts.has(pr)) return false }
       return true
-    })
+    }), wholeOrder)
     // The product on a refund line: the order can't be read now = the line waits for the next run instead of going out
     // without it (it's posted only once)
     const ready: CreditItem[] = []

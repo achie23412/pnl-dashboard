@@ -8,7 +8,8 @@ import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
 import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
-import { deliveredCancels } from "./refund-cancel"
+import { autoCancelRefunded, deliveredCancels } from "./refund-cancel"
+import { refreshRecentRefunds } from "./refund-pnl"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
 import { syncIssueSizeCharts } from "./issue-size-chart"
 import { syncCostCases } from "./case-costs"
@@ -90,6 +91,9 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   for (const c of await openCases()) {
     try { await tickDeadlines(c, hol); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
+  // Refunded in full = the supplier is asked to cancel it, by itself (owner, 23 Dec 2026). Normally the live sync did it
+  // within minutes; when that sync hasn't run for 10 minutes the refunds are read here first
+  const refundCancels = await liveRefundsLate().then((late) => (late ? refreshRecentRefunds() : null)).catch(() => null).then(() => autoCancelRefunded()).catch(err)
   // 3) Pages that keep their own rows (Price Deductions, Quality Checks)
   const price = await syncPriceSlack().catch(err)
   const qc = await syncQcSlack().catch(err)
@@ -113,7 +117,18 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip
-  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
+  return { paused, read, ticked, refundCancels, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
+}
+
+const liveRefundsLate = async () => {
+  const { data } = await getServiceClient().from("sync_status").select("ran_at").eq("key", "live-shopify").maybeSingle()
+  return !data?.ran_at || Date.now() - Date.parse(data.ran_at) > 10 * 60_000
+}
+// Right after the live sync saw a refund: the cancel goes to the supplier now (2 per chat; more = the 15-minute run)
+export async function sendRefundCancels(): Promise<{ checked: number; posted: number; errors: string[] }> {
+  const r = await autoCancelRefunded()
+  const slack = await pushAll({ ids: r.case_ids, newPosts: true })
+  return { checked: r.checked, posted: slack.posted, errors: [...r.errors, ...slack.errors] }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet

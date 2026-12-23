@@ -15,6 +15,7 @@ import { notChecked } from "@/lib/dispute-rules"
 import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 import { withoutReason } from "@/lib/refund-rows"
 import { refundsToCancel } from "@/lib/refund-cancel"
+import { needsYou } from "@/lib/refund-cancel-rules"
 import { latest } from "@/lib/case-rules"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
@@ -123,7 +124,7 @@ export async function GET(req: NextRequest) {
 
   const toCancel = await toCancelRead
   const auto = buildIssueTodos({
-    refundsToCancel: toCancel?.orders || null,
+    refundsToCancel: toCancel?.orders.filter((o) => needsYou(o.refunded_at)) || null, // the rest goes by itself, in minutes
     addressCases: addressCases.error ? null : ((addressCases.data || []) as { store: string; order_number: string; ts: string | null; closed_at: string | null }[]).filter((c) => c.ts || c.closed_at).map((c) => ({ store: c.store, order: c.order_number })),
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,

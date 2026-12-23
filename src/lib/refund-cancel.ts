@@ -1,6 +1,7 @@
 // Fully refunded orders the supplier wasn't told about (server only). The rules and the Slack words: refund-cancel-rules.ts.
-// refundsToCancel = the to-do (reads only). cancelRefunded = its button: Shopify is read again first, then one "Cancel" case
-// per order, the same case as stopOrder (slack-lists.ts), so an order never gets two.
+// autoCancelRefunded = by itself, as soon as a refund is seen (live sync, about every 3 minutes, and the 15-minute case run).
+// refundsToCancel = the to-do for what didn't go by itself (reads only), cancelRefunded = its button. All three read Shopify
+// first and open one "Cancel" case per order, the same case as stopOrder (slack-lists.ts), so an order never gets two.
 import { getServiceClient } from "@/lib/supabase"
 import { shopifyGql } from "@/lib/gmc-health"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
@@ -10,9 +11,9 @@ import { carrierTracks } from "@/lib/seventeen-track"
 import { selectAll } from "@/lib/opportunity-db"
 import { openCase, openCases, patchCase, SUPPLIER_NAME, type Case, type Supplier } from "@/lib/slack-cases"
 import { refundMadeBy, type OrderEvent } from "@/lib/report-lines"
-import { askedToCancel, cancelFields, isDispute, refundState, type RefundedOrder, type RefundState } from "@/lib/refund-cancel-rules"
+import { AUTO_DAYS, askedToCancel, cancelFields, isDispute, refundIsOld, refundState, refundsToCheck, type RefundedOrder, type RefundIn, type RefundState } from "@/lib/refund-cancel-rules"
 
-export type RefundToCancel = RefundState & { store: string; supplier: string }
+export type RefundToCancel = RefundState & { store: string; supplier: string; old: boolean } // old = too long ago to go by itself
 type Ref = { store: string; order_id: string; order?: string }
 
 const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
@@ -83,15 +84,16 @@ export async function refundsToCancel(refunds: Ref[]): Promise<{ orders: RefundT
   const [{ states, unread }, done, sw] = await Promise.all([readStates(refunds), handled(), loadUsadropSwitch()])
   const orders = Array.from(states).flatMap(([k, s]) => (s === "delivered" ? [] : [{ ...s, store: k.split("|")[0] }]))
     .filter((s) => !done.has(cancelKey(s.store, s.order)))
-    .map((s) => ({ ...s, supplier: SUPPLIER_NAME[supplierOf(sw, s)] }))
+    .map((s) => ({ ...s, supplier: SUPPLIER_NAME[supplierOf(sw, s)], old: refundIsOld(s.refunded_at) }))
     // not shipped first: those can still be stopped for free
     .sort((a, b) => Number(b.to_ship) - Number(a.to_ship) || String(b.refunded_at).localeCompare(String(a.refunded_at)))
   return { orders, unread }
 }
 const supplierOf = (sw: Awaited<ReturnType<typeof loadUsadropSwitch>>, s: { store: string; order: string }): Supplier => (isUsadropOrderNo(sw, s.store, s.order) ? "usadrop" : "shipgoods")
 
-export type CancelResult = { store: string; order: string; supplier?: string; case_id?: number; error?: string }
-// The button. Every order is read in Shopify again: only a full refund that isn't delivered goes to the supplier
+// again = not decided (Shopify or the database didn't answer): the next run tries it again
+export type CancelResult = { store: string; order: string; supplier?: string; case_id?: number; error?: string; again?: boolean }
+// Every order is read in Shopify again: only a full refund that isn't delivered goes to the supplier
 export async function cancelRefunded(refs: Ref[], by: string): Promise<CancelResult[]> {
   const list = (Array.isArray(refs) ? refs : []).filter((r) => r?.store && r?.order_id).slice(0, 50)
   if (!list.length) throw new Error("No order given")
@@ -100,7 +102,7 @@ export async function cancelRefunded(refs: Ref[], by: string): Promise<CancelRes
   for (const r of list) {
     const s = states.get(`${r.store}|${r.order_id}`)
     if (!s || s === "delivered") {
-      out.push({ store: r.store, order: r.order || String(r.order_id), error: unread.includes(r.store) ? "Shopify didn't answer, try again" : s ? "already delivered, nothing to stop" : "Shopify doesn't show it as fully refunded" })
+      out.push({ store: r.store, order: r.order || String(r.order_id), again: unread.includes(r.store), error: unread.includes(r.store) ? "Shopify didn't answer, try again" : s ? "already delivered, nothing to stop" : "Shopify doesn't show it as fully refunded" })
       continue
     }
     const sup = supplierOf(sw, { store: r.store, order: s.order })
@@ -116,9 +118,39 @@ export async function cancelRefunded(refs: Ref[], by: string): Promise<CancelRes
         data: { refunded: true, cog: true, on_the_way: s.on_the_way, order_id: s.order_id, links: { shopify: `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${s.order_id}` } },
       })
       out.push(c.closed_at ? { ...base, error: "its cancel case was already closed (Supplier chats)" } : { ...base, case_id: c.id })
-    } catch (e) { out.push({ ...base, error: errText(e) }) }
+      if (!s.on_the_way) await stopAsking(r.store, n).catch(() => null) // not done = the 2-hourly run closes them
+    } catch (e) { out.push({ ...base, error: errText(e), again: true }) }
   }
   return out
+}
+// The order's other open questions ("please ship today", its quote, its address) stop at once: they'd contradict the cancel
+async function stopAsking(store: string, n: string) {
+  for (const c of await openCases(["not_shipped", "order_quote", "address"]))
+    if (c.store === store && digits(c.order_number) === n) await patchCase(c, { status: "refunded", note: "refunded in Shopify" })
+}
+
+const AUTO_KEY = "auto-cancel-refunded"
+// Opens the cancel cases of new full refunds; the caller posts them (case-run.ts sendRefundCancels). Anything that can't be
+// read is an error and is tried again next run, never "nothing to cancel"
+export async function autoCancelRefunded(): Promise<{ checked: number; case_ids: number[]; errors: string[] }> {
+  const db = getServiceClient()
+  const since = new Date(Date.now() - AUTO_DAYS * 86400_000).toISOString().slice(0, 10)
+  const [rows, state] = await Promise.all([
+    selectAll<RefundIn>(db, "refunds", "id,store,order_id,amount,date", (q) => q.eq("source", "shopify").gte("date", since), "id"),
+    db.from("sync_status").select("result").eq("key", AUTO_KEY).maybeSingle(),
+  ])
+  if (state.error) throw new Error(state.error.message)
+  const seen = (state.data?.result as { seen?: Record<string, string> } | null)?.seen || {}
+  const fresh = refundsToCheck(rows, seen).slice(0, 50)
+  if (!fresh.length) return { checked: 0, case_ids: [], errors: [] }
+  const done = await cancelRefunded(fresh, "bot")
+  const now = new Set(rows.map((r) => `${r.store}|${r.order_id}`))
+  const next = Object.fromEntries([...Object.entries(seen).filter(([k]) => now.has(k)), ...fresh.filter((_, i) => !done[i].again).map((f) => [f.key, f.sig])])
+  const { error } = await db.from("sync_status").upsert({ key: AUTO_KEY, ran_at: new Date().toISOString(), ok: true, result: { seen: next } }, { onConflict: "key" })
+  return {
+    checked: fresh.length, case_ids: done.flatMap((d) => (d.case_id ? [d.case_id] : [])),
+    errors: [...done.filter((d) => d.again).map((d) => `${d.order} (${brand(d.store)}): ${d.error}`), ...(error ? [error.message] : [])],
+  }
 }
 
 // A parcel we asked to stop that was delivered anyway: it can't be cancelled any more and the COG is still open, so it goes

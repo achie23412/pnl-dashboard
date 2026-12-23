@@ -80,6 +80,21 @@ export function keepChat<T, A extends { key: string; channel: string }>(id: stri
   for (const a of prev.asks || []) if (a.channel === id && !now.asks.some((x) => x.key === a.key)) now.asks.push(a)
 }
 
+// One order = one time its whole cost asked back (23 Dec 2026: refunded orders are cancelled at the supplier by themselves,
+// so "never received" in the refund log and the cancel can be the same order). "refund:" = a refund that was the supplier's
+// fault, "cancel:" = cancelled; the cancel wins, it has the exact billed amount. already = orders on an earlier message.
+export function oneClaimPerOrder<I extends { key: string; order?: string }>(items: I[], already: Set<string>): I[] {
+  const whole = (i: I) => !!i.order && /^(refund|cancel):/.test(i.key)
+  const cancelled = new Set(items.filter((i) => i.key.startsWith("cancel:")).map((i) => i.order))
+  const taken = new Set(already)
+  return items.filter((i) => {
+    if (!whole(i)) return true
+    if (taken.has(i.order!) || (i.key.startsWith("refund:") && cancelled.has(i.order))) return false
+    taken.add(i.order!)
+    return true
+  })
+}
+
 // The products on a credit line, as the supplier knows them: "Chromen black/silver ×2 + Flare red" (owner, 22 Dec 2026,
 // after ShipGoods asked "Which product is it?" about "#120510 (Lumé): Not as described"). The same item twice is counted
 // once with ×2; "- LOW STOCK" is our own shop text. Nothing known = "" (the line then goes without, never a guess).

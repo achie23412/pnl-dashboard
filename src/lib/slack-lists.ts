@@ -22,6 +22,7 @@ import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { openCase, patchCase, getCase, getCaseById, applyReplyTo, isInternal, KIND, SUPPLIER_NAME, CLOSED, channelNameFor, tagSupplier, type Case, type Kind, type Supplier, type Topic, type Patch } from "./slack-cases"
 import { replyWords } from "./slack-words"
+import { askedToCancel } from "./refund-cancel-rules"
 
 const T = "slack_cases"
 const db = () => getServiceClient()
@@ -429,6 +430,11 @@ export async function readListThread(list: Case): Promise<{ changed: boolean; un
 // ---- STOP: a refunded order that hasn't shipped goes to #order-changes (never a loose line in another chat) ----
 export async function stopOrder(c: Pick<Case, "store" | "order_number" | "supplier">, reason: string, by = "bot"): Promise<void> {
   if (!c.store || !c.order_number) return
+  // Already asked (a refund goes to the supplier by itself, refund-cancel.ts): no second message, and its text stays
+  const n = String(c.order_number).replace(/\D/g, "")
+  const { data, error } = await db().from(T).select("kind,fields,ts,data,closed_at").eq("kind", "change").eq("store", c.store).in("order_number", [n, `#${n}`])
+  if (error) throw new Error(error.message)
+  if (((data || []) as Case[]).some(askedToCancel)) return
   await openCase({
     kind: "change", key: `${c.store}|${c.order_number}|stop`, supplier: c.supplier, store: c.store, order_number: c.order_number,
     title: `Order #${c.order_number} (${brand(c.store)}) — Cancel`,

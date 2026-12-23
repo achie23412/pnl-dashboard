@@ -58,6 +58,24 @@ export function refundState(o: RefundedOrder, delivered: (n: string) => boolean 
   }
 }
 
+// ---- By itself (owner, 23 Dec 2026: "it should be done automatically direct when you see it's refunded or refunded via
+// Disputifier") ----
+// Only refunds of the last days: an older one stays on the To-do with its button
+export const AUTO_DAYS = 3
+export type RefundIn = { store: string; order_id: string; amount: number; date: string }
+// The orders whose refunds weren't looked at yet. seen = "store|order" → what its refunds were then, so an order is read in
+// Shopify once, and again only when another refund was added (a part first, the rest later)
+export function refundsToCheck(rows: RefundIn[], seen: Record<string, string>): { store: string; order_id: string; key: string; sig: string }[] {
+  const by = new Map<string, RefundIn[]>()
+  for (const r of rows) if (r.store && r.order_id) by.set(`${r.store}|${r.order_id}`, [...(by.get(`${r.store}|${r.order_id}`) || []), r])
+  return Array.from(by).map(([key, rs]) => ({ store: rs[0].store, order_id: String(rs[0].order_id), key, sig: `${rs.length}:${rs.reduce((a, r) => a + Number(r.amount || 0), 0).toFixed(2)}` }))
+    .filter((x) => seen[x.key] !== x.sig)
+}
+// On the To-do only when it didn't go by itself: an older refund, or one that is still not sent after half an hour
+const LATE_MS = 30 * 60_000
+export const refundIsOld = (at: string | null, now = Date.now()) => !!at && now - Date.parse(at) > AUTO_DAYS * 86400_000
+export const needsYou = (at: string | null, now = Date.now()) => !at || now - Date.parse(at) > LATE_MS
+
 // Was the supplier already asked to cancel this order? Our own message, or a teammate's in Slack. A case that only lives on
 // the dashboard (the refund log) told nobody.
 export const askedToCancel = (c: Pick<Case, "kind" | "fields" | "ts" | "data"> & { closed_at?: string | null }): boolean =>

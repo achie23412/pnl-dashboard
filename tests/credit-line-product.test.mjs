@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { fake, fakeDb } from "./fake-app.mjs"
-import { productList, refundedLines } from "../src/lib/case-rules.ts"
+import { oneClaimPerOrder, productList, refundedLines } from "../src/lib/case-rules.ts"
 
 const none = async () => null
 const WF = "Walsh & Farley"
@@ -104,4 +104,24 @@ test("a refunded order the supplier cancelled, also when it had shipped: asked b
   // ShipGoods: their own bill for the order, like every refund line
   shop.order = { id: 1, name: "#120510", line_items: [pair] }
   assert.deepEqual((await run([c(120510, { supplier: "shipgoods", store: "LUMEGLASSES", title: "Order #120510 (Lumé) — Cancel" })])).lines, ["#120510 (Lumé), Chromen black/silver: cancelled, customer refunded. Credit what you billed for this order"])
+})
+
+test("one order = its whole cost asked back once: the cancel wins, and an earlier message counts", () => {
+  const i = (key, order) => ({ key, order })
+  const keys = (items, already = []) => oneClaimPerOrder(items, new Set(already)).map((x) => x.key)
+  assert.deepEqual(keys([i("refund:1", "W|1"), i("cancel:W:1", "W|1"), i("refund:2", "W|2"), i("refund:3", "W|2"), i("usd-over:W:1"), i("over:9")]), ["cancel:W:1", "refund:2", "usd-over:W:1", "over:9"])
+  assert.deepEqual(keys([i("cancel:W:1", "W|1"), i("refund:4", "W|4")], ["W|1"]), ["refund:4"])
+})
+
+test("a refund line that already went out blocks the cancel line of the same order, also from before lines named their order", async () => {
+  const cog = { id: 50, kind: "change", key: `${WF}|1195|stop`, supplier: "usadrop", store: WF, order_number: "1195", title: "Order #1195", fields: [], data: { cog: true, credit: true }, history: [], status: "resolved", closed_at: NOW, updated_at: NOW, opened_at: NOW }
+  const fault = { ...cog, id: 7, kind: "stuck", key: `${WF}|1195`, title: "Order #1195 (Walsh & Farley) — Never received", data: { credit: true } }
+  const old = { id: 99, kind: "credits", key: "usadrop|2026-W50", supplier: "usadrop", title: "x", fields: [], history: [], status: "waiting_supplier", closed_at: null, updated_at: NOW, opened_at: NOW, data: { items: [{ key: "refund:7", text: "earlier", amount: null, paid: true }] } }
+  from.invoices = [{ store: WF, order_key: "1195", order_name: "#1195", billed_usd: 21.4, paid_date: "2026-12-20", order_date: "2026-12-18", lines: [], file: "inv.xlsx" }]
+  shop.order = { name: "#1195", line_items: [] }
+  assert.deepEqual((await run([cog, fault, old])).lines, ["earlier"])
+  const both = await run([cog, fault])
+  assert.equal(both.lines.length, 1)
+  assert.match(both.lines[0], /billed \$21\.40/)
+  from.invoices = []; shop.order = null
 })

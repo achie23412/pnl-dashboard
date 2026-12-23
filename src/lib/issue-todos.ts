@@ -577,7 +577,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     out.push({
       key: keyOf("refund-cancel", r.store, [r.order_id]),
       title: `Cancel ${r.order} at ${r.supplier}: refunded, ${!r.on_the_way ? "not shipped yet" : r.to_ship ? "partly shipped" : "already shipped"}`,
-      why: `The customer got ${r.amount.toFixed(2)} ${r.currency} back${r.refunded_at ? ` on ${new Date(r.refunded_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}` : ""}${r.pending ? " (still processing)" : ""}. ${r.on_the_way ? `A parcel is on its way and not delivered${parcel}.` : "Nothing was shipped yet."} ${r.supplier} wasn't asked to cancel it.`,
+      why: `The customer got ${r.amount.toFixed(2)} ${r.currency} back${r.refunded_at ? ` on ${new Date(r.refunded_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}` : ""}${r.pending ? " (still processing)" : ""}. ${r.on_the_way ? `A parcel is on its way and not delivered${parcel}.` : "Nothing was shipped yet."} ${r.supplier} wasn't asked to cancel it: ${r.old ? "only refunds of the last 3 days go by themselves" : "it should have gone by itself and didn't"}.`,
       source: "Shopify refunds: full refund, supplier not told",
       priority: "high",
       store: r.store,
