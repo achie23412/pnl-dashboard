@@ -2,7 +2,9 @@
 // Owner, 18 Dec 2026: "can we automate the sent email to customer". Only real data, nothing missing, no placeholders.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { oosEmailFor, oosVariant, wholeStyleOut, oosMoney } from "../src/lib/supplier-issues.ts"
+import "./fake-app.mjs"
+
+const { oosEmailFor, oosVariant, wholeStyleOut, oosMoney } = await import("../src/lib/supplier-issues.ts")
 
 const issue = (o = {}) => ({
   id: 1, store: "Susan & Allen", product_name: "Women's Plus Size Sequin Formal Dress – V Neck Flutter Sleeve Mermaid", product_id: null,

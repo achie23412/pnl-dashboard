@@ -1,4 +1,6 @@
 // USAdrop Issues: shared types and lists (page + API). Table from supabase/supplier-issues.sql.
+import { materialsIn } from "./title-materials"
+
 export const ISSUE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"] as const
 export const ISSUE_DOMAINS: Record<string, string> = {
   "Walsh & Farley": "walshandfarley.com",
@@ -44,15 +46,17 @@ export interface SupplierIssue {
 // error = why it couldn't (the decision stays approved, so it can be tried again).
 //   scope: for "pause", what goes offline (the variants named in the issue, or the whole product)
 //   mapping: for "size-chart" when the sizes don't line up, Keano's pick: our size → the supplier's size ("" = none)
-export type FixUndo = { product?: { from: string }; variants?: { id: string; title: string; policy: string; tracked: boolean }[] }
+//   new_title: for "material-title", the title Keano approved (Claude's suggestion or his own words)
+export type FixUndo = { title?: { from: string; to: string; seo?: string | null }; product?: { from: string }; variants?: { id: string; title: string; policy: string; tracked: boolean }[] }
 export type FixState = {
   status: "approved" | "rejected"; at: string
-  scope?: "variants" | "product"; mapping?: Record<string, string>
+  scope?: "variants" | "product"; mapping?: Record<string, string>; new_title?: string
   applied?: { at: string; what: string; undo?: FixUndo } | null
   error?: string | null
 }
-// Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos, description, material)
-export const autoFix = (key: string) => key === "pause" || key.startsWith("remove-size:") || key === "size-chart"
+// Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos, description)
+export const TITLE_FIX = "material-title"
+export const autoFix = (key: string) => key === TITLE_FIX || key === "pause" || key.startsWith("remove-size:") || key === "size-chart"
 // The sizes in the dashboard's "Size chart not changed" message: the supplier's and ours (for the size match picker)
 export function chartSizes(it: SupplierIssue): { sup: string[]; ours: string[] } | null {
   const m = (it.messages || []).filter((x) => x.by === "Dashboard" && /^Size chart not changed/i.test(x.text)).pop()
@@ -67,7 +71,7 @@ export const issueVariants = (it: SupplierIssue) => (it.variant || "").split(/\s
 // Owner, 15 Dec 2026: "auto find issues in our usadrop issues we need to fix for our products, that i can manually
 // approve and disapprove". What an issue tells us to change on OUR product page, read only from what is in the issue
 // (problem, variant, USAdrop's and the dashboard's messages). No guessing: no match = no fix. Approving applies the
-// fixes the dashboard can do (autoFix: offline, size, chart) in Shopify at once (issue-fix-apply.ts); the rest are a to-do.
+// fixes the dashboard can do (autoFix: offline, size, chart, title) in Shopify at once (issue-fix-apply.ts); the rest are a to-do.
 export type ProductFix = { key: string; title: string; why: string }
 const SIZE = /\b(XXS|XS|S|M|L|XL|XXL|XXXL|[2-6]XL)\b/
 const NOT_THERE = /(doesn'?t|does not|don'?t|do not|can'?t|cannot|no longer|not) (have|has|available|make|produce|stock|supply)|not available|out of stock|sold out/i
@@ -99,9 +103,16 @@ export function productFixes(it: SupplierIssue): ProductFix[] {
   // 4. What arrives looks different from our page, and Keano approved what USAdrop ships instead
   if ((it.problem === "Colour difference" || it.problem === "Different style") && it.decision === "approved")
     add({ key: "photos", title: "Update the photos / colour name to what the supplier ships", why: `Problem: ${it.problem}, alternative approved` })
-  // 5. Material or quality differs from what our page says
+  // 5. Material or quality differs from what our page says → a new product title that names no material (owner, 23 Dec
+  // 2026: "this issue should then change the product title that it mentions non materials"). A title without a material
+  // word, or an issue whose old by-hand fix was decided already, keeps the description check.
   if (it.problem === "Material / quality" || all.some((t) => /material|fabric|polyester|cotton|leather/i.test(t) && /different|not the same|instead|isn'?t/i.test(t)))
-    add({ key: "material", title: "Check the material in our description against what the supplier ships", why: it.problem === "Material / quality" ? "Problem: Material / quality" : "USAdrop mentions a different material" })
+    add({
+      ...(it.product_id && !it.product_fixes?.material && materialsIn(it.product_name).length
+        ? { key: TITLE_FIX, title: "New product title without materials" }
+        : { key: "material", title: "Check the material in our description against what the supplier ships" }),
+      why: it.problem === "Material / quality" ? "Problem: Material / quality" : "USAdrop mentions a different material",
+    })
   return out
 }
 export const SETUP_HINT = "Run supabase/supplier-issues.sql once in Supabase → SQL editor (it makes the table and the photo bucket)."

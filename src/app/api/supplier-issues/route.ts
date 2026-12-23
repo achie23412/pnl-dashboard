@@ -124,6 +124,7 @@ export async function PATCH(req: NextRequest) {
       if (b.fix_mapping && typeof b.fix_mapping === "object") {
         st.mapping = Object.fromEntries(Object.entries(b.fix_mapping as Record<string, unknown>).slice(0, 20).map(([k, v]) => [clean(k, 20), clean(v, 20)]).filter(([k]) => k))
       }
+      if (typeof b.fix_title === "string") st.new_title = clean(b.fix_title, 300).replace(/\s+/g, " ")
       if (st.status === "approved" && autoFix(key) && !st.applied) {
         const r = await applyFix(issue, key, st)
         st.applied = r.applied || null

@@ -1698,6 +1698,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Messages: ask or answer in the box. Enter sends, Shift+Enter is a new line.",
       "Keano clicks Approve alternative or Reject (with a short reason). Both move the issue to Waiting on USAdrop. After a Reject, USAdrop sees a red note with the reason; the rejected option moves to Earlier options (rejected), so the Alternative box is empty. USAdrop adds new alternative photos or a new 1688 link (or replies), then clicks Send new option to Keano. The issue comes back to Keano to decide again.",
       "USAdrop does what was decided and ticks Handled (USAdrop column). After an approval the issue closes by itself and moves to Resolved.",
+      "Fixes for our products (only Keano sees it): what an issue tells us to change on our own product page. Approve changes it in Shopify at once. A material or quality problem gives a new product title without materials: change it if you want, then click Approve: change title. Old title back undoes it.",
     ],
     watch: [
       "Only Keano approves, rejects and closes an issue. USAdrop adds issues, photos, links and messages, and ticks Handled.",

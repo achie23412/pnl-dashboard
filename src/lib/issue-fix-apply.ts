@@ -7,7 +7,9 @@
 //    is put back and reported, never left half done.
 //  - "size-chart" with Keano's size match: the supplier's chart is read again from USAdrop's photo (numbers copied,
 //    never estimated) and written like the automatic copy (issue-size-chart.ts); USAdrop gets the size mapping.
-// Offline / back online changes check and log the Google feed limit (15% target / 20% max) like the rest.
+//  - "material-title": the new product title without materials that Keano approved. Undo: the old title back (only while
+//    the title is still the one we wrote). The web address of the product stays the same.
+// Offline / back online and title changes check and log the Google feed limit (15% target / 20% max) like the rest.
 import Anthropic from "@anthropic-ai/sdk"
 import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
@@ -15,7 +17,8 @@ import { feedRoom, logFeedChange } from "./gmc-health"
 import { publishEverywhere } from "./product-settings"
 import { SIZE, validate, writeSupplierChart, useMetafield } from "./size-chart"
 import { readChart, addMessage, type Read } from "./issue-size-chart"
-import { issueVariants, type FixState, type SupplierIssue } from "./supplier-issues"
+import { TITLE_FIX, issueVariants, type FixState, type SupplierIssue } from "./supplier-issues"
+import { materialsIn, titleProblem } from "./title-materials"
 
 export type V = { id: string; title: string; availableForSale: boolean; inventoryPolicy: string; inventoryItem: { tracked: boolean }; selectedOptions: { name: string; value: string }[] }
 type P = { id: string; title: string; handle: string; status: string; options: { name: string; values: string[] }[]; variants: { nodes: V[] } }
@@ -46,6 +49,33 @@ async function setStatus(store: string, gid: string, status: string) {
   if (errs.length) throw new Error(errs.map((e) => e.message).join("; "))
 }
 
+// The product's title, and its search title (Google Search) when it has its own
+type T = { title: string; status: string; seo: { title: string | null } | null }
+async function readTitle(store: string, gid: string): Promise<T> {
+  const d = await gql(store, `query($id: ID!) { product(id: $id) { title status seo { title } } }`, { id: gid })
+  if (!d.product) throw new Error("product not found in Shopify (deleted?)")
+  return d.product as T
+}
+async function writeTitle(store: string, gid: string, title: string, seo?: string | null) {
+  const d = await gql(store, `mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { message } } }`, { product: { id: gid, title, ...(seo != null ? { seo: { title: seo } } : {}) } })
+  const errs = (d.productUpdate?.userErrors || []) as { message: string }[]
+  if (errs.length) throw new Error(errs.map((e) => e.message).join("; "))
+}
+// Change the title and read it back. A live product counts toward the feed limit; the log keeps the old name, so its
+// price ladders and price changes stay linked (product-match.ts). A draft isn't in the feed: not counted.
+async function changeTitle(it: SupplierIssue, gid: string, now: T, title: string, seo: string | null | undefined, reason: string): Promise<string | null> {
+  const live = now.status === "ACTIVE"
+  if (live) {
+    const room = await feedRoom(it.store, it.product_id!, "title", "hard")
+    if (!room.ok) return room.error
+  }
+  await writeTitle(it.store, gid, title, seo)
+  const back = await readTitle(it.store, gid)
+  if (back.title !== title) return `Shopify still says "${back.title}" after the change`
+  if (live) await logFeedChange({ store: it.store, product_id: it.product_id!, title: now.title, kind: "title", old_value: now.title, new_value: title, reason })
+  return null
+}
+
 // The variants a fix takes offline: the size in every colour, or the variants named on the issue (all must exist)
 function targets(it: SupplierIssue, key: string, vs: V[]): { list: V[]; missing: string[] } {
   if (key.startsWith("remove-size:")) {
@@ -63,6 +93,17 @@ export async function applyFix(it: SupplierIssue, key: string, st: FixState): Pr
   const reason = `USAdrop issue #${it.id}: ${key === "pause" ? "no supplier" : key.startsWith("remove-size:") ? "size not available" : key}, approved by Keano`
   try {
     if (key === "size-chart") return await applyChart(it, gid, st.mapping || {})
+    if (key === TITLE_FIX) {
+      const now = await readTitle(it.store, gid)
+      if (!materialsIn(now.title).length) return { applied: { at: nowIso(), what: `Nothing to change: the title in Shopify names no material ("${now.title}")` } }
+      const title = (st.new_title || "").replace(/\s+/g, " ").trim()
+      const wrong = titleProblem(title, now.title)
+      if (wrong) return { error: `not a new title without materials: ${wrong}` }
+      const seo = now.seo?.title && materialsIn(now.seo.title).length ? now.seo.title : null // its own search title names one too
+      const bad = await changeTitle(it, gid, now, title, seo ? title : undefined, `USAdrop issue #${it.id}: title without materials, approved by Keano`)
+      if (bad) return { error: bad }
+      return { applied: { at: nowIso(), what: `Title changed in Shopify (read back): "${title}" (was "${now.title}")`, undo: { title: { from: now.title, to: title, ...(seo ? { seo } : {}) } } } }
+    }
     if (key !== "pause" && !key.startsWith("remove-size:")) return { error: "this fix is done by hand" }
     const p = await readProduct(it.store, gid)
 
@@ -145,6 +186,12 @@ export async function undoFix(it: SupplierIssue, st: FixState): Promise<{ ok: tr
   const gid = `gid://shopify/Product/${it.product_id}`
   const reason = `USAdrop issue #${it.id}: offline undone by Keano`
   try {
+    if (u.title) {
+      const now = await readTitle(it.store, gid)
+      if (now.title !== u.title.to) return { ok: true, what: `Not changed: the title was changed again since ("${now.title}")` }
+      const bad = await changeTitle(it, gid, now, u.title.from, u.title.seo, `USAdrop issue #${it.id}: old title back, by Keano`)
+      return bad ? { ok: false, error: bad } : { ok: true, what: "Old title back in Shopify (read back)" }
+    }
     if (u.product?.from) {
       const p = await readProduct(it.store, gid)
       if (p.status !== "DRAFT") return { ok: true, what: `Not changed: it is ${p.status.toLowerCase()} in Shopify now` }

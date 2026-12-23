@@ -16,7 +16,7 @@ import { lostDraft, MARGIN_MS, type ShopDraft } from "@/lib/draft-mark"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
-const MODEL = "claude-opus-5-5"
+export const LISTING_MODEL = "claude-opus-5-5"
 
 export type SourceProduct = {
   url: string
@@ -182,7 +182,7 @@ export async function generateListing(src: SourceProduct, store: string, extraNo
 
   // output_config (effort) is newer than the installed SDK types, so the params are cast; the SDK sends them as-is.
   const params = {
-    model: MODEL,
+    model: LISTING_MODEL,
     max_tokens: 4000,
     system: LISTING_SOP_PROMPT,
     output_config: { effort: "low" },

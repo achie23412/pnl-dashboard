@@ -12,11 +12,11 @@ const FAKE = {
 }
 
 // fake("@/lib/shipgoods", { fetchOrders: async () => [] }) before the import that uses it. Also works for a file that
-// imports it as "./shipgoods".
+// imports it as "./shipgoods". A key "default" is the file's default export (a class, e.g. the Claude SDK).
 export function fake(name, exports) {
   state.fakes[name] = exports
   const at = `globalThis.__fakeApp.fakes[${JSON.stringify(name)}]`
-  FAKE[name] = Object.keys(exports).map((k) => `export const ${k} = ${typeof exports[k] === "function" ? `(...a) => ${at}.${k}(...a)` : `${at}.${k}`}`).join("\n")
+  FAKE[name] = Object.keys(exports).map((k) => k === "default" ? `export default ${at}.default` : `export const ${k} = ${typeof exports[k] === "function" ? `(...a) => ${at}.${k}(...a)` : `${at}.${k}`}`).join("\n")
 }
 
 registerHooks({
