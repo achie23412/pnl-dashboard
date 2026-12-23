@@ -62,6 +62,12 @@ type Page<N> = { orders: { nodes: N[]; pageInfo: { hasNextPage: boolean; endCurs
 const round = (n: number) => Math.round(n * 100) / 100
 const shiftDay = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
 
+// Which orders count as a sale and for how much: one rule for the revenue on every page and for the orders behind it
+// (lib/report-lines.ts). A cancelled order that was never paid isn't a sale; a paid one counts and its refund is its own line.
+type SaleFields = Pick<OrderNode, "test" | "cancelledAt" | "displayFinancialStatus" | "totalPriceSet" | "totalReceivedSet">
+export const isSale = (o: SaleFields): boolean => !o.test && !(o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || ""))
+export const saleAmount = (o: SaleFields): number => paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0)
+
 async function storeData(store: string, domain: string, envKey: string, dateFrom: string, dateTo: string) {
   const token = await getShopifyToken(domain, envKey)
   if (!token) throw new Error("no Shopify credentials")
@@ -92,12 +98,10 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
   for (const o of Array.from(orders.values())) {
     if (o.test) continue
     const created = dayOf(o.createdAt)
-    // A cancelled order that was never paid isn't a sale; a paid one counts and its refund is
-    // subtracted below, like Shopify's own sales report
-    const unpaidCancel = !!o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || "")
-    const paid = paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0)
-    if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(paid)])
-    if (inRange(created) && !unpaidCancel) {
+    const sale = isSale(o)
+    const paid = saleAmount(o)
+    if (sale && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(paid)])
+    if (inRange(created) && sale) {
       const e = byDate.get(created) || { revenue: 0, orders: 0 }
       e.revenue += paid
       e.orders += 1

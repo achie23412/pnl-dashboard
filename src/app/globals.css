@@ -384,6 +384,12 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 .table-tight :is(th, td):first-child { padding-left: 16px; }
 .table-tight :is(th, td):last-child { padding-right: 16px; }
 
+/* A number that opens what it is made of (Daily Report): looks like the plain number until you point at it */
+.number-click { display: block; width: 100%; font: inherit; color: inherit; text-align: right; cursor: pointer; border-radius: 6px; }
+.number-click:hover { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.number-click:focus-visible, .number-part:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+button.number-part:hover { background: rgba(255, 255, 255, 0.05); }
+
 /* A quiet box inside a card (no colours: the text says what it is) */
 .callout { padding: 10px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035); color: var(--text-muted); }
 

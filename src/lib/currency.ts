@@ -80,10 +80,11 @@ export async function fetchLatestEurRatesStrict(): Promise<{ USD: number; GBP: n
   return { USD: r.USD, GBP: r.GBP, AUD: r.AUD }
 }
 
-// Rate for a date = that day's ECB rate, or the last one before it (weekends)
-function rateFor(currency: Exclude<Currency, "EUR">, date: string, rates: EurRates): number {
+// Rate for a date = that day's ECB rate, or the last one before it (weekends). day = the ECB day it is from, null = the
+// backup rate (no ECB rate read)
+export function rateUsed(currency: Exclude<Currency, "EUR">, date: string, rates: EurRates): { rate: number; day: string | null } {
   const { dates, byDate } = rates
-  if (dates.length === 0) return FALLBACK[currency]
+  if (dates.length === 0) return { rate: FALLBACK[currency], day: null }
   let lo = 0
   let hi = dates.length - 1
   let found = -1
@@ -97,10 +98,11 @@ function rateFor(currency: Exclude<Currency, "EUR">, date: string, rates: EurRat
     }
   }
   const d = found >= 0 ? dates[found] : dates[0]
-  return byDate[d]?.[currency] || FALLBACK[currency]
+  const rate = byDate[d]?.[currency]
+  return rate ? { rate, day: d } : { rate: FALLBACK[currency], day: null }
 }
 
 export function toEur(amount: number, currency: Currency, date: string, rates: EurRates): number {
   if (currency === "EUR" || !amount) return amount
-  return amount / rateFor(currency, date, rates)
+  return amount / rateUsed(currency, date, rates).rate
 }

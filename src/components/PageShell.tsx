@@ -16,6 +16,7 @@ interface StatCard {
   sub?: string
   color?: string
   onClick?: () => void // makes the tile a button (e.g. filters the list below)
+  hint?: string // what a click does, on hover
   active?: boolean // shown with a blue ring while its filter is on
   delta?: { pct: number; good: boolean } | null // green/red % pill vs the previous period
 }
@@ -39,7 +40,7 @@ function StatRow({ stats, progress, hero }: { stats?: StatCard[]; progress?: Pro
     <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", "--per-row": stats.length <= 5 ? stats.length : Math.min(5, Math.ceil(stats.length / 2)) } as CSSProperties}>
       {stats.map((s) => s.onClick ? (
         <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
-          style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">{tile(s)}</button>
+          style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title={s.hint || "Click to show these in the list below"}>{tile(s)}</button>
       ) : <Fragment key={s.label}>{tile(s)}</Fragment>)}
     </div>
   )

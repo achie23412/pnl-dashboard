@@ -65,7 +65,8 @@ One look, one way of working, one voice on every page.
   Select all + the bar does it.
 - Links to the next page: the step bar only (no extra "Product Launch →" buttons or link tiles).
 - Filters live only in the filter row (`FilterBar`) above the list; one store or all stores can be `SlidingTabs` in that place. Stat tiles are numbers only: no click-to-filter,
-  no links to other pages. A filter that a tile used to do moves into the filter row (once). A tile that only repeats a
+  no links to other pages. On the Daily Report every number (tile or cell) opens the exact rows behind it, `NumberDetail`
+  (owner, 23 Dec 2026: "make everything clickable"); the total of those rows is the number that was clicked. A filter that a tile used to do moves into the filter row (once). A tile that only repeats a
   tab's count is left out.
 - Page-wide actions sit right of the title (PageShell `actions`). Actions on one row sit on that row, on the right.
 - Contextual deep links (open this order in Shopify, open this product's issue, ?store=… links) stay; a plain link to

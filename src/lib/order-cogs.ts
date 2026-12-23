@@ -28,6 +28,22 @@ export interface OrderCogsRow {
   paid_usd?: number // what those invoices billed
 }
 
+// One order behind the COGS of a day (owner, 23 Dec 2026: "make everything clickable ... the cogs for the orders, where the
+// data came from"). Made in the same run as the totals, so the lines of a store and day add up to its cogs_usd.
+export type CogsFrom =
+  | "sg_bill" | "sg_quote" | "sg_refunded" | "sg_order" | "sg_waiting" // ShipGoods
+  | "ud_invoice" | "ud_paid_quote" | "ud_order_quote" | "ud_prices" | "ud_missing" | "ud_cancelled" // USAdrop
+export interface OrderCogsLine {
+  store: string
+  date: string
+  order: string // Shopify order name for USAdrop orders, ShipGoods' own copy of the number for ShipGoods orders
+  shopify_id: string | null
+  usd: number | null // null = no cost known yet, counted at $0
+  from: CogsFrom
+  // usd per item only where it is USAdrop's price of that item; a bill or quote for the whole order is never split up
+  items?: { title: string; variant: string; qty: number; usd: number | null }[]
+}
+
 const localDay = (iso: string, tz: string) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso))
 
@@ -53,12 +69,12 @@ export async function orderCogsByDay(from: string, to: string): Promise<(OrderCo
 
 // Same rows plus the USAdrop read errors (/api/order-cogs): a store in usadrop_failed has missing or partial USAdrop COGS
 // in these rows (audit, 20 Dec 2026: a full USAdrop failure or one store's 429 used to drop its COGS without a word)
-export async function orderCogsChecked(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; usadrop_errors: string[]; usadrop_failed: string[] }> {
+export async function orderCogsChecked(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; lines: OrderCogsLine[]; usadrop_errors: string[]; usadrop_failed: string[] }> {
   const r = await collect(from, to, perDay)
-  return { rows: perDay ? r.rows : r.rows.map(({ date: _d, ...x }) => x as OrderCogsRow & { date: string }), usadrop_errors: r.errors, usadrop_failed: r.failed }
+  return { lines: r.lines, rows: perDay ? r.rows : r.rows.map(({ date: _d, ...x }) => x as OrderCogsRow & { date: string }), usadrop_errors: r.errors, usadrop_failed: r.failed }
 }
 
-async function collect(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; errors: string[]; failed: string[] }> {
+async function collect(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; lines: OrderCogsLine[]; errors: string[]; failed: string[] }> {
   const since = new Date(Date.parse(from + "T00:00:00Z") - 31 * 86400000).toISOString()
   const billingStart = since.slice(0, 10)
   const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
@@ -74,10 +90,13 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
   // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
   const billedCosts = new Map<string, number>()
   const refunded = new Set<string>() // orders with a ShipGoods refund row
+  const quoted = new Set<string>() // orders with an item costed at its price on the ShipGoods quotation sheet
+  const lines: OrderCogsLine[] = []
   const mismatch = new Map<string, { over: number; over_usd: number; under: number; under_usd: number }>()
   for (const l of lineCosts) {
     billedCosts.set(l.order_id, (billedCosts.get(l.order_id) || 0) + l.cogs)
     if (l.billed < 0) refunded.add(l.order_id)
+    if (l.quoted_items > 0) quoted.add(l.order_id)
     if (l.over || l.under) {
       const m = mismatch.get(l.order_id) || { over: 0, over_usd: 0, under: 0, under_usd: 0 }
       m.over += l.over; m.over_usd += l.over_usd; m.under += l.under; m.under_usd += l.under_usd
@@ -100,6 +119,12 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
     const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     if (p != null) cur.priced.push(p)
     else cur.pending++
+    const billed = billedCosts.get(o.order_id)
+    const byBill = billed != null && (billed > 0 || refunded.has(o.order_id)) // the same choice as orderCost
+    lines.push({
+      store, date: day, order: `#${String(o.external_order_no || o.order_id).replace(/^#/, "")}`, shopify_id: null, usd: p == null ? null : Math.round(p * 100) / 100,
+      from: p == null ? "sg_waiting" : !byBill ? "sg_order" : refunded.has(o.order_id) ? "sg_refunded" : quoted.has(o.order_id) ? "sg_quote" : "sg_bill",
+    })
     const m = mismatch.get(o.order_id)
     if (m) { cur.over += m.over; cur.over_usd += m.over_usd; cur.under += m.under; cur.under_usd += m.under_usd }
     groups.set(key, cur)
@@ -119,6 +144,12 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
       cur.unpaid_missing_items = (cur.unpaid_missing_items || 0) + o.unquoted
     }
     groups.set(key, cur)
+    const from = o.supplier_cancelled ? "ud_cancelled" : o.paid_quote ? "ud_paid_quote" : o.invoiced ? "ud_invoice" : o.quote_order ? "ud_order_quote" : o.needs_quote ? "ud_missing" : "ud_prices"
+    const perItem = from === "ud_prices" || from === "ud_missing"
+    lines.push({
+      store: o.store, date: o.date, order: o.order, shopify_id: o.shopify_id, usd: o.cogs_usd, from,
+      items: o.items.map((i) => ({ title: i.title, variant: i.variant, qty: i.qty, usd: perItem && i.quoted ? i.cost_usd : null })),
+    })
   }
 
   const rows = Array.from(groups.values()).map((v) => {
@@ -132,5 +163,5 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
   })
   // Nothing read at all (failed = null): every switched store is missing
   const failed = usadrop.failed ?? Object.keys(sw).filter((s) => sw[s].date <= to)
-  return { rows, errors: usadrop.errors, failed }
+  return { rows, lines, errors: usadrop.errors, failed }
 }
