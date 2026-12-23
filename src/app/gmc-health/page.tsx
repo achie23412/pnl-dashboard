@@ -159,7 +159,7 @@ export default function GmcHealthPage() {
     // Also the note on a change that did go through, e.g. a Price Ladder that could not be stopped (audit, 22 Dec 2026)
     const errs = (s: string) => res.filter((r) => r.status === s).map((r) => r.error).filter(Boolean)
     const notes = [...errs("applied"), ...errs("failed").slice(0, 3)]
-    return `${n("applied")} done now, ${n("queued")} waiting for tomorrow (daily limit), ${n("failed")} failed${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${notes.length ? ` ${notes.join("; ")}` : ""}`
+    return `${n("applied")} done now, ${n("queued")} waiting for tomorrow (daily limit), ${n("failed")} failed${n("already") ? `, ${n("already")} already off in Shopify` : ""}${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${notes.length ? ` ${notes.join("; ")}` : ""}`
   }
 
   // ---- Photo fixes (image disapprovals). Every new photo goes through replace-image, which first

@@ -4,6 +4,7 @@ import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
 import { BackcheckPanel } from "@/components/product-actions/BackcheckPanel"
+import { useReadSlack, type ListDiff } from "@/components/product-actions/ReadSlack"
 import { DraftedSpendPanel } from "@/components/product-actions/DraftedSpendPanel"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
 import { SelectionBar, More, FoldPanel } from "@/components/Section"
@@ -53,7 +54,9 @@ const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
 const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null)
 
 export function AlertsTab() {
-  const [alerts, setAlerts] = useState<Alert[]>([])
+  const [alerts, setAlertsRaw] = useState<Alert[]>([])
+  const latest = useRef<Alert[]>([]) // the list as last loaded, so Read Slack can say what it added
+  const setAlerts = (list: Alert[]) => { latest.current = list; setAlertsRaw(list) }
   const [monitored, setMonitored] = useState(0)
   const [waitingRows, setWaitingRows] = useState<WaitingPrice[]>([]) // price fixes still in their 7-day wait
   // All live products (Shopify, all stores), so the card shows "723 of 1,184 live"
@@ -368,6 +371,15 @@ export function AlertsTab() {
   useEffect(() => {
     loadAlerts()
   }, [])
+  // "Read Slack and reprice" (ReadSlack.tsx): the list again after it, and what changed in it
+  const slack = useReadSlack(async (): Promise<ListDiff> => {
+    const old = latest.current
+    await Promise.all([loadAlerts(true), loadFacts(), loadDone()])
+    if (latest.current === old) return null
+    const before = new Set(old.map((a) => a.id)), now = new Set(latest.current.map((a) => a.id))
+    const added = latest.current.filter((a) => !before.has(a.id))
+    return { added: added.length, prices: added.filter((a) => ["raise", "lower", "ladder"].includes(actionOf(a))).length, offline: added.filter((a) => a.id.startsWith("stock|")).length, gone: old.filter((a) => !now.has(a.id)).length }
+  }, loading)
   // The full alert list (GMC, prices, listings, seasons, 7 sales windows) is rebuilt after a data sync (every 10 minutes),
   // a change in any tab or coming back to the tab, not on the 1-minute tick (Supabase disk IO + egress, 15 Dec 2026)
   useLiveReload((reason) => Promise.all([reason === "tick" ? null : loadAlerts(true), loadDone(), loadFacts()]))
@@ -485,7 +497,7 @@ export function AlertsTab() {
         if (ctx.store) setFStore(ctx.store)
         setFSev("critical")
       }} />
-      <FilterBar>
+      <FilterBar right={slack.button}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: alerts.filter((a) => a.store === s).length }))} value={fStore} onChange={setFStoreF} />
         <FilterSelect
           label="Severity"
@@ -494,6 +506,7 @@ export function AlertsTab() {
           onChange={setFSevF}
         />
       </FilterBar>
+      {slack.below}
 
       {error && <Notice tone="error">Could not load product data: {error}.</Notice>}
       {warnings.length > 0 && (

@@ -652,11 +652,15 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
     return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
   }
   if (ids.length) {
+    // One product can have several Shopify numbers (an old listing that was deleted and the one after it): a number the
+    // hourly check doesn't know is deleted, it doesn't keep the row open (owner, 23 Dec 2026: a drafted coat stayed)
     const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
-    if (st.length === ids.length && st.every((f) => f.status === "draft" || f.status === "archived")) {
+    if (st.length && st.every((f) => f.status === "draft" || f.status === "archived")) {
       const since = st.map((f) => f.since).filter(Boolean).sort().pop() || null
       return { state: "done", how: "drafted", status: st[0].status, since }
     }
+    // Draft advice for a product that is gone from a store we did read
+    if (!st.length && actionOf(a) === "draft" && Object.keys(facts).some((k) => k.startsWith(`${a.store}|`))) return { state: "done", how: "drafted", status: "deleted", since: null }
   }
   if (markedDone(a, doneKeys)) return { state: "done", how: "marked" }
   return { state: "open" }

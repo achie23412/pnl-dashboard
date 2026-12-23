@@ -15,8 +15,10 @@ export const selectUsadropPrices = <T>(columns: string) =>
 let cache: { at: number; map: Map<string, number>; rows: UsadropPrice[]; error: string | null } | null = null
 export const clearUsadropPrices = () => { cache = null }
 
-export async function loadUsadropPrices(): Promise<{ map: Map<string, number>; rows: UsadropPrice[]; error: string | null }> {
-  if (cache && Date.now() - cache.at < 60 * 1000) return cache
+// fresh = read the table now. For answers that are kept for 15-30 minutes (product list, price advice): another server
+// could still have the prices of a minute ago, so an invoice's new prices only showed half an hour later (23 Dec 2026).
+export async function loadUsadropPrices(fresh = false): Promise<{ map: Map<string, number>; rows: UsadropPrice[]; error: string | null }> {
+  if (!fresh && cache && Date.now() - cache.at < 60 * 1000) return cache
   let rows: UsadropPrice[] = []
   let error: string | null = null
   try {

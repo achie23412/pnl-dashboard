@@ -131,10 +131,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const r = await requestChanges(ids.map((pid) => ({ store: it.store, product_id: pid, title: it.product, kind: "draft" as const, reason: `Product Actions: ${it.rule || "draft"}` })), BY)
       const bad = r.find((x) => x.status === "failed")
       if (bad) return { id: it.id, ok: false, status: "failed", msg: bad.error || "Draft failed" }
-      if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `Feed room used: queued for ${r[0].planned_for}` }
+      const later = r.find((x) => x.status === "queued")
+      if (later) return { id: it.id, ok: true, status: "queued", msg: `Feed room used: queued for ${later.planned_for}` }
       // In the queue from an earlier click: still live until there is room (audit, 22 Dec 2026: it said "Set to draft")
       if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: "Already queued: goes when there is feed room" }
-      return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
+      // Off the store before this click (owner, 23 Dec 2026): done, nothing changed
+      const off = r.length && r.every((x) => x.status === "already") ? r[0].error : null
+      return { id: it.id, ok: true, status: "applied", msg: off || "Set to draft" }
     }
     for (const pid of ids) await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), status: "draft" } } })
     return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
@@ -314,6 +317,7 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
   const vids = Array.from(new Set((rows || []).filter((r) => RECHECK_CODES.has(r.issue_code)).map((r) => String(r.offer_id).split("_").pop() || "").filter(Boolean)))
   if (!vids.length) return fail("Google no longer lists a page error for this product: nothing to send")
   const { product } = await shopify<{ product: { handle: string; status: string; tags: string; variants: { id: number }[] } }>(it.store, `products/${pid}.json?fields=handle,status,tags,variants`)
+  if (product.status === "draft" || product.status === "archived") return { id: it.id, ok: true, status: "applied", msg: `Already ${product.status === "draft" ? "a draft" : "archived"} in Shopify: nothing to check` }
   if (product.status !== "active") return fail(`The product is ${product.status} in Shopify: put it live first, or leave it drafted`)
   const UA = { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard page check)" }
   const js = await fetch(`https://${domain}/products/${product.handle}.js`, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(20000) })

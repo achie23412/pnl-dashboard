@@ -24,7 +24,7 @@ export function fireLive(reason: LiveReason) {
 
 // Is this request a change (a save, tick, delete, draft…)? Reads that are sent as POST don't count,
 // otherwise a page's own reload could trigger another reload.
-const READ_POSTS = ["/api/inbox", "/api/live-sync", "/api/refresh-now", "/api/competitor-finder", "/api/auth/"]
+const READ_POSTS = ["/api/inbox", "/api/live-sync", "/api/refresh-now", "/api/competitor-finder", "/api/auth/", "/api/product-actions/refresh"]
 export function isChangeRequest(url: string, method: string, body: unknown): boolean {
   if (method === "GET" || method === "HEAD") return false
   let path: string

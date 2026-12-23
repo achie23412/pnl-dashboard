@@ -449,11 +449,18 @@ export interface ChangeRequest {
   reason: string
 }
 
+// A draft that is asked for when Shopify has the product off already (someone drafted, archived or deleted it): done, with
+// nothing changed (owner, 23 Dec 2026: "1 not applied: Not live in Shopify (status: draft)", "go fix")
+const offText = (off: string) => (off === "deleted" ? "Already deleted in Shopify" : off === "archived" ? "Already archived in Shopify" : "Already a draft in Shopify")
+class AlreadyOff extends Error { off: string; constructor(off: string) { super(offText(off)); this.off = off } }
+
 async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null; new_value: string | null; title?: string }> {
   if (c.kind === "draft" || c.kind === "publish") {
     const target = c.kind === "draft" ? "draft" : "active"
     const j = await shopify<{ product: { status: string } }>(c.store, `products/${c.product_id}.json?fields=id,status`)
+      .catch((e: unknown) => { if (c.kind === "draft" && /Shopify 404/.test(String(e))) throw new AlreadyOff("deleted"); throw e })
     const old = j.product?.status
+    if (c.kind === "draft" && (old === "draft" || old === "archived")) throw new AlreadyOff(old)
     if (c.kind === "draft" && old !== "active") throw new Error(`Not live in Shopify (status: ${old || "unknown"})`)
     if (old === target) return { old_value: old, new_value: target }
     await shopify(c.store, `products/${c.product_id}.json`, { method: "PUT", body: { product: { id: Number(c.product_id), status: target } } })
@@ -693,7 +700,14 @@ async function readBack(rowId: number | null, c: { store: string; product_id: st
   return v && v.notThere ? v.problem : null
 }
 
-export interface ChangeResult { product_id: string; status: "applied" | "queued" | "failed" | "skipped"; planned_for?: string; error?: string }
+// "already" = the product was off the store before we came: done, but no feed change and not one of today's drafts
+export interface ChangeResult { product_id: string; status: "applied" | "already" | "queued" | "failed" | "skipped"; planned_for?: string; error?: string }
+
+// Every page works from the saved status: put it right, so the product leaves the lists
+const seenOff = (c: { store: string; product_id: string; title?: string | null }, off: string): Promise<void> => off === "deleted"
+  ? Promise.resolve(getServiceClient().from("feed_snapshot").delete().eq("store", c.store).eq("product_id", c.product_id)).then(() => undefined, () => undefined)
+  : import("./backcheck").then((m) => m.readBackChange(null, { store: c.store, product_id: c.product_id, title: c.title || null, kind: "draft", new_value: off, reason: null, applied_at: null }))
+    .then(() => undefined, () => undefined)
 
 // Apply now when the store still has room today, otherwise queue for tomorrow
 export async function requestChanges(reqs: ChangeRequest[], by: string): Promise<ChangeResult[]> {
@@ -728,6 +742,11 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
       await saveNote(rowId, note)
       out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today, ...(note ? { error: `${r.title || c.title || c.product_id}: ${note}` } : {}) })
     } catch (e) {
+      if (e instanceof AlreadyOff) {
+        await seenOff(c, e.off)
+        out.push({ product_id: c.product_id, status: "already", error: e.message })
+        continue
+      }
       const msg = e instanceof Error ? e.message : String(e)
       // Some variants did change (setPrice: "Only partly changed"): the feed changed, so it counts (audit, 20 Dec 2026)
       const partly = /^Only partly changed/.test(msg)
@@ -767,6 +786,12 @@ export async function processQueue() {
       else applied++
       await saveNote(row.id, note)
     } catch (e) {
+      if (e instanceof AlreadyOff) {
+        // Not "applied" (that counts in the feed) and not "failed": the draft isn't needed any more
+        await db.from("feed_changes").update({ status: "cancelled", planned_for: today, error: e.message }).eq("id", row.id)
+        await seenOff(c, e.off)
+        continue
+      }
       const msg = e instanceof Error ? e.message : String(e)
       const partly = /^Only partly changed/.test(msg) // some variants changed: it counts in the feed (audit, 20 Dec 2026)
       await db.from("feed_changes").update({ status: partly ? "applied" : "failed", planned_for: today, error: msg, ...(partly ? { applied_at: new Date().toISOString() } : {}) }).eq("id", row.id)

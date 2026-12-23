@@ -88,3 +88,14 @@ test("a ladder step is made once: not again when the 07:45 run did it, not when 
   assert.equal((await apply(step)).ok, true)
   assert.deepEqual(did, ["step of 7"])
 })
+
+// Owner, 23 Dec 2026 ("1 not applied: Not live in Shopify (status: draft)"): a product off the store already is done, and
+// one of two Shopify numbers that was off already doesn't make the draft of the live one "failed"
+test("draft: already off in Shopify counts as done, a real failure still fails", async () => {
+  const draft = async (...r) => { app.requestChanges = async () => r; return apply({ kind: "draft", rule: "Drafting SOP rule 4", product_ids: r.map((x) => x.product_id) }) }
+  const off = { product_id: "11", status: "already", error: "Already a draft in Shopify" }
+  assert.deepEqual(await draft(off), { id: "x", ok: true, status: "applied", msg: "Already a draft in Shopify" })
+  assert.equal((await draft(off, { product_id: "12", status: "applied" })).msg, "Set to draft")
+  assert.equal((await draft(off, { product_id: "12", status: "queued", planned_for: "2026-12-24" })).msg, "Feed room used: queued for 2026-12-24")
+  assert.equal((await draft(off, { product_id: "12", status: "failed", error: "Shopify 503" })).ok, false)
+})

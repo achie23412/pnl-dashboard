@@ -6,6 +6,7 @@
 //  - USAdrop Issues marked "Out of stock" (the issue has the Shopify product and the variant)
 //  - order cases (Not shipped / No quote) whose supplier answer in Slack was read as out of stock: the product and the
 //    variant come from that Shopify order's line
+//  - every other supplier message, read by the Refresh button on Product Actions (slack-products.ts)
 // Exact matches only (supplier-stock-words.ts): a line, product or variant that can't be matched exactly is left out.
 // The same product (same title) live in another store gets the item too. Only what Shopify still sells is listed, so an
 // item is gone as soon as Shopify reads it sold out. Nothing changes until Keano clicks Approve and apply.
@@ -16,7 +17,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { SUPPLIER_NAME, type Case } from "./slack-cases"
 import { parseWords, orderNumbersIn } from "./slack-words"
 import { ISSUE_STORES } from "./supplier-issues"
-import { scopeOf, lineFor, colourOf, normTitle } from "./supplier-stock-words"
+import { scopeOf, lineFor, colourOf, normTitle, namedGone } from "./supplier-stock-words"
 
 export type StockItem = {
   store: string; product_id: string; title: string
@@ -26,16 +27,16 @@ export type StockItem = {
   said: string; source: string; at: string
   other_store?: string // the same product in another store (the supplier's answer was about that store's order)
 }
-type Said = { store: string; product_id: string; variant: string; words: string; source: string; at: string }
+export type Said = { store: string; product_id: string; variant: string; words: string; source: string; at: string }
 type V = { id: string; title: string; availableForSale: boolean; selectedOptions: { name: string; value: string }[] }
-type P = { id: string; title: string; status: string; variants: { nodes: V[] } }
+export type P = { id: string; title: string; status: string; variants: { nodes: V[] } }
 
 const DAYS = 60
 const Q = `query($id: ID!) { product(id: $id) { id title status variants(first: 250) { nodes { id title availableForSale selectedOptions { name value } } } } }`
 const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 
-async function readProduct(store: string, id: string): Promise<P | null> {
+export async function readProduct(store: string, id: string): Promise<P | null> {
   const d = await gql(store, Q, { id: `gid://shopify/Product/${id}` })
   return (d?.product as P) || null
 }
@@ -103,14 +104,27 @@ async function fromCases(since: string, errors: string[]): Promise<Said[]> {
 }
 
 // What to take offline on one product, from one supplier answer. null = nothing (sold out already, draft, no match)
-function itemFor(p: P, store: string, s: Said, other?: string): StockItem | null {
+export function itemFor(p: P, store: string, s: Said, other?: string): StockItem | null {
   if (p.status !== "ACTIVE") return null
   const vs = p.variants.nodes
   const ordered = vs.find((v) => normTitle(v.title) === normTitle(s.variant))
   const scope = scopeOf(s.words)
   let pick: V[], option: string | null = null, value: string
   const hasColour = vs.some((v) => colourOf(v.selectedOptions))
-  if (scope === "colour" && !hasColour) {
+  // The colour or size the supplier names itself comes first ("gray is out of stock, only black and brown are available"
+  // on an order of the grey one = grey in every size). A size is one variant: in the ordered colour, or the only colour.
+  const names = Array.from(new Set(vs.flatMap((v) => v.selectedOptions.map((o) => o.name))))
+  const named = namedGone(s.words, names.map((name) => ({ name, values: vs.flatMap((v) => v.selectedOptions.filter((o) => o.name === name).map((o) => o.value)) })))
+  if (named?.colour) {
+    option = named.option
+    value = named.value
+    pick = vs.filter((v) => v.selectedOptions.some((o) => o.name === named.option && o.value === named.value))
+  } else if (named) {
+    const col = ordered ? colourOf(ordered.selectedOptions)?.value : undefined
+    pick = vs.filter((v) => v.selectedOptions.some((o) => o.name === named.option && o.value === named.value) && (!col || colourOf(v.selectedOptions)?.value === col))
+    if (pick.length !== 1) return null
+    value = pick[0].title
+  } else if (scope === "colour" && !hasColour) {
     // No colour option: the product comes in one colour only, so that colour gone = the whole product (draft)
     value = "whole product"
     pick = vs
@@ -119,8 +133,8 @@ function itemFor(p: P, store: string, s: Said, other?: string): StockItem | null
     // Sizes renamed since the order: the colour part of the ordered variant ("Blue / XL" → Blue), only when the product has
     // exactly that colour
     const part = s.variant.split(" / ")[0].trim().toLowerCase()
-    const named = vs.flatMap((v) => v.selectedOptions).find((o) => /^colou?rs?$/i.test(o.name.trim()) && o.value.trim().toLowerCase() === part)
-    const col = ordered ? colourOf(ordered.selectedOptions) : named ? { option: named.name, value: named.value } : null
+    const same = vs.flatMap((v) => v.selectedOptions).find((o) => /^colou?rs?$/i.test(o.name.trim()) && o.value.trim().toLowerCase() === part)
+    const col = ordered ? colourOf(ordered.selectedOptions) : same ? { option: same.name, value: same.value } : null
     if (!col) return null
     option = col.option
     value = col.value
@@ -134,7 +148,7 @@ function itemFor(p: P, store: string, s: Said, other?: string): StockItem | null
   if (!onSale.length) return null
   const allOnSale = vs.filter((v) => v.availableForSale)
   return {
-    store, product_id: p.id.split("/").pop() || p.id, title: p.title, scope, option, value,
+    store, product_id: p.id.split("/").pop() || p.id, title: p.title, scope: named ? (named.colour ? "colour" : "variant") : scope, option, value,
     variants: onSale.map((v) => v.title), all: onSale.length === allOnSale.length,
     said: short(s.words.replace(/<@[A-Z0-9]+>/g, "").replace(/\s+/g, " ").trim()), source: `${s.source}, ${day(s.at)}`, at: s.at,
     ...(other ? { other_store: other } : {}),
@@ -148,15 +162,17 @@ async function twinsIn(store: string, title: string): Promise<string[]> {
   return ((d?.products?.nodes || []) as { id: string; title: string }[]).filter((x) => normTitle(x.title) === normTitle(title)).map((x) => x.id.split("/").pop() || x.id)
 }
 
-let cache: { at: number; body: { items: StockItem[]; errors: string[] } } | null = null
+let cache: { at: number; stamp: string | null; body: { items: StockItem[]; errors: string[] } } | null = null
 
 export async function supplierStock(fresh = false): Promise<{ items: StockItem[]; errors: string[] }> {
-  if (!fresh && cache && Date.now() - cache.at < 10 * 60_000) return cache.body
+  const stamp = await import("./slack-products").then((m) => m.slackStamp()).catch(() => null)
+  if (!fresh && cache && cache.stamp === stamp && Date.now() - cache.at < 10 * 60_000) return cache.body
   const errors: string[] = []
   const since = new Date(Date.now() - DAYS * 86400000).toISOString()
   const said = [
     ...(await fromIssues(since).catch((e) => { errors.push(String(e instanceof Error ? e.message : e)); return [] as Said[] })),
     ...(await fromCases(since, errors).catch((e) => { errors.push(String(e instanceof Error ? e.message : e)); return [] as Said[] })),
+    ...(await import("./slack-products").then((m) => m.saidInSlack(since)).catch((e) => { errors.push(String(e instanceof Error ? e.message : e)); return [] as Said[] })),
   ].filter((s) => SHOPIFY_STORES[s.store] && !STOPPED_STORES[s.store])
   // Each product read once per run; 4 at a time (Product Actions waits for this list)
   const reads = new Map<string, Promise<P | null>>()
@@ -190,6 +206,6 @@ export async function supplierStock(fresh = false): Promise<{ items: StockItem[]
   const list = Array.from(items.values())
   const covered = (it: StockItem) => it.scope === "variant" && list.some((o) => o !== it && o.store === it.store && o.product_id === it.product_id && o.scope === "colour" && it.variants.every((v) => o.variants.includes(v)))
   const body = { items: list.filter((it) => !covered(it)), errors }
-  cache = { at: Date.now(), body }
+  cache = { at: Date.now(), stamp, body }
   return body
 }

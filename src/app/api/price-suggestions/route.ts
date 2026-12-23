@@ -574,7 +574,7 @@ const cachedSuggestions = unstable_cache(
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
-    const { rows: quotedRows, error: quotesUnread } = await loadUsadropPrices()
+    const { rows: quotedRows, error: quotesUnread } = await loadUsadropPrices(true)
     // The supplier's cost said in Slack, for a Google product with no USAdrop price yet (owner, 21 Dec 2026: USAdrop "The
     // COG for this product is $52.90, and the selling price is $59" on #51124 → raise the price). Price rules only.
     const hasQuote = new Set(quotedRows.map((r) => `${r.store}|${r.product_id}`))
@@ -593,7 +593,7 @@ const cachedSuggestions = unstable_cache(
     const all = (x: { store: string }) => !skip.has(x.store)
     const said = (x: PriceSuggestion) => {
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
-      return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (#${c.order}, ${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
+      return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (${c.order ? `#${c.order}, ` : ""}${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
     }
     const ruled = onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp])
     const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx, live).filter(all), period: catalog.period, not_ready: Array.from(skip) }

@@ -55,7 +55,7 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: 
 const asksCancel = (text: string) => /\bcancel\b/.test(low(text)) && !/\bcancel+ed\b/.test(low(text))
 const partOnly = (text: string) => /\bonly\b|\bone item\b|\b1 item\b|\bpart of\b/.test(low(text))
 
-const STORE_WORDS: Record<string, RegExp> = {
+export const STORE_WORDS: Record<string, RegExp> = {
   "Walsh & Farley": /walsh|farley|\bw&f\b|\bw&amp;f\b/, "Carter & Collins": /carter|collins|\bc&c\b|\bc&amp;c\b/,
   "Susan & Allen": /susan|allen|\bs&a\b|\bs&amp;a\b/, "Helen Downey": /helen|downey/, LUMEGLASSES: /lum[eé]/,
 }

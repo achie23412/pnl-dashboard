@@ -774,7 +774,7 @@ async function buildResponse(req: Request) {
     }),
     fetchProducts().catch(() => [] as SGProduct[]),
     fetchUsadropQuotes().catch((e) => { errors.push(`${CATALOG_PARTS.usadrop}: ${e instanceof Error ? e.message : String(e)}`); return new Map<string, number>() }),
-    loadUsadropPrices(), // never throws: a failed read is in its `error`
+    loadUsadropPrices(true), // never throws: a failed read is in its `error`
   ])
   // Not read = named in `errors` and not saved: without it no store was on USAdrop, or no fee (audit, 22 Dec 2026)
   if (usadropOwn.error) errors.push(`${CATALOG_PARTS.usadrop}: ${usadropOwn.error}`)

@@ -474,7 +474,7 @@ button.hero-tile:hover { background: rgba(255, 255, 255, 0.6); }
 .pick-box:hover:not(:disabled) { border-color: #64b5ff; }
 .pick-box:disabled { opacity: 0.4; cursor: not-allowed; }
 .pick-box svg { width: 80%; height: 80%; }
-.pick-box path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.2s ease; }
+.pick-box path { stroke-dasharray: 1 2; stroke-dashoffset: 1.5; transition: stroke-dashoffset 0.2s ease; }
 .pick-box[data-on] { background: var(--blue); border-color: var(--blue); }
 .pick-box[data-on] path { stroke-dashoffset: 0; }
 
