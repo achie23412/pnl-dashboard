@@ -13,7 +13,8 @@ const { runAutoScan } = await load("src/lib/opportunity-autoscan.ts")
 const { recomputeOpportunities } = await load("src/lib/opportunity-db.ts")
 const { linksOf } = await load("src/lib/opportunity-links.ts")
 const { makePlan } = await load("src/components/UploadPlanner.tsx")
-const { rankLaunch } = await load("src/lib/launch-rank.ts")
+const rankMod = await load("src/lib/launch-rank.ts")
+const { rankLaunch } = rankMod
 const day = new Date().toISOString().slice(0, 10)
 const ago = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
 
@@ -23,7 +24,13 @@ test("strong = 20K+ visits, or 10K+ and doubled in a month; growth and size both
   assert.equal(s(19000, 15000), null)
   assert.equal(s(null, null), null) // no number = not strong, never a guess
   assert.ok(s(13300, 165).growing) // sagebailey.com
-  assert.ok(s(20000, null) && !s(20000, null).growing)
+  // No growth number (0 the month before, or not known): only a really big store (owner, 23 Dec 2026)
+  for (const before of [0, null]) {
+    assert.deepEqual([s(15500, before), s(33700, before), s(99999, before)], [null, null, null])
+    assert.ok(s(100000, before) && !s(100000, before).growing)
+    assert.equal(s(500000, before).points, s(500000, 500000).points) // and no growth points
+  }
+  assert.ok(s(20000, 19000) && s(19300, 1458).growing) // austinpenn.com: +1,224%
   assert.ok(s(93000, 1400).points > s(147000, 140000).points) // growing fast beats bigger but flat
   assert.ok(s(300000, 290000).points > s(30000, 29000).points)
   // "good MoM": never a store that is losing visits, however big (owner, 22 Dec 2026)
@@ -41,6 +48,10 @@ test("the card says which validated competitor it comes from, the place there, i
   assert.deepEqual(R.pickSource("Bestseller #3 at grow.com · 93K visits a month (1.4K the month before) · also a bestseller at 1 other strong store. Potential 60/100 (evergreen)."), { rank: 3, domain: "grow.com", visits: "93K", growth: "1.4K the month before", up: false, others: 1 })
   assert.equal(R.pickSource("Bestseller #2 at a.com · 20K visits a month · also a bestseller at 3 other strong stores").growth, "")
   for (const x of [R.NOT_STRONG, "Evidence 100/100 (32 competitors)", null]) assert.equal(R.pickSource(x), null)
+  // A saved line without a growth number and under 100K is not a pick any more, also before the list is rebuilt
+  const reason = (visits, before, others) => `${R.bestsellerLine(7, "a.com", { visits, before }, others)}. Potential 80/100 (evergreen).`
+  for (const r of [reason(15500, 0), reason(33700, null, 2), "Bestseller #2 at a.com · 20K visits a month · also a bestseller at 3 other strong stores"]) assert.deepEqual([R.isStrongPick(r), R.isNotStrong(r)], [false, true], r)
+  for (const r of [reason(15500, 165), reason(120000, 0), reason(1200000, null), reason(49900, 14940)]) assert.deepEqual([R.isStrongPick(r), R.isNotStrong(r)], [true, false], r)
   assert.ok(R.isNotStrong(R.NOT_STRONG) && R.isNotStrong("Not a bestseller of a strong competitor (20K+ visits a month, or 10K+ and doubled)"))
 })
 
@@ -60,7 +71,7 @@ test("a store that doesn't answer gets no bestsellers", async () => {
 test("the scan: strong stores first, real order saved, old places cleared, a refused product list doesn't matter", async () => {
   const old = (domain, id, rank, seen = ago(2)) => ({ id: Number(id) + 900, competitor_domain: domain, shopify_product_id: id, bestseller_rank: rank, last_seen: seen })
   const db = fakeDb({
-    competitors: [{ id: 1, domain: "tiny.com", status: "watching", last_full_month_visits: 900 }, { id: 2, domain: "big.com", status: "watching", last_full_month_visits: 90000 }],
+    competitors: [{ id: 1, domain: "tiny.com", status: "watching", last_full_month_visits: 900 }, { id: 2, domain: "big.com", status: "watching", last_full_month_visits: 90000, prior_month_visits: 60000 }],
     competitor_scan_state: [], own_products: ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].map((store, i) => ({ id: i, store, scanned_at: new Date().toISOString() })),
     competitor_products: [old("big.com", "77", 1), old("other.com", "78", 1), old("big.com", "79", 2, day)], // 79: placed this morning, out of the list now
   })
@@ -104,6 +115,12 @@ test("a big store that is losing visits gives no ideas", async () => {
   const l = await ideas([...STORES, store(8, "falling.com", 600000, 900000)], [product("falling.com", "Pleated Satin Midi Skirt", 1), product("grow.com", "Suede Fringe Western Jacket", 3), product("big.com", "Teddy Coat", 2)])
   assert.deepEqual(l.map((o) => o.title).sort(), ["Suede Fringe Western Jacket", "Teddy Coat"])
 })
+test("a store that had 0 visits the month before gives no ideas, a proven one with the same product does", async () => {
+  const l = await ideas([...STORES, store(8, "zero.com", 15500, 0), store(9, "unknown.com", 60000, null), store(10, "giant.com", 400000, null)], [
+    product("zero.com", "Raglan Zip Hoodie", 1), product("unknown.com", "Pleated Satin Midi Skirt", 1), product("giant.com", "Chunky Cable Cardigan", 1), product("zero.com", "Suede Fringe Western Jacket", 1), product("grow.com", "Suede Fringe Western Jacket", 4), product("big.com", "Teddy Coat", 2)])
+  assert.deepEqual(l.map((o) => o.title).sort(), ["Chunky Cable Cardigan", "Suede Fringe Western Jacket", "Teddy Coat"])
+  assert.match(l.find((o) => /Western/.test(o.title)).priority_reason, /^Bestseller #4 at grow\.com/)
+})
 test("the strong store's product is the one imported, and the only kind of replacement", async () => {
   const [o] = await ideas(STORES, [product("small1.com", "Suede Fringe Western Jacket", 1), product("big.com", "Suede Fringe Western Jacket", 9), product("grow.com", "Suede Fringe Western Jacket", 4)])
   assert.deepEqual(linksOf(o).map((u) => new URL(u).hostname), ["grow.com", "big.com"])
@@ -114,9 +131,9 @@ test("a strong store that sells mostly gadgets gives no ideas", async () => {
 })
 test("too few bestsellers read, or no visits known: the ideas stay as they were and it says why", async () => {
   const kept = [{ id: 5, cluster_key: "k", title: "Old idea", evidence: [], status: "new" }]
-  await assert.rejects(ideas([...STORES, store(6, "b2.com", 50000), store(7, "b3.com", 50000)], [product("grow.com", "Suede Jacket", 1)], kept), /only 1 of 4 validated/)
+  await assert.rejects(ideas([...STORES, store(6, "b2.com", 50000, 40000), store(7, "b3.com", 50000, 40000)], [product("grow.com", "Suede Jacket", 1)], kept), /only 1 of 4 validated/)
   await assert.rejects(ideas([store(1, "a.com", null)], [product("a.com", "Suede Jacket", 1)], kept), /No competitor has 20K/)
-  await assert.rejects(ideas([store(1, "a.com", 50000)], [product("a.com", "Suede Jacket", 1, { last_seen: ago(9) })], kept), /only 0 of 1/) // an old place doesn't count
+  await assert.rejects(ideas([store(1, "a.com", 50000, 40000)], [product("a.com", "Suede Jacket", 1, { last_seen: ago(9) })], kept), /only 0 of 1/) // an old place doesn't count
   assert.equal(kept.length, 1)
 })
 test("an idea already in the importer that isn't a strong bestseller stays, and says so", async () => {
@@ -151,6 +168,15 @@ test("Product Launch: the bestseller line in green, a pick from before the rule 
   const r = rankLaunch({ store: "Walsh & Farley", items: [{ id: 1, title: "Wool Coat", idea: idea(1, "Wool Coat") }, { id: 2, title: "Suede Jacket", idea: idea(2, "Suede Jacket", { priority: "low", evidence_score: 0, priority_reason: R.NOT_STRONG }) }], catalog: null, seasons: null, kinds: null, dates: [], today: "2026-12-22" })
   assert.deepEqual([r.get(1).why[0].tag, r.get(1).why[0].tone, r.get(2).why[0].tag, r.get(2).why[0].tone], ["Bestseller #3", "green", "Not a validated bestseller", "red"])
   assert.ok(r.get(1).score > r.get(2).score)
+})
+test("Product Launch: a weak competitor's product is never ticked by itself and stands under all others", () => {
+  const { mixedByRank } = rankMod
+  const items = [[1, "Men's Long Sleeve Polo Shirt", 15500, 0], [2, "Men's Mac Coat", 49900, 14940], [3, "Men's Sherpa Bomber Jacket", 33700, 0], [4, "Men's Knit Hat", 250000, 0]].map(([id, title, v, b]) => ({ id, title, idea: idea(id, title, { priority_reason: strongLine(5, v, b), evidence_score: id === 1 ? 99 : 60 }) }))
+  const r = rankLaunch({ store: "Carter & Collins", items, catalog: null, seasons: null, kinds: null, dates: [], today: "2026-12-23" })
+  assert.deepEqual(items.map((i) => !!r.get(i.id).hold), [true, false, true, false])
+  assert.deepEqual([r.get(1).why[0].tag, r.get(1).why[0].tone], ["Weak competitor", "red"])
+  assert.match(r.get(1).hold, /15\.5K visits a month, had 0 visits the month before/)
+  assert.deepEqual(mixedByRank(items, r).map((i) => i.id).slice(2).sort(), [1, 3])
 })
 
 // ---- The rule changed: the list is rebuilt once by itself

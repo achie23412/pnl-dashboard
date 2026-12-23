@@ -3,7 +3,7 @@
 // Answers, per Google store: how many products to upload next, and which mix of
 // categories / products, using only data the dashboard already has:
 //  - capacity: Ascend Drafting SOP (publish 10 per store per day) minus what is already in the pipeline
-//  - what may be picked: only top-20 bestsellers of strong competitors, 20K+ visits or 10K+ and doubled, from every
+//  - what may be picked: only top-20 bestsellers of strong competitors (high visits or real growth), from every
 //    English-speaking market (lib/competitor-rules.ts; owner, 22 Dec 2026)
 //  - demand: those ideas' scores (evidence = the store's visits and growth + the product's place; commercial = timing, gap)
 //  - your own results per category (Google ad spend + sales, last 30 days)

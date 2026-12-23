@@ -128,7 +128,7 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   const strong = strongStores(stores_)
   const fresh = new Date(Date.now() - RANK_DAYS * 86400000).toISOString().slice(0, 10)
   const ranked = new Set(products.filter((p) => p.bestseller_rank != null && p.last_seen >= fresh && strong.has(p.competitor_domain)).map((p) => p.competitor_domain))
-  if (!strong.size) throw new Error("No competitor has 20K+ visits saved without losing visits, so there is nothing to pick from. The ideas stay as they were; check the TrendTrack sync on Competitors.")
+  if (!strong.size) throw new Error("No competitor has 20K+ visits saved with growth, or 100K+ visits, so there is nothing to pick from. The ideas stay as they were; check the TrendTrack sync on Competitors.")
   if (ranked.size < strong.size * MIN_RANKED) throw new TooFewRead(`Bestsellers read for only ${ranked.size} of ${strong.size} validated competitors. The ideas stay as they were; the next full scan reads the rest.`)
   // The Product Ideas page shows a summary of all ~74k competitor products: saved here once per rebuild, so the page
   // reads one row instead of every product (that took over 60 s after each deploy; owner, 11 Dec 2026: "bulletproof")

@@ -79,7 +79,7 @@ function WhyStore({ job }: { job: Job }) {
   const w = whyStore(job.idea?.priority_reason, host(job.source_url))
   if (!w) return null
   return (
-    <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={`${pickLine(job.idea?.priority_reason)}\nValidated competitor: ${VALIDATED}`}>
+    <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={`${pickLine(job.idea?.priority_reason)}\nValidated: ${VALIDATED}`}>
       {w.at && <>bestseller at {w.at} · </>}<b className="font-semibold" style={{ color: "var(--text)" }}>{w.visits}</b> visits a month
       {w.growth && <> · <span style={w.up ? { color: "#30d158" } : undefined}>{w.growth}</span></>}
       {w.others > 0 && <> · bestseller at {w.others} more</>}
@@ -188,7 +188,7 @@ export default function ProductLaunchPage() {
     for (const j of open) count[step(j)]++
     const items = sched.filter((i) => i.store === store)
     const plannedOn = (d: string) => items.filter((i) => i.date === d).length
-    // Ranked best first (Product Ideas × own sales of the type × season); out of season or priced far above what sells
+    // Ranked best first (Product Ideas × own sales of the type × season); weak competitor, out of season or priced far above what sells
     // here = held: at the bottom, never ticked by itself (lib/launch-fit.ts, owner, 22 Dec 2026: "make that bulletproof")
     const ranks = rankLaunch({ store, items: open.map((j) => ({ id: j.id, title: titleOf(j), price: priceNow(j), idea: j.idea })), catalog: rankData?.catalog ?? null, seasons: rankData?.seasons[store] ?? null, kinds: rankData?.kinds[store] ?? null, dates: scheduleFor(MARKET[store]), today })
     const sorted = open.slice().sort(byRank(ranks))

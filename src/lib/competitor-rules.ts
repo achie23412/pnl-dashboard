@@ -35,25 +35,31 @@ export function bracketOf(visits: number | null | undefined): string {
 // 165 → 13.3K). Counted on 4,481 tracked stores that day: 63% had under 5K visits, 14% had 20K+.
 // The 10K floor, the points and the top 20 are our own numbers (coach: "10–20 best-sellers each"), no numbers were given.
 // And never a store that is losing visits, however big (owner, later that day: "good competitors with high monthly
-// visitors and good MoM"). No number for the month before = still counts on its size, and the page says so.
+// visitors and good MoM").
+// No growth number (nothing saved for the month before, or 0) = only a really big store counts: 100K+ visits, the "high"
+// of the owner's competitor check. Owner, 23 Dec 2026, on a store with 15.5K visits and 0 the month before: "dont look at
+// those competitors … only if it says MoM or high visitors or high MoM they should get picked". Until then 0 counted as
+// "doubled" and got all growth points. (Coach Kevin's 0 → 30K stores stay to be spotted on Competitors: isFastGrower.)
 // IDEA_RULE: change it with every change of what becomes an idea, then the list is rebuilt by itself (scan-watchdog).
-export const IDEA_RULE = "2026-12-22 growing"
+export const IDEA_RULE = "2026-12-23 proven"
 export const HIGH_VISITS = 20_000
 export const GROW_MIN = 10_000
+export const BIG_VISITS = 100_000
 export const TOP_BESTSELLERS = 20
 export type StoreVisits = { last_full_month_visits?: number | null; prior_month_visits?: number | null; monthly_visits?: number | null }
 // points 0–60: size and growth weigh the same (25 each). 10K visits = 0, 100K = 12.5, 1M = 25; doubled = 12.5, 4x = 25.
-// No number for the month before = no growth points, never a guess.
+// No growth number = no growth points, never a guess.
 export type Strength = { visits: number; before: number | null; growing: boolean; points: number }
 export function strengthOf(c: StoreVisits): Strength | null {
   const visits = c.last_full_month_visits ?? c.monthly_visits ?? null
   const before = c.last_full_month_visits != null ? c.prior_month_visits ?? null : null
-  if (visits == null || (before != null && visits < before)) return null
-  const growing = before != null && visits >= GROW_MIN && visits >= before * 2
-  if (visits < HIGH_VISITS && !growing) return null
+  const known = before != null && before > 0 // from 0 there is no growth number
+  if (visits == null || (known && visits < before)) return null
+  const growing = known && visits >= GROW_MIN && visits >= before * 2
+  if (known ? visits < HIGH_VISITS && !growing : visits < BIG_VISITS) return null
   const within = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
   const size = within(Math.log10(visits / GROW_MIN) * 12.5, 0, 25)
-  const growth = before == null ? 0 : within(Math.log2(visits / Math.max(before, 1)) * 12.5, 0, 25)
+  const growth = known ? within(Math.log2(visits / before) * 12.5, 0, 25) : 0
   return { visits, before, growing, points: Math.round(10 + size + growth) }
 }
 
@@ -86,10 +92,10 @@ export const bestsellerLine = (rank: number, domain: string, s: Pick<Strength, "
   `Bestseller #${rank} at ${domain} · ${shortVisits(s.visits)} visits a month · ${growthText(s.visits, s.before)}${others ? ` · also a bestseller at ${others} other validated competitor${others === 1 ? "" : "s"}` : ""}`
 // "Validated competitor" = how the pages call a strong one (owner, 22 Dec 2026: "it should say validated competitors and
 // what rank the bestseller this product is")
-export const VALIDATED = `${HIGH_VISITS / 1000}K+ visits a month and not falling, or ${GROW_MIN / 1000}K+ and at least doubled in a month`
+export const VALIDATED = `${HIGH_VISITS / 1000}K+ visits a month and not falling, or ${GROW_MIN / 1000}K+ and at least doubled in a month; no growth number = only from ${BIG_VISITS / 1000}K visits`
 export const NOT_STRONG = `Not a bestseller of a validated competitor (${VALIDATED})`
-export const isStrongPick = (reason: string | null | undefined) => /^Bestseller #\d/.test(reason || "")
-export const isNotStrong = (reason: string | null | undefined) => /^Not a bestseller of a (strong|validated)/.test(reason || "")
+export const isStrongPick = (reason: string | null | undefined) => /^Bestseller #\d/.test(reason || "") && !weakSource(reason)
+export const isNotStrong = (reason: string | null | undefined) => /^Not a bestseller of a (strong|validated)/.test(reason || "") || !!weakSource(reason)
 export const pickLine = (reason: string | null | undefined) => (reason || "").split(". Potential ")[0]
 export const pickRank = (reason: string | null | undefined) => Number(/^Bestseller #(\d+)/.exec(reason || "")?.[1]) || null
 // The same line in parts, for the product card. growth also reads the line from before IDEA_RULE: "(1.4K the month before)"
@@ -100,6 +106,15 @@ export function pickSource(reason: string | null | undefined): PickSource | null
   const also = /^also a bestseller at (\d+)/.exec(m[5] || "")
   const growth = m[4] ? `${m[4]} the month before` : (!also && m[5]) || ""
   return { rank: Number(m[1]), domain: m[2], visits: m[3], growth, up: growth.startsWith("+"), others: Number(m[6] || also?.[1] || 0) }
+}
+
+// A saved line whose store has no growth number and isn't really big: picked before 23 Dec 2026, not validated any more.
+// Read from the line itself, so it counts at once everywhere (batches, Full process, Product Launch), also before the
+// list is rebuilt
+export function weakSource(reason: string | null | undefined): PickSource | null {
+  const s = pickSource(reason)
+  if (!s || !/^$|^growth not known|^had 0 |^0 the month before/.test(s.growth)) return null
+  return parseFloat(s.visits) * (/M$/.test(s.visits) ? 1e6 : /K$/.test(s.visits) ? 1e3 : 1) < BIG_VISITS ? s : null
 }
 
 // Why this competitor, next to its link on Product Launch (owner, 22 Dec 2026: "also show why that competitor: high

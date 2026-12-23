@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { safeHref } from "@/lib/safe-href"
-import { growthText, isFastGrower, pickLine, pickSource, shortVisits, VALIDATED } from "@/lib/competitor-rules"
+import { growthText, isFastGrower, pickLine, pickSource, shortVisits, VALIDATED, weakSource } from "@/lib/competitor-rules"
 import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
@@ -763,6 +763,7 @@ function OpportunityCard(props: {
   const d = detail || o // long texts (observations, gaps…) come with the detail request
   const sourceUrl = o.source_url || o.first_source_url || evidence[0]?.url
   const from = pickSource(o.priority_reason)
+  const weak = !!weakSource(o.priority_reason)
   const lockedStore = ["queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"].includes(o.status)
 
   return (
@@ -789,7 +790,7 @@ function OpportunityCard(props: {
           {/* Where it comes from (owner, 22 Dec 2026: "say where did you get the products from: competitor 300K monthly visits, their 3rd bestseller") */}
           {from && (
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] mt-1" style={{ color: "var(--text-muted)" }} title={pickLine(o.priority_reason)}>
-              <Badge tone="green" title={`Validated: ${VALIDATED}`}>Validated competitor</Badge>
+              <Badge tone={weak ? "red" : "green"} title={`Validated: ${VALIDATED}`}>{weak ? "Weak competitor" : "Validated competitor"}</Badge>
               <b className="font-semibold" style={{ color: "var(--text)" }}>{from.domain}</b>
               <span>· this is their <b className="font-semibold" style={{ color: "var(--green)" }}>#{from.rank} bestseller</b></span>
               <span>· <b className="font-semibold" style={{ color: "var(--text)" }}>{from.visits}</b> visits a month</span>

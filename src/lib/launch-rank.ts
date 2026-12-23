@@ -3,8 +3,9 @@
 // The same signals and multipliers as the batch planner (UploadPlanner), per product instead of per product type:
 //  - the product idea (Product Ideas): commercial × evidence score, high priority ×1.5. Evidence = competitors selling
 //    how strong the competitor is (visits, growth) and the product's place in its bestsellers; commercial = launch timing,
-//    gap in our catalogue, market fit. Checked and not a strong competitor's bestseller = score 0, red label, after the
-//    products that are one (owner, 22 Dec 2026: "we don't just take products of competitors that have low visits")
+//    gap in our catalogue, market fit. Checked and not a strong competitor's bestseller = score 0, red label and held
+//    (owner, 22 Dec 2026: "we don't just take products of competitors that have low visits"; 23 Dec: "only if it says MoM
+//    or high visitors or high MoM they should get picked")
 //  - the store's own Google results for this product type, last 30 days (from €20 spend): ROAS ≥ 2.5 ×1.4,
 //    ROAS under 1.8 ×0.5, spend without a sale ×0.4 (OAK Google Ads SOP thresholds: 2.5 target, under 1.8 excluded).
 //    Was ×0.8 / ×0.5 (as the planner): season's ×1.6 then put types this store loses money on above types that sell
@@ -15,7 +16,7 @@
 //    3.09, women's 0.58)
 //  - season (lib/launch-fit.ts, 22 Dec 2026): the searches for this exact kind of product; no search data for it = the
 //    season of its type (Seasons page)
-//  - held (lib/launch-fit.ts): out of season, season over or a price far above what sells here = at the bottom with a red
+//  - held: not from a validated competitor, or (lib/launch-fit.ts) out of season, season over or a price far above what sells here = at the bottom with a red
 //    label and never ticked by itself
 //  - a tie = the one more competitors sell first (the evidence score stops counting at 4 competitors)
 //  - then mixed (lib/launch-mix.ts): the next product of a type already higher up counts ×0.6 per earlier one, so the
@@ -27,7 +28,7 @@ import { seasonWeight, type CategorySeason } from "@/lib/season-keywords"
 import { mixOrder, signalTone, type SignalTone } from "@/lib/launch-mix"
 import { seasonFit, priceFit, PRICE_TIMES, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 import { soldListPrice } from "@/lib/list-price"
-import { isStrongPick, isNotStrong, pickLine, pickRank } from "@/lib/competitor-rules"
+import { isStrongPick, isNotStrong, pickLine, pickRank, weakSource } from "@/lib/competitor-rules"
 
 export type LaunchIdea = {
   id: number; priority: "high" | "medium" | "low" | null; priority_reason: string | null
@@ -64,17 +65,22 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     const why: LaunchRank["why"] = []
     const o = it.idea
     let idea: number | null = null
+    let hold: string | null = null
     if (o && o.commercial_score != null && o.evidence_score != null) {
       idea = (o.commercial_score / 100) * (o.evidence_score / 100) * (o.priority === "high" ? 1.5 : 1)
       if (isStrongPick(o.priority_reason)) why.push({ tag: `Bestseller #${pickRank(o.priority_reason)}`, text: pickLine(o.priority_reason), tone: "green", tip: `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100 · sold by ${o.competitor_count ?? 0} tracked stores` })
-      else if (isNotStrong(o.priority_reason)) why.push({ tag: "Not a validated bestseller", text: o.priority_reason!, tone: "red", tip: "Picked before 22 Dec 2026. Delete it, or put it live if you still want it." })
+      else if (isNotStrong(o.priority_reason)) {
+        const weak = weakSource(o.priority_reason)
+        idea = 0
+        hold = weak ? `Weak competitor: ${weak.domain}, ${weak.visits} visits a month, ${weak.growth || "growth not known yet"}` : "Not a bestseller of a validated competitor"
+        why.push({ tag: weak ? "Weak competitor" : "Not a validated bestseller", text: weak ? hold : o.priority_reason!, tone: "red", tip: "Not ticked by itself. Delete it, or tick it yourself if you still want it." })
+      }
       else why.push({ tag: o.priority === "high" ? "Strong idea" : o.priority === "low" ? "Weak idea" : "Medium idea", text: `Idea ${o.priority || "-"} · ${o.competitor_count ?? 0} competitor${o.competitor_count === 1 ? "" : "s"}`, tone: o.priority === "high" ? "green" : o.priority === "low" ? "red" : "orange", tip: o.priority_reason || `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100` })
     } else why.push({ tag: "No idea data", text: "No Product Ideas data", tone: "orange", tip: "Not found on Product Ideas, so no idea score: ranked after the products that have one" })
     const byTitle = exactType(it.title)
     const category = byTitle !== "Other" ? byTitle : o?.category || byTitle
     const g: MixGender = o?.gender === "men" || o?.gender === "women" ? o.gender : productGender(it.title)
     let mult = 1
-    let hold: string | null = null
     const og = g === "unknown" ? undefined : own.get(`${g}|${category}`)
     const exact = !!og && og.spend >= 20
     const ow = exact ? og : own.get(category)
