@@ -15,6 +15,7 @@ import {
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { countryColumns } from "@/lib/quote-countries"
 import { quoteRowsToAdd } from "@/lib/quote-rows"
+import { loadUrlChanges, urlNow } from "@/lib/product-urls"
 
 export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5THCWmCJWjIsJ51ufnDGF1HGTcPLxaSdAiZL4").trim()
 export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
@@ -80,10 +81,23 @@ function priceOf(cell: string): { usd: number | null; problem?: string } {
 
 const amsterdamDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
 
+// A link to one of our own products from before the dashboard changed its URL → the link it has now
+async function linkNow(): Promise<(link: string) => string> {
+  const changes = await loadUrlChanges()
+  return (link) => {
+    const m = link.match(/^https?:\/\/(?:www\.)?([^/]+)\/(?:.*\/)?products\/([^/?#]+)/i)
+    const store = m && Object.keys(LIVE_STORES).find((s) => LIVE_STORES[s] === m[1].toLowerCase())
+    const h = store ? urlNow(changes, store, m[2]) : ""
+    return store && h !== m[2].toLowerCase() ? `https://${LIVE_STORES[store]}/products/${h}` : link
+  }
+}
+
 // Add rows for products that aren't in the sheet yet: one row per product, whatever the number of stores it's listed in
 // (quote-rows.ts, 18 Dec 2026). Returns what was added, or why it couldn't.
 export async function addToQuoteSheet(items: { link: string; country: string }[]): Promise<{ added: number; missing: { link: string; country: string }[]; error?: string }> {
-  const missing = quoteRowsToAdd(await readQuoteSheet(), items)
+  // A row with the URL one of our products had before is still that product's row (product-urls.ts)
+  const [rows, now] = await Promise.all([readQuoteSheet(), linkNow()])
+  const missing = quoteRowsToAdd(rows.map((r) => ({ ...r, link: now(r.link) })), items)
   if (!missing.length) return { added: 0, missing: [] }
   try {
     const token = await googleToken("https://www.googleapis.com/auth/spreadsheets")
@@ -199,6 +213,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   const base = quoteBase(items)
   const byKey = new Map(items.map((q) => [q.id, q]))
   const ourHost = new Map(Object.entries(LIVE_STORES).map(([s, d]) => [d, s]))
+  const nowLink = await linkNow()
   const liveByStore = new Map<string, Map<string, { id: string; title: string }>>()
   const answers = new Map((await loadLiveAnswers()).map((a) => [`${a.store}|${a.id}`, a]))
   const prices = (await loadUsadropPrices()).map
@@ -271,7 +286,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
         const { products } = await fetchLiveProducts(ownStore)
         liveByStore.set(ownStore, new Map(products.map((x) => [normLink(x.url), { id: x.id, title: x.title }])))
       }
-      const lp = liveByStore.get(ownStore)!.get(normLink(r.link))
+      const lp = liveByStore.get(ownStore)!.get(normLink(nowLink(r.link)))
       if (!lp) { out.problems.push(`${where}: not a live product of ${ownStore} any more`); continue }
       const k = `${ownStore}|${lp.id}`
       if (seen.has(k)) { out.problems.push(`${where}: ${lp.title} is in the file twice (the first row counts)`); continue }

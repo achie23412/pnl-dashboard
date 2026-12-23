@@ -41,6 +41,17 @@ export function withoutMaterials(title: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+// A sentence, key feature, search text or photo text with only its material words taken out. "A faux leather jacket" →
+// "A jacket", "an acrylic jumper" → "a jumper", "made of cotton." → the "made of" goes too.
+export function textWithoutMaterials(text: string): string {
+  const t = (text || "").replace(MATERIAL(), "\u0001").replace(/\u0001(?:[\s,-]*(?:(?:and|or|&)\s+)?\u0001)*/g, "\u0001")
+    .replace(/(^|[.!?]\s+)(?:made|crafted|cut|knitted|woven)\s+(?:of|from|in|with)\s+(?:an?\s+)?(?:[a-z-]+\s+){0,2}\u0001\s*,\s*/gi, "$1")
+    .replace(/\s+(?:(?:made|crafted|cut|knitted|woven|lined|trimmed|finished)\s+)?(?:of|from|in|with|and)\s+(?:an?\s+)?(?:(?:soft|warm|cosy|cozy|light|lightweight|thick|fine|smooth|stretchy|breathable|durable|quality|premium|and)[\s,]+)*\u0001(?=\s*(?:[.,;:]|$))/gi, "")
+    .replace(/\b(a)n?(\s+)\u0001[\s-]*(?=([a-z]))/gi, (_, a: string, sp: string, next: string) => `${a}${/[aeiou]/i.test(next) ? "n" : ""}${sp}`)
+    .replace(/\u0001/g, " ").replace(/[^\S\n]+/g, " ").replace(/ +([.,;:])/g, "$1").replace(/,(?:\s*,)+/g, ",").replace(/,(?=\s*(?:[.;:]|$))/g, "").trim()
+  return t.replace(/(^|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase())
+}
+
 // Why this can't be the new title (null = it can). Also checked by the server before Shopify is changed.
 export function titleProblem(title: string, current: string): string | null {
   const t = title.trim()

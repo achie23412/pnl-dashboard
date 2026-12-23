@@ -1,5 +1,6 @@
 // USAdrop Issues: shared types and lists (page + API). Table from supabase/supplier-issues.sql.
 import { materialsIn } from "./title-materials"
+import type { Changes } from "./listing-materials"
 
 export const ISSUE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"] as const
 export const ISSUE_DOMAINS: Record<string, string> = {
@@ -46,15 +47,17 @@ export interface SupplierIssue {
 // error = why it couldn't (the decision stays approved, so it can be tried again).
 //   scope: for "pause", what goes offline (the variants named in the issue, or the whole product)
 //   mapping: for "size-chart" when the sizes don't line up, Keano's pick: our size → the supplier's size ("" = none)
-//   new_title: for "material-title", the title Keano approved (Claude's suggestion or his own words)
-export type FixUndo = { title?: { from: string; to: string; seo?: string | null }; product?: { from: string }; variants?: { id: string; title: string; policy: string; tracked: boolean }[] }
+//   new_title, new_text, new_handle: for "material-title", what Keano approved (Claude's suggestion or Keano's own words).
+//   new_text / new_handle left out = the description / URL stays. left = parts that didn't change, said in orange
+export type FixUndo = { listing?: Changes; title?: { from: string; to: string; seo?: string | null }; product?: { from: string }; variants?: { id: string; title: string; policy: string; tracked: boolean }[] }
 export type FixState = {
   status: "approved" | "rejected"; at: string
-  scope?: "variants" | "product"; mapping?: Record<string, string>; new_title?: string
-  applied?: { at: string; what: string; undo?: FixUndo } | null
+  scope?: "variants" | "product"; mapping?: Record<string, string>
+  new_title?: string; new_text?: { description: string; features: string[] } | null; new_handle?: string | null
+  applied?: { at: string; what: string; left?: string[]; undo?: FixUndo } | null
   error?: string | null
 }
-// Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos, description)
+// Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos)
 export const TITLE_FIX = "material-title"
 export const autoFix = (key: string) => key === TITLE_FIX || key === "pause" || key.startsWith("remove-size:") || key === "size-chart"
 // The sizes in the dashboard's "Size chart not changed" message: the supplier's and ours (for the size match picker)
@@ -103,13 +106,14 @@ export function productFixes(it: SupplierIssue): ProductFix[] {
   // 4. What arrives looks different from our page, and Keano approved what USAdrop ships instead
   if ((it.problem === "Colour difference" || it.problem === "Different style") && it.decision === "approved")
     add({ key: "photos", title: "Update the photos / colour name to what the supplier ships", why: `Problem: ${it.problem}, alternative approved` })
-  // 5. Material or quality differs from what our page says → a new product title that names no material (owner, 23 Dec
-  // 2026: "this issue should then change the product title that it mentions non materials"). A title without a material
+  // 5. Material or quality differs from what our page says → a new title, description and URL that name no material (owner,
+  // 23 Dec 2026: "this issue should then change the product title that it mentions non materials", then "Build it" for the
+  // description, URL, Google search text and photo texts in the same Approve). A title without a material
   // word, or an issue whose old by-hand fix was decided already, keeps the description check.
   if (it.problem === "Material / quality" || all.some((t) => /material|fabric|polyester|cotton|leather/i.test(t) && /different|not the same|instead|isn'?t/i.test(t)))
     add({
       ...(it.product_id && !it.product_fixes?.material && materialsIn(it.product_name).length
-        ? { key: TITLE_FIX, title: "New product title without materials" }
+        ? { key: TITLE_FIX, title: "New title, description and URL without materials" }
         : { key: "material", title: "Check the material in our description against what the supplier ships" }),
       why: it.problem === "Material / quality" ? "Problem: Material / quality" : "USAdrop mentions a different material",
     })

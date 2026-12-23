@@ -10,6 +10,7 @@ import { auLabel, chartLabel, chartMarket, letterSize, ownMarketLabels } from "@
 import { numberSizes, sameSize, renamedRow } from "@/lib/shoe-size"
 import { sourceCurrency } from "@/lib/product-quotes"
 import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
+import { materialsIn } from "@/lib/title-materials"
 import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, sizeSystemClear, type SourceTable } from "@/lib/chart-sources"
 
 export const SIZE_CHART_MODEL = "claude-sonnet-5-5"
@@ -354,6 +355,34 @@ export async function relabelChart(store: string, gid: string, dry = false, size
     }
   }
   return out
+}
+
+// The product's URL changes (USAdrop Issues, 23 Dec 2026): the theme finds the size_chart metaobject by the product's URL,
+// so the chart gets the new one too. name = the product's title before and after (the chart carries it in Shopify admin).
+// "stays" = the product keeps its chart without this: it has none, or it sits on the product itself (metafields).
+// Throws when the chart can't be moved or can't be seen: the URL then has to stay, or the page loses its size chart.
+export async function moveChart(store: string, gid: string, from: string, to: string, name: { from: string; to: string }): Promise<"moved" | "stays"> {
+  if (useMetafield(store)) return "stays"
+  const d = await gql(store, `query($t: String!, $h: MetaobjectHandleInput!, $id: ID!) {
+      metaobjectDefinitionByType(type: $t) { id }
+      metaobjectByHandle(handle: $h) { id fields { key value } }
+      product(id: $id) { metafield(namespace: "${SUPPLIER_FIELD.namespace}", key: "${SUPPLIER_FIELD.key}") { value } }
+    }`, { t: chartType(store), h: { type: chartType(store), handle: from }, id: gid })
+  const mo = d.metaobjectByHandle as { id: string; fields: { key: string; value: string | null }[] } | null
+  if (!mo) {
+    if (d.metaobjectDefinitionByType?.id || d.product?.metafield?.value) return "stays"
+    throw new Error("the dashboard can't see this store's size charts")
+  }
+  const fields = mo.fields.filter((f) => (f.key === "title" || f.key === "name") && f.value && (f.value === name.from || materialsIn(f.value).length)).map((f) => ({ key: f.key, value: name.to }))
+  const r = await gql(store, `mutation($id: ID!, $m: MetaobjectUpdateInput!) { metaobjectUpdate(id: $id, metaobject: $m) { metaobject { handle } userErrors { message } } }`, { id: mo.id, m: { handle: to, ...(fields.length ? { fields } : {}) } })
+  const errs = (r.metaobjectUpdate.userErrors || []) as { message: string }[]
+  if (errs.length) throw new Error(errs.map((e) => e.message).join("; "))
+  const got = r.metaobjectUpdate.metaobject?.handle
+  if (got !== to) {
+    await gql(store, `mutation($id: ID!, $m: MetaobjectUpdateInput!) { metaobjectUpdate(id: $id, metaobject: $m) { userErrors { message } } }`, { id: mo.id, m: { handle: from } })
+    throw new Error(`another size chart has the name "${to}" already`)
+  }
+  return "moved"
 }
 
 // Every product in a store whose size chart rows aren't in the store's chart format yet (owner, 15 Dec 2026), read in

@@ -1,5 +1,5 @@
-// USAdrop Issues, "New product title without materials" (owner only): GET ?id= → the title in Shopify now, the suggested
-// one and which materials the description still names. Changes nothing in Shopify; Approve does (PATCH ../route.ts).
+// USAdrop Issues, "New title, description and URL without materials" (owner only): GET ?id= → the page in Shopify now and
+// the suggested title and description. Changes nothing in Shopify; Approve does (PATCH ../route.ts).
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"

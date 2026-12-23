@@ -4,6 +4,7 @@
 //  3. the "Quotation Sheet" tab of the launch-sheet file
 // Used as the COGS of the Google stores and to compare with what ShipGoods charged.
 import { COGS_SHEET_ID, STORE_SHEET_TAB, SG_QUOTE_SHEET_ID, SG_QUOTE_SHEET_GID, SHOPIFY_ACCOUNT_MAP } from "@/lib/constants"
+import { loadUrlChanges, urlNow, type UrlChange } from "@/lib/product-urls"
 
 export interface Quote {
   store: string
@@ -114,13 +115,24 @@ async function fetchQuotationQuotes(store: string): Promise<Quote[]> {
   return out
 }
 
+// The sheets keep the link a product had when it was quoted. Its URL changed since (product-urls.ts) = the same quote is
+// also found under the URL it has now, or its costs would fall back to what was billed (23 Dec 2026)
+export function withNewUrls(quotes: Quote[], changes: UrlChange[]): Quote[] {
+  if (!changes.length) return quotes
+  const has = new Set(quotes.map((q) => `${q.store}|${q.handle}`))
+  return [...quotes, ...quotes.flatMap((q) => {
+    const now = q.handle ? urlNow(changes, q.store, q.handle) : null
+    return now && now !== q.handle && !has.has(`${q.store}|${now}`) ? [{ ...q, handle: now }] : []
+  })]
+}
+
 // ShipGoods quotation sheet: B = product link, I = Price ($). Read once for all stores.
 let sgSheet: { at: number; rows: Promise<Quote[]> } | null = null
 export function fetchShipgoodsSheet(): Promise<Quote[]> {
   if (sgSheet && Date.now() - sgSheet.at < 10 * 60_000) return sgSheet.rows
   const rows = (async () => {
     const url = `https://docs.google.com/spreadsheets/d/${SG_QUOTE_SHEET_ID}/gviz/tq?tqx=out:csv&gid=${SG_QUOTE_SHEET_GID}&range=A5:L5000`
-    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) })
+    const [res, changes] = await Promise.all([fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) }), loadUrlChanges()])
     if (!res.ok) throw new Error(`ShipGoods quotation sheet: HTTP ${res.status}`)
     const out: Quote[] = []
     for (const row of (await res.text()).split("\n")) {
@@ -134,7 +146,7 @@ export function fetchShipgoodsSheet(): Promise<Quote[]> {
       const date = (c[0] || "").trim()
       out.push({ store, product_name: handle.replace(/-/g, " "), handle, cog_usd: cog, source: "shipgoods_sheet", date: /^\d{1,2}-\d{1,2}-\d{4}$/.test(date) ? date : null })
     }
-    return out
+    return withNewUrls(out, changes)
   })()
   const entry = { at: Date.now(), rows }
   sgSheet = entry
@@ -147,7 +159,7 @@ export function fetchShipgoodsSheet(): Promise<Quote[]> {
 export async function fetchQuotes(store: string): Promise<Quote[]> {
   const [sg, launch, quotation] = await Promise.all([
     fetchShipgoodsSheet().then((r) => r.filter((q) => q.store === store)),
-    fetchLaunchQuotes(store).catch(() => [] as Quote[]),
+    fetchLaunchQuotes(store).then(async (r) => withNewUrls(r, await loadUrlChanges())).catch(() => [] as Quote[]),
     fetchQuotationQuotes(store).catch(() => [] as Quote[]),
   ])
   const handles = new Set(sg.map((q) => q.handle))

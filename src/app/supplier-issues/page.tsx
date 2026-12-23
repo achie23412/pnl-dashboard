@@ -16,7 +16,8 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, TITLE_FIX, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 import { SlidingTabs } from "@/components/motion"
-import { materialsIn, titleProblem } from "@/lib/title-materials"
+import { materialsIn } from "@/lib/title-materials"
+import { changesFor, isEmpty, partsOf, slugMaterials, slugOf, stillNames, wantedProblem, type Changes, type Wanted } from "@/lib/listing-materials"
 import type { TitleIdea } from "@/lib/issue-title"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
@@ -117,6 +118,7 @@ export default function SupplierIssuesPage() {
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { window.alert(j.error || `Saving failed (${r.status})`); return false }
     replace(j.issue)
+    if (j.note) window.alert(j.note)
     return true
   }
 
@@ -581,8 +583,8 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
 }
 
 // Product fixes found in the issues (owner only): what to change on our own product page. Approve applies the fixes
-// the dashboard can do (offline, size, size chart, title) in Shopify at once and reads them back; Put back online / Undo
-// reverses it. Photos and description stay a to-do done by hand. Disapprove = not needed.
+// the dashboard can do (offline, size, size chart, page without materials) in Shopify at once and reads them back; Put back
+// online / Put everything back / Undo reverses it. Photos stay a to-do done by hand. Disapprove = not needed.
 // Rows: every fix of an open issue, plus approved fixes of closed issues that aren't done in Shopify yet.
 function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; links: Links; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; open: (id: number) => void }) {
   const [tab, setTab] = useState<"todo" | "approved" | "rejected">("todo")
@@ -608,13 +610,13 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
               const u = storeUrl(it, links)
               return (
                 <WithTitle key={`${it.id}-${f.key}`} it={it} f={f} st={st}>{(title) => (
-                <tr style={ROW_BORDER}>
+                <tr style={title ? { ...ROW_BORDER, verticalAlign: "top" } : ROW_BORDER}>
                   <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                   <td className={TD} style={{ minWidth: 220 }}>
                     {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : it.product_name}
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button>{it.status === "resolved" ? " (closed)" : ""}</div>
                   </td>
-                  <td className={TD} style={{ color: "var(--text)", minWidth: title ? 340 : undefined }}>{f.title}{title && <TitleBox t={title} />}</td>
+                  <td className={TD} style={{ color: "var(--text)", minWidth: title ? "min(340px, 76vw)" : undefined }}>{f.title}{title && <TitleBox t={title} store={it.store} />}</td>
                   <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 380 }}>{f.why}</td>
                   <td className={TD} style={{ minWidth: 250 }}><FixButtons it={it} f={f} st={st} patch={patch} title={title} /></td>
                 </tr>
@@ -625,15 +627,17 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
         </table>
         </div>
       )}
-      <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart, new title); photos and description are done by hand. Put back online or Old title back undoes it. A new title is one feed change; the product&apos;s web address stays the same.</More>
+      <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart, page without materials); photos are done by hand. Put back online or Put everything back undoes it. A page without materials gets a new title, description, key features, URL, Google search text and photo texts in one Approve: one feed change. The old link sends shoppers to the new one and the size chart moves along. Photo file names stay as they are.</More>
     </Panel>
     </div>
   )
 }
 
-// "New product title without materials" (owner, 23 Dec 2026): the suggestion comes from the server (issue-title.ts), Keano
-// can change it before Approve. One question per issue, also when the row and the open issue both show it.
-type TitleState = { data: TitleIdea | null; error: string | null; value: string; set: (v: string) => void; retry: () => void }
+// "New title, description and URL without materials" (owner, 23 Dec 2026): the suggestion comes from the server
+// (issue-title.ts), Keano can change every part before Approve. The same rules here and on the server (listing-materials.ts).
+// One question per issue, also when the row and the open issue both show it.
+type Draft = { title?: string; description?: string; features?: string; handle?: string }
+type TitleState = { data: TitleIdea | null; error: string | null; want: Wanted; changes: Changes; problem: string | null; done: boolean; features: string; set: (d: Draft) => void; retry: () => void }
 const titleAsked = new Map<number, Promise<TitleIdea>>()
 const askTitle = (id: number) => {
   const old = titleAsked.get(id)
@@ -647,39 +651,91 @@ const askTitle = (id: number) => {
   p.catch(() => titleAsked.delete(id))
   return p
 }
+// What Approve sends: the suggestion with what Keano typed over it. The URL follows the title until it is typed itself
+function wanted(d: TitleIdea, x: Draft): Wanted {
+  const title = x.title ?? d.idea
+  return {
+    title,
+    ...(d.text ? { description: x.description ?? d.text.description, features: (x.features ?? d.text.features.join("\n")).split("\n").map((f) => f.trim()).filter(Boolean) } : {}),
+    ...(slugMaterials(d.page.handle).length ? { handle: x.handle ?? slugOf(title) } : {}),
+  }
+}
 function WithTitle({ it, f, st, children }: { it: SupplierIssue; f: ProductFix; st?: FixState; children: (t: TitleState | null) => JSX.Element }) {
   const on = f.key === TITLE_FIX && st?.status !== "rejected" && !st?.applied
   const [data, setData] = useState<TitleIdea | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [value, set] = useState(st?.new_title || "")
+  const [typed, setTyped] = useState<Draft>({ title: st?.new_title || undefined, description: st?.new_text?.description, features: st?.new_text?.features.join("\n"), handle: st?.new_handle || undefined })
   const [n, setN] = useState(0)
   useEffect(() => {
     if (!on) return
     let gone = false
     setError(null)
-    askTitle(it.id).then((d) => { if (!gone) { setData(d); set((v) => v || d.idea) } }).catch((e) => { if (!gone) setError(e instanceof Error ? e.message : String(e)) })
+    askTitle(it.id).then((d) => { if (!gone) setData(d) }).catch((e) => { if (!gone) setError(e instanceof Error ? e.message : String(e)) })
     return () => { gone = true }
   }, [on, it.id, n])
-  return children(on ? { data, error, value, set, retry: () => setN((x) => x + 1) } : null)
+  const want: Wanted = data ? wanted(data, typed) : { title: "" }
+  return children(on ? {
+    data, error, want, changes: data ? changesFor(data.page, want) : {}, problem: data ? wantedProblem(want, data.page) : null,
+    done: !!data && !stillNames(data.page).length, features: typed.features ?? data?.text?.features.join("\n") ?? "", set: (d) => setTyped((x) => ({ ...x, ...d })), retry: () => setN((x) => x + 1),
+  } : null)
 }
-function TitleBox({ t }: { t: TitleState }) {
+function TitleBox({ t, store }: { t: TitleState; store: string }) {
   const small = "text-[11.5px] leading-snug mt-1"
-  if (t.error) return <div className={small} style={{ color: "#ff6961" }}>No new title: {t.error} <button className="underline" onClick={t.retry}>Try again</button></div>
-  if (!t.data) return <div className={small} style={{ color: "var(--text-dim)" }}>Writing the new title…</div>
-  if (t.data.by === "none") return <div className={small} style={{ color: "var(--text-dim)" }}>Already done: the title in Shopify names no material (&quot;{t.data.current}&quot;)</div>
-  const left = materialsIn(t.value)
-  const desc = t.data.description
+  const dim = { color: "var(--text-dim)" }
+  if (t.error) return <div className={small} style={{ color: "#ff6961" }}>No new text: {t.error} <button className="underline" onClick={t.retry}>Try again</button></div>
+  if (!t.data) return <div className={small} style={dim}>Writing the new title and description…</div>
+  const d = t.data, c = t.changes, left = materialsIn(t.want.title)
+  if (t.done) return <div className={small} style={dim}>Already done: nothing on the page in Shopify names a material (&quot;{d.current}&quot;)</div>
+  const box = "w-full mt-1 px-2.5 py-1.5 rounded-lg text-[12.5px] leading-snug"
+  const words = (by: string) => (by === "words" ? " · only the material words taken out" : "")
+  const also = partsOf({ ...c, title: undefined })
+  // A text that changes by itself: new on top, the old one under it
+  const swap = (label: string, p: { from: string; to: string }) => <div key={label + p.from}><div style={dim}>{label}</div><div style={{ color: "var(--text)" }}>{p.to}</div><div className="line-through" style={dim}>{p.from}</div></div>
   return (
     <>
-      <textarea value={t.value} onChange={(e) => t.set(e.target.value.replace(/\n/g, " "))} rows={2} aria-label="New product title" className="w-full mt-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] leading-snug resize-none" style={input} />
-      <div className={small} style={{ color: "var(--text-dim)" }} title={t.data.by === "words" ? `${t.data.why}, so only the material words were taken out.` : undefined}>
-        {t.value.trim().length} characters{t.data.by === "words" ? " · only the material words taken out" : ""}
-        {left.length > 0 && <span style={{ color: "#ff6961" }}> · still names {left.join(", ").toLowerCase()}</span>}
-        {desc.length > 0 && <span style={{ color: "#ff9f0a" }} title="Approve changes only the title. The description stays as it is."> · description still says {desc.join(", ")}</span>}
-      </div>
+      {d.by === "none" ? <div className={small} style={dim}>The title names no material and stays: &quot;{d.current}&quot;</div> : (
+        <>
+          <textarea value={t.want.title} onChange={(e) => t.set({ title: e.target.value.replace(/\n/g, " ") })} rows={Math.max(2, Math.ceil(t.want.title.length / 40))} aria-label="New product title" className={`${box} resize-none`} style={input} />
+          <div className={small} style={dim} title={d.why ? `${d.why}, so only the material words were taken out.` : undefined}>
+            {t.want.title.trim().length} characters{words(d.by)}
+            {left.length > 0 && <span style={{ color: "#ff6961" }}> · still names {left.join(", ").toLowerCase()}</span>}
+          </div>
+        </>
+      )}
+      {also && (
+        <FoldLine plain className="mt-1" title={<span className="text-[12px]">Also changes: {also}</span>}>
+          <div className="flex flex-col gap-2.5 text-[11.5px] leading-snug">
+            {d.text && (
+              <>
+                <label className="block"><span style={dim} title={d.text.why ? `${d.text.why}, so only the material words were taken out.` : undefined}>Description{words(d.text.by)}</span>
+                  <textarea value={t.want.description} onChange={(e) => t.set({ description: e.target.value })} rows={Math.max(5, Math.ceil((t.want.description || "").length / 44) + 1)} className={box} style={input} /></label>
+                <label className="block"><span style={dim}>Key features, one on each line</span>
+                  <textarea value={t.features} onChange={(e) => t.set({ features: e.target.value })} rows={4} className={box} style={input} /></label>
+              </>
+            )}
+            {t.want.handle != null && (
+              <label className="block"><span style={dim}>URL: {ISSUE_DOMAINS[store]}/products/… (the old link opens the new one)</span>
+                <textarea value={t.want.handle} onChange={(e) => t.set({ handle: e.target.value.toLowerCase().replace(/\s+/g, "-") })} rows={Math.ceil(t.want.handle.length / 40) + 1} className={`${box} resize-none break-all`} style={input} /></label>
+            )}
+            {c.seoTitle && swap("Google search title", c.seoTitle)}
+            {c.seoText && swap("Google search text", c.seoText)}
+            {c.photos?.length ? <div className="flex flex-col gap-1.5">{Array.from(new Map(c.photos.map((p) => [p.from, p])).values()).map((p) => swap("Photo text", p))}</div> : null}
+          </div>
+        </FoldLine>
+      )}
+      {t.problem && !left.length && <div className={small} style={{ color: "#ff6961" }}>{t.problem.charAt(0).toUpperCase() + t.problem.slice(1)}</div>}
+      {d.own && <div className={small} style={{ color: "#ff9f0a" }}>The description has its own photo, table, heading or link: change it by hand, it still names a material.</div>}
     </>
   )
 }
+// What the browser asks before Approve: every change, old and new
+const askPage = (store: string, c: Changes) => [
+  "Change this product page in Shopify now?", "", store,
+  ...(c.title ? [`Old title: ${c.title.from}`, `New title: ${c.title.to}`] : []),
+  ...(c.handle ? [`New URL: /products/${c.handle.to}`, "(the old link opens the new one)"] : []),
+  ...(partsOf({ ...c, title: undefined, handle: undefined }) ? [`Also: ${partsOf({ ...c, title: undefined, handle: undefined })}`] : []),
+  "", 'It counts as one feed change. "Put everything back" undoes it.',
+].join("\n")
 
 // The buttons of one fix. Every button that changes Shopify says exactly what and asks first.
 function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: ProductFix; st?: FixState; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; title?: TitleState | null }) {
@@ -688,6 +744,7 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
   const where = `${it.store} · ${it.product_name}`
   const go = async (v: "approved" | "rejected" | null, extra: Record<string, unknown> = {}, ask?: string) => {
     if (ask && !window.confirm(ask)) return
+    titleAsked.delete(it.id) // the page in Shopify changes: read again next time
     setBusy(true); await patch(it.id, { fix_key: f.key, fix_decision: v, ...extra }); setBusy(false)
   }
   const small = "text-[11.5px] leading-snug"
@@ -700,9 +757,9 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
   // What Approve does (for a fix the dashboard can do)
   const applyControls = (
     f.key === TITLE_FIX ? (
-      title?.data?.by === "none" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>{busy ? "Working…" : "Done"}</Button>
-      : <Button size="sm" variant="primary" disabled={busy || !title?.data || !!titleProblem(title.value, title.data.current)} title={title?.data ? titleProblem(title.value, title.data.current) || "" : ""}
-          onClick={() => go("approved", { fix_title: title!.value.trim() }, `Change the product title in Shopify now?\n\n${it.store}\nOld: ${title!.data!.current}\nNew: ${title!.value.trim()}\n\nIt counts as one feed change. "Old title back" undoes it.`)}>{busy ? "Working…" : "Approve: change title"}</Button>
+      title?.done ? <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", { fix_title: title.want.title })}>{busy ? "Working…" : "Done"}</Button>
+      : <Button size="sm" variant="primary" disabled={busy || !title?.data || !!title.problem || isEmpty(title.changes)} title={title?.problem || ""}
+          onClick={() => go("approved", { fix_title: title!.want.title.trim(), ...(title!.want.description != null ? { fix_text: { description: title!.want.description, features: title!.want.features } } : {}), ...(title!.want.handle ? { fix_handle: title!.want.handle } : {}) }, askPage(it.store, title!.changes))}>{busy ? "Working…" : "Approve: change all"}</Button>
     ) : f.key === "pause" ? (
       <span className="flex flex-wrap gap-1.5">
         {vars.length > 0 && <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", { fix_scope: "variants" }, `Mark as sold out in Shopify now?\n\n${where}\n${vars.map((v) => `- ${v}`).join("\n")}\n\nThe rest of the product stays on sale. "Put back online" undoes it.`)}>{busy ? "Working…" : `Offline: only ${vars.join(", ")}`}</Button>}
@@ -738,12 +795,13 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
   if (st.status === "rejected") return <span className="flex items-center gap-2"><Badge tone="grey">Disapproved</Badge><Button size="sm" disabled={busy} onClick={() => go(null)}>Undo</Button></span>
   if (st.applied) {
     const back = !!(st.applied.undo?.product || st.applied.undo?.variants?.length)
-    const oldTitle = st.applied.undo?.title
+    const page = st.applied.undo?.listing || st.applied.undo?.title
     return (
       <div className="flex flex-col gap-1 items-start">
-        <Badge tone="green">Done in Shopify</Badge>
+        {st.applied.left?.length ? <Badge tone="amber">Partly done in Shopify</Badge> : <Badge tone="green">Done in Shopify</Badge>}
         <div className={small} style={{ color: "var(--text-dim)" }}>{st.applied.what} · {new Date(st.applied.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</div>
-        <Button size="sm" disabled={busy} onClick={() => go(null, {}, oldTitle ? `Put the old title back in Shopify?\n\n${it.store}\nNow: ${oldTitle.to}\nBack to: ${oldTitle.from}\n\nIt counts as a feed change.` : back ? `Put it back online in Shopify?\n\n${where}\n${st.applied!.what}` : f.key === "size-chart" ? "Take the approval back? The chart on the store stays as it is." : "Take the approval back?")}>{busy ? "Working…" : oldTitle ? "Old title back" : back ? "Put back online" : "Undo"}</Button>
+{st.applied.left?.length ? <div className={small} style={{ color: "#ff9f0a" }}>Not done: {st.applied.left.join("; ")}</div> : null}
+        <Button size="sm" disabled={busy} onClick={() => go(null, {}, page ? `Put the old page back in Shopify?\n\n${where}\n\nEverything this Approve changed goes back. What was changed by hand since then stays. It counts as a feed change.` : back ? `Put it back online in Shopify?\n\n${where}\n${st.applied!.what}` : f.key === "size-chart" ? "Take the approval back? The chart on the store stays as it is." : "Take the approval back?")}>{busy ? "Working…" : page ? "Put everything back" : back ? "Put back online" : "Undo"}</Button>
       </div>
     )
   }
@@ -766,7 +824,7 @@ function FixRows({ it, fixes, patch }: { it: SupplierIssue; fixes: ProductFix[];
       {fixes.map((f) => (
         <WithTitle key={f.key} it={it} f={f} st={it.product_fixes?.[f.key]}>{(title) => (
         <div className="flex flex-wrap items-start justify-between gap-3 py-1.5" style={ROW_BORDER}>
-          <div className={`text-[12.5px] ${title ? "flex-1 min-w-[240px]" : ""}`}><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div>{title && <TitleBox t={title} />}</div>
+          <div className={`text-[12.5px] ${title ? "flex-1 min-w-[240px]" : ""}`}><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div>{title && <TitleBox t={title} store={it.store} />}</div>
           <FixButtons it={it} f={f} st={it.product_fixes?.[f.key]} patch={patch} title={title} />
         </div>
         )}</WithTitle>

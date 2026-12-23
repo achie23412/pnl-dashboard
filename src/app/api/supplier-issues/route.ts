@@ -113,9 +113,11 @@ export async function PATCH(req: NextRequest) {
     if (role !== "owner") return NextResponse.json({ error: "Only Keano decides product fixes" }, { status: 403 })
     const key = clean(b.fix_key, 80), fixes: Record<string, FixState> = { ...(issue.product_fixes || {}) }
     const was = fixes[key]
+    let note: string | undefined // what went back, said on the page when a part didn't
     if (was?.applied && b.fix_decision !== "approved") {
       const u = await undoFix(issue, was)
       if (!u.ok) return NextResponse.json({ error: `Not put back in Shopify, so the fix stays: ${u.error}` }, { status: 400 })
+      if (/^Not |\. Not /.test(u.what)) note = u.what
     }
     if (b.fix_decision === "approved" || b.fix_decision === "rejected") {
       const st: FixState = { ...(was || {}), status: b.fix_decision, at: now }
@@ -124,7 +126,13 @@ export async function PATCH(req: NextRequest) {
       if (b.fix_mapping && typeof b.fix_mapping === "object") {
         st.mapping = Object.fromEntries(Object.entries(b.fix_mapping as Record<string, unknown>).slice(0, 20).map(([k, v]) => [clean(k, 20), clean(v, 20)]).filter(([k]) => k))
       }
-      if (typeof b.fix_title === "string") st.new_title = clean(b.fix_title, 300).replace(/\s+/g, " ")
+      if (typeof b.fix_title === "string") {
+        // The page without materials: title, description + key features and URL (the last two only when they change)
+        st.new_title = clean(b.fix_title, 300).replace(/\s+/g, " ")
+        const t = b.fix_text as { description?: unknown; features?: unknown } | undefined
+        st.new_text = t && Array.isArray(t.features) ? { description: clean(t.description, 5000), features: t.features.slice(0, 20).map((f) => clean(f, 500)).filter(Boolean) } : null
+        st.new_handle = clean(b.fix_handle, 255).toLowerCase() || null
+      }
       if (st.status === "approved" && autoFix(key) && !st.applied) {
         const r = await applyFix(issue, key, st)
         st.applied = r.applied || null
@@ -135,7 +143,7 @@ export async function PATCH(req: NextRequest) {
     // The chart fix adds a message to the issue: keep it (only product_fixes is written here)
     const { data, error } = await db.from("supplier_issues").update({ product_fixes: fixes }).eq("id", id).select("*").single()
     if (error) return err(/product_fixes/.test(error.message) ? { message: "Run supabase/supplier-issues.sql again in Supabase (adds product_fixes)" } : error)
-    return NextResponse.json({ issue: data })
+    return NextResponse.json({ issue: data, ...(note ? { note } : {}) })
   }
   // Out of stock on an order (lib/supplier-issues.ts OOS_TEXT): Keano asks the customer, then sends the answer to USAdrop
   let oosText = ""
