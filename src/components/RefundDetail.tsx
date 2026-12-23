@@ -345,6 +345,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
                     ))}
                   </div>
                 )}
+                {h.action === "verified" && <div style={{ color: "var(--text-dim)" }}>{String((h.changes as { note?: string }).note || "")}</div>}
                 {(h.action === "evidence_added" || h.action === "evidence_removed") && <div style={{ color: "var(--text-dim)" }}>{String((h.changes as { file?: string }).file || "")}</div>}
               </div>
             ))}

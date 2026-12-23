@@ -3,6 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { openOnes, openOnesFor } from "@/lib/dispute-rules"
+import { discountOnRefunded, onlyTheDiscount, type ShopRefund } from "@/lib/refund-rows"
 
 // Status for a new or edited refund. No approval step (9 Dec 2026): CS logs, the Owner does every refund
 // in Shopify himself. Only a threat is flagged, so the Owner refunds that one in full first.
@@ -109,6 +110,17 @@ async function refundedInShopify(store: string, orderId: string): Promise<Shopif
   }
 }
 
+// The refunds of one order with their items (list price and price paid). null = no answer
+async function refundItems(store: string, orderId: string): Promise<ShopRefund[] | null> {
+  const t = await tokenFor(store).catch(() => null)
+  if (!t) return null
+  const res = await fetch(`https://${t.domain}/admin/api/${API}/orders/${orderId}/refunds.json?limit=250&fields=id,refund_line_items,transactions`, {
+    headers: { "X-Shopify-Access-Token": t.token }, cache: "no-store", signal: AbortSignal.timeout(10000),
+  }).catch(() => null)
+  const j = res?.ok ? await res.json().catch(() => null) : null
+  return Array.isArray(j?.refunds) ? j.refunds : null
+}
+
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 type RefundRow = {
@@ -175,8 +187,21 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
       // Never expect more back than the order was worth (e.g. the same refund logged twice).
       // Covered = enough refunded in the shop currency OR in the customer's currency (CS may log either).
       const covers = (got: number, orderTotal: number | null) => got > 0 && got >= (orderTotal ? Math.min(logged, orderTotal) : logged) - 0.01
-      const done = covers(s.total, s.orderTotal) || covers(s.totalCustomer, s.orderTotalCustomer)
-      const withPending = covers(s.total + s.pending, s.orderTotal) || covers(s.totalCustomer + s.pendingCustomer, s.orderTotalCustomer)
+      let done = covers(s.total, s.orderTotal) || covers(s.totalCustomer, s.orderTotalCustomer)
+      let withPending = covers(s.total + s.pending, s.orderTotal) || covers(s.totalCustomer + s.pendingCustomer, s.orderTotalCustomer)
+      // Less refunded than logged: only the order's discount on those items? Then the customer has everything back
+      let discount = 0
+      if (!done && !withPending && s.total + s.pending > 0) {
+        const items = (await refundItems(store, orderId)) || []
+        for (const [kind, got, sent] of [["shop_money", s.total, s.total + s.pending], ["presentment_money", s.totalCustomer, s.totalCustomer + s.pendingCustomer]] as const) {
+          const off = discountOnRefunded(items, kind)
+          if (!onlyTheDiscount(logged, sent, off)) continue
+          withPending = true
+          done = sent - got < 0.01
+          discount = off
+          break
+        }
+      }
       for (const r of list) {
         // pending: the refund is in Shopify but still processing; it stays in the check until it goes through
         const base = { shopify_refunded: done || !(s.pending > 0) ? s.total : r2(s.total + s.pending), shopify_refunded_at: s.lastAt, shopify_checked_at: now() }
@@ -197,6 +222,9 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
         if (status === "refunded") refunded++
         if (status === "not_refunded") notRefunded++
         await db.from("cs_refunds").update(upd).eq("id", r.id)
+        if (status === "refunded" && discount) {
+          await db.from("cs_refund_history").insert({ refund_id: r.id, changed_by: "Shopify check", action: "verified", changes: { note: `Logged ${logged.toFixed(2)} is the price before the discount of ${discount.toFixed(2)}. The customer paid ${(logged - discount).toFixed(2)} and got all of it back.` } })
+        }
         if (upd.approval_status) {
           await db.from("cs_refund_history").insert({ refund_id: r.id, changed_by: "Shopify check", action: "approved", changes: { approval_status: ["waiting", "approved"], note: "Refunded in Shopify" } })
         }

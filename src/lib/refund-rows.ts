@@ -108,3 +108,31 @@ export function tooMuch(amount: number, others: { amount: number }[], total: num
 }
 export const duplicateText = (order: string, prev: OrderRow[]): string =>
   `Order ${order} already has ${prev.length === 1 ? "a refund" : `${prev.length} refunds`} logged: ${prev.map((p) => `${p.refund_date} ${p.currency} ${Number(p.amount).toFixed(2)} (${p.logged_by || "?"})`).join(", ")}.`
+
+// The discount on the items Shopify refunded: their list price minus what the customer paid for them. Only refunds that
+// paid the full paid price of their items back count (sent or still processing), so a smaller refund never does.
+// Money as Shopify's REST API gives it: `kind` = in the shop's currency or in the customer's.
+type Both = Record<"shop_money" | "presentment_money", { amount: string; currency_code: string }>
+export type ShopRefund = {
+  refund_line_items?: { quantity: number; subtotal_set?: Both; line_item?: { price_set?: Both } }[]
+  transactions?: { kind: string; status: string; amount: string; currency?: string }[]
+}
+export function discountOnRefunded(refunds: ShopRefund[], kind: keyof Both): number {
+  let off = 0
+  for (const r of refunds) {
+    const lines = r.refund_line_items || []
+    if (!lines.length || lines.some((l) => !l.subtotal_set?.[kind] || !l.line_item?.price_set?.[kind])) continue
+    const sum = (k: keyof Both) => lines.reduce((a, l) => a + (parseFloat(l.subtotal_set![k]?.amount) || 0), 0)
+    const list = lines.reduce((a, l) => a + (parseFloat(l.line_item!.price_set![kind].amount) || 0) * (Number(l.quantity) || 0), 0)
+    const txs = (r.transactions || []).filter((t) => t.kind === "refund" && ["success", "pending"].includes(t.status))
+    const inCustomerMoney = txs[0]?.currency && txs[0].currency !== lines[0].subtotal_set!.shop_money?.currency_code
+    const sent = txs.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0)
+    if (sent > 0 && sent >= sum(inCustomerMoney ? "presentment_money" : "shop_money") - 0.01) off += list - sum(kind)
+  }
+  return Math.round(off * 100) / 100
+}
+
+// Logged at the price before the discount, refunded at the price the customer really paid = all paid back (owner,
+// 23 Dec 2026, W&F #1071: €49.95 logged, 15% off, €42.46 paid and refunded: "these ... have been refunded already").
+// The missing part must be exactly that discount; any other difference stays "partly refunded".
+export const onlyTheDiscount = (logged: number, refunded: number, discount: number) => discount > 0 && refunded > 0 && Math.abs(logged - discount - refunded) < 0.011
