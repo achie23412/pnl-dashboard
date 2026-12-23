@@ -13,7 +13,7 @@
 //   for a lower price in the daily PRICES list. Ladders paused before for a cut stay paused until Product Actions' new
 //   card is applied (that cancels them and starts a new ladder).
 import { getServiceClient } from "@/lib/supabase"
-import { loadUsadropPrices } from "@/lib/usadrop-prices"
+import { loadRulePrices } from "@/lib/rule-prices"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
@@ -36,7 +36,8 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
   if (!g.length) return notes
   const sb = getServiceClient()
   const [{ rows, error: pricesError }, fx, liveMap, comp, idsOf] = await Promise.all([
-    loadUsadropPrices(),
+    // USAdrop's quote, also when they billed another price first: the same end price as on Ready for Quotation (owner, 23 Dec 2026)
+    loadRulePrices(),
     // Today's ECB rate or null (audit, 20 Dec 2026): never the hard-coded guess, which turned USD quotes into GBP/EUR/AUD
     // COGS and rewrote targets or completed ladders on it
     fetchLatestEurRatesStrict().catch(() => null),

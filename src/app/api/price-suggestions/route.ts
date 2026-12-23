@@ -7,6 +7,7 @@ import { TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { loadUsadropPrices, type UsadropPrice } from "@/lib/usadrop-prices"
+import { loadRulePrices } from "@/lib/rule-prices"
 import { loadSlackCosts, type SlackCost } from "@/lib/slack-costs"
 import { waitsForQuote } from "@/lib/price-ladder-check"
 import { selectAll } from "@/lib/opportunity-db"
@@ -72,6 +73,7 @@ export interface PriceSuggestion {
     cogs_local: number | null // COGS per unit in the store currency (same currency as the prices)
     margin_pct: number | null
   }
+  cost_note?: string // where the cost comes from, the last sentence of the reason: kept when the live price changes the reason
   cooldown_until: string | null
   // Compare-at price to go with the change (live from the store; moves with the price, same % off, max 70%: lib/sale-cap.ts)
   compare_at_now?: number | null
@@ -241,9 +243,8 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
 // ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
 const NO_SALE_COGS_PCT = 30
 type LiveMap = Awaited<ReturnType<typeof liveCompareAt>>
-async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap, extra: UsadropPrice[] = []): Promise<PriceSuggestion[]> {
-  const { rows } = await loadUsadropPrices()
-  const quoted = [...rows, ...extra].filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
+async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap, rows: UsadropPrice[]): Promise<PriceSuggestion[]> {
+  const quoted = rows.filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
   if (!quoted.length) return []
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: PriceSuggestion[] = []
@@ -253,7 +254,9 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const cur = STORE_CURRENCY[r.store] || "EUR"
     const spend = mine.reduce((sum, p) => sum + (p.ad_spend || 0), 0)
     if (spend >= SPEND_THRESHOLD_EUR * perEur(cur)) continue
-    const price = live.get(r.store)?.get(normTitle(r.title || ""))?.price
+    // By product id first: a new title (material fix, GMC SEO) left the product out here
+    const hit = liveOf(live.get(r.store), r.product_id ? [String(r.product_id)] : [], r.title || "")
+    const price = hit?.price
     if (!price) continue // not live (draft / not found): nothing to raise
     const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
     // Out of 28-32% (owner, 18 Dec 2026): one change straight to the band price, up or down whatever the quote date
@@ -262,7 +265,7 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const fix = bandFix(cogs, price, false)
     if (!fix) continue
     out.push({
-      product_name: r.title || "", store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price,
+      product_name: hit?.title || r.title || "", store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price,
       ...fix, priority: "high",
       metrics: { roas: 0, be_roas: null, units_sold: 0, ad_spend: spend, cogs_usd: r.price_usd, cogs_local: cogs, margin_pct: Math.round((1 - cogs / fix.suggested_price - (TRANSACTION_FEE_RATE[r.store] ?? 0.035)) * 1000) / 10 },
       cooldown_until: null,
@@ -445,7 +448,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Google COGS rules (70%+ and 28-32%) on the LIVE price (owner, 18 Dec 2026: "if a cog % is not between 28-32% make
     // it automatically get pushed to product actions"; W&F Cable Knit Jumper Dress sold at €64.45 on average = 29.3%,
     // but live at €88.95 = 21.2%, so it never got a card). The sold price only when the live price can't be read.
-    const nowPrice = isGoogle ? live.get(p.store)?.get(normTitle(p.product_name))?.price || price : price
+    const nowPrice = isGoogle ? liveOf(live.get(p.store), (p.product_ids || []).map(String), p.product_name)?.price || price : price
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && nowPrice > 0 && cogs / nowPrice >= 0.70) {
       const newPrice = end495(cogs / 0.32) // straight to 32% COGS, ending in 4.95 / 9.95 (owner): COGS at most 32%
       suggestions.push({
@@ -574,26 +577,35 @@ const cachedSuggestions = unstable_cache(
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
-    const { rows: quotedRows, error: quotesUnread } = await loadUsadropPrices(true)
+    // with USAdrop's quote where they billed another price first, the same cost as on Ready for Quotation (owner, 23 Dec 2026)
+    const { rows: quotedRows, error: quotesUnread, quotes } = await loadRulePrices(true)
+    const quoteOf = (store: string, ids: string[]) => ids.map((id) => quotes.get(`${store}|${id}`)).find(Boolean)
     // The supplier's cost said in Slack, for a Google product with no USAdrop price yet (owner, 21 Dec 2026: USAdrop "The
     // COG for this product is $52.90, and the selling price is $59" on #51124 → raise the price). Price rules only.
     const hasQuote = new Set(quotedRows.map((r) => `${r.store}|${r.product_id}`))
     const slack = (await loadSlackCosts().then((r) => r.items).catch(() => [] as SlackCost[])).filter((c) => !hasQuote.has(`${c.store}|${c.product_id}`))
     const slackOf = (store: string, ids: string[], name: string) => slack.find((c) => c.store === store && (ids.includes(c.product_id) || normTitle(c.title) === normTitle(name)))
     products = products.map((p) => {
-      if (!GOOGLE_STORES.includes(p.store) || p.cogs_source === "usadrop") return p
+      if (!GOOGLE_STORES.includes(p.store)) return p
+      const q = quoteOf(p.store, (p.product_ids || []).map(String))
+      if (q) return { ...p, cogs_usd: q.usd, cogs_source: "usadrop" }
+      if (p.cogs_source === "usadrop") return p
       const c = slackOf(p.store, (p.product_ids || []).map(String), p.product_name)
       return c ? { ...p, cogs_usd: c.usd, cogs_source: "usadrop" } : p
     })
-    const noSale = await noSaleRaises(products, fx, live, slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))).catch(() => [] as PriceSuggestion[])
+    const noSale = await noSaleRaises(products, fx, live, [...quotedRows, ...slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))]).catch(() => [] as PriceSuggestion[])
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     // Google's ad spend per product, the fee, the USAdrop prices or start orders not read = the same (audit, 22 Dec 2026)
     const skip = new Set<string>([...(catalog.incomplete_sales || []), ...(quotesUnread || noGoogleAdvice(catalog) ? GOOGLE_STORES : [])])
     const all = (x: { store: string }) => !skip.has(x.store)
+    const shortDay = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
     const said = (x: PriceSuggestion) => {
+      const q = quoteOf(x.store, (x.product_ids || []).map(String))
+      const noted = (cost_note: string) => ({ ...x, reason: `${x.reason}${cost_note}`, cost_note })
+      if (q && q.before != null) return noted(` Cost = USAdrop's quote${q.quoted_at ? ` of ${shortDay(q.quoted_at)}` : ""}: $${q.usd.toFixed(2)} (${q.by === "invoice" ? "billed" : "agreed"} before: $${q.before.toFixed(2)}).`)
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
-      return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (${c.order ? `#${c.order}, ` : ""}${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
+      return c ? noted(` Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (${c.order ? `#${c.order}, ` : ""}${shortDay(c.at)}); not in their order list yet.`) : x
     }
     const ruled = onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp])
     const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx, live).filter(all), period: catalog.period, not_ready: Array.from(skip) }
@@ -601,7 +613,7 @@ const cachedSuggestions = unstable_cache(
     if (skip.size || catalogNotComplete(catalog)) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v26"], // v26: price before discount, nothing saved from a half-read catalog (22 Dec 2026); v25: bestseller copies on today's live price, no Google advice without its ad spend (audit, 22 Dec 2026); v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v27"], // v27: the cost is USAdrop's quote, also when they billed another price first (owner, 23 Dec 2026); v26: price before discount, nothing saved from a half-read catalog (22 Dec 2026); v25: bestseller copies on today's live price, no Google advice without its ad spend (audit, 22 Dec 2026); v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -649,7 +661,7 @@ export async function GET(req: NextRequest) {
       // A ladder waiting for a USAdrop price doesn't step, so its product does get the price-ending fix (owner, 21 Dec
       // 2026: "Add these 4"); applying it ends that ladder, and the 28-32% rule takes over once USAdrop quotes it.
       // Prices or competitor prices not read = no exception: a ladder that does step is never crossed.
-      const [quotes, comp] = await Promise.all([loadUsadropPrices(), sb.from("competitor_price_targets").select("store, title")])
+      const [quotes, comp] = await Promise.all([loadRulePrices(), sb.from("competitor_price_targets").select("store, title")])
       const waits = (l: Who, s: PriceSuggestion) => !quotes.error && !comp.error &&
         waitsForQuote({ store: l.store, product_name: l.name }, String(s.product_ids?.[0] || ""), quotes.rows, (comp.data || []) as { store: string; title: string | null }[], normTitle)
       for (let i = suggestions.length - 1; i >= 0; i--) {
@@ -673,13 +685,13 @@ export async function GET(req: NextRequest) {
 
     // Compare-at: read live per store, then what to do with it at the new price
     const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
-    const live = await liveCompareAt(suggestions.map((s) => s.store)).catch(() => new Map())
+    const live: LiveMap = await liveCompareAt(suggestions.map((s) => s.store)).catch(() => new Map())
     // Already done in Shopify (owner, 11 Dec 2026: C&C suit live £149.95 and W&F overcoat €200.95 still showed
     // "raise £54.95 → £149.95"): the sale price lags behind the live price, so a raise whose live price is already at or
     // above the target (or a cut already at or below it) is dropped, and a live price that moved part of the way is used.
     for (let i = suggestions.length - 1; i >= 0; i--) {
       const s = suggestions[i]
-      const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
+      const livePrice = liveOf(live.get(s.store), (s.product_ids || []).map(String), s.product_name)?.price
       // Price ending: only on a live price read now (never changed blind)
       if (!livePrice) { if (s.rule_id === "price_ending") suggestions.splice(i, 1); continue }
       // Price ending: worked out again on the live price; on 4.95/9.95 by now = done
@@ -694,7 +706,7 @@ export async function GET(req: NextRequest) {
         // The live price turned a raise into a cut (or back): dropped, the next read works it out again with the quote date
         if (!fix && asEnding(s, livePrice)) continue // inside 28-32% at the live price, but not on 4.95/9.95
         if (!fix || (fix.change_pct > 0) !== (s.change_pct > 0)) { suggestions.splice(i, 1); continue }
-        Object.assign(s, fix, { current_price: livePrice })
+        Object.assign(s, fix, { current_price: livePrice, reason: `${fix.reason}${s.cost_note || ""}` })
         continue
       }
       const up = s.change_pct > 0
@@ -719,7 +731,7 @@ export async function GET(req: NextRequest) {
     }
     for (const s of suggestions) {
       const m = live.get(s.store)
-      const hit = m?.get(normTitle(s.product_name))
+      const hit = liveOf(m, (s.product_ids || []).map(String), s.product_name)
       Object.assign(s, compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, s.suggested_price, SIGN[STORE_CURRENCY[s.store] || "EUR"] || "", hit?.price || s.current_price))
     }
 
@@ -743,6 +755,7 @@ export async function GET(req: NextRequest) {
         high_priority: suggestions.filter(s => s.priority === "high").length,
       },
       period: catalog.period,
+      on_ladder: climbing.map(({ store, name, ids }) => ({ store, name, ids })), // goes by itself: said on Ready for Quotation
       not_ready: base.not_ready, // stores without price advice now: not all their sales, ad spend or the exchange rate were read
       generated_at: new Date().toISOString(),
     })

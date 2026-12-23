@@ -564,6 +564,7 @@ export async function PATCH(req: NextRequest) {
     const cogsErrors: string[] = [] // quotes in, but their COGS not saved: said on the page (audit, 22 Dec 2026)
     if (body.sheet === true && !onlyIds) {
       sheet = await importSheetQuotes().then((r) => {
+        if (r.quoted.length || r.no_stock.length) revalidateTag("price-suggestions")
         if (r.cogs || r.live.length) { costsSaved = true; clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
         if (r.cogs_error) cogsErrors.push(r.cogs_error)
         return { quoted: r.quoted.length, no_stock: r.no_stock.length, problems: r.problems.slice(0, 10) }

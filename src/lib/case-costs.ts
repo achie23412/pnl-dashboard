@@ -55,6 +55,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   // New quotes reach COGS, price rules and Product Actions now, the same as the "Import sheet" button (quotations route).
   // Audit, 20 Dec 2026: the 2-hourly import left them waiting for the caches to run out, and the price list read just
   // below could still be its 60-second copy from before the import.
+  if (sheetIn && (sheetIn.quoted.length || sheetIn.no_stock.length)) try { revalidateTag("price-suggestions") } catch { /* outside a request */ }
   if (sheetIn && (sheetIn.cogs || sheetIn.live.length)) {
     clearUsadropPrices()
     try { revalidateTag("product-catalog"); revalidateTag("price-suggestions") } catch { /* outside a request */ }

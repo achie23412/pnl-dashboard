@@ -7,6 +7,7 @@
 //  - variants: every variant to one price, compare-at lowered to max 70% off (owner, 11 Dec 2026)
 //  - recheck: Google couldn't open the product page (landing_page_error): check every flagged variant's page live,
 //             then send the product to Google again (tag added and removed in Shopify, which the feed app syncs)
+//  - draft_price: a draft gets the price of USAdrop's quote; it stays a draft, so no feed change (owner, 23 Dec 2026)
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
@@ -76,7 +77,28 @@ async function savePrice(ctx: ApplyCtx, body: unknown): Promise<string> {
   }
 }
 
+// A draft gets the price of USAdrop's quote (owner, 23 Dec 2026). The change itself is the one of "Check all quotes" on
+// Product Launch (quote_resync: price + compare-at on every variant, the quote as its cost, read back from Shopify), so
+// there is one way to do it. First a look without changing anything: still a draft, and still the price that was approved.
+async function draftPrice(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResult> {
+  const no = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
+  const job = Number(it.job_id), price = Number(it.new_price)
+  if (!(job > 0) || !(price > 0)) return no("Not changed: the listing or the new price is missing. Reload Product Actions.")
+  type Row = { id: number; live: boolean; new_price: number | null; status: string; error?: string; done?: string }
+  const ask = async (extra: object) => ((await internal(ctx, "/api/listing-workflow", "PATCH", { action: "quote_resync", only: [job], ...extra })).rows as Row[] | undefined)?.find((r) => r.id === job)
+  const now = await ask({})
+  if (!now || now.live) return no("Not changed: it isn't a draft from Product Launch any more. Reload Product Actions.")
+  if (now.error) return no(`Not changed: ${now.error}`)
+  if (now.status === "matches the quote") return { id: it.id, ok: true, status: "applied", msg: `Already ${price.toFixed(2)} in Shopify` }
+  if (now.status !== "change") return no(`Not changed: ${now.status}`)
+  if (now.new_price == null || Math.abs(now.new_price - price) >= 0.005) return no(`Not changed: the quote gives ${now.new_price?.toFixed(2) ?? "no price"} now, not ${price.toFixed(2)}. Reload Product Actions.`)
+  const r = await ask({ apply: [job] })
+  if (!r || r.error || r.status !== "changed") return no(r?.error || r?.status || "No answer: reload Product Actions to see its price")
+  return { id: it.id, ok: true, status: "applied", msg: `Draft price ${r.done || `set to ${price.toFixed(2)}`}` }
+}
+
 export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResult> {
+  if (it.kind === "draft_price") return draftPrice(ctx, it)
   if (it.kind === "duplicate") {
     if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
     const ids0 = await findProductIds(it.store, it.product, [])

@@ -131,7 +131,8 @@ export async function POST(req: NextRequest) {
     // Already a Shopify draft or live (made before the quote): the quote is its COGS from now on
     let cogsError: string | undefined
     const cogs = await quoteCogsForListings(items).catch((e) => { cogsError = e instanceof Error ? e.message : String(e); return 0 })
-    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
+    revalidateTag("price-suggestions") // also when the product has a billed price already: the price rules use the quote
+    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); await kickPnl(req) }
     return NextResponse.json({ ok: true, cogs, ...(cogsError ? { cogs_error: cogsError } : {}) })
   }
 
@@ -228,6 +229,7 @@ export async function POST(req: NextRequest) {
     // USAdrop's answers in their sheet → quotes now (the 2-hourly run does it too)
     try {
       const r = await importSheetQuotes()
+      if (r.quoted.length || r.no_stock.length) revalidateTag("price-suggestions")
       if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
       return NextResponse.json({ ok: true, ...r })
     } catch (e) {

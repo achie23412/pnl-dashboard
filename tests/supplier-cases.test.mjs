@@ -19,7 +19,7 @@ const live = { products: [], error: null }
 fake("@/lib/product-quotes", {
   LIVE_STORES: { [WF]: "walsh.test" }, fetchLiveProducts: async () => live, usdRates: async () => ({ EUR: 0.9, GBP: 0.8, AUD: 1.5 }), loadQuotes: async () => [], saveQuoteChanges: async () => null, quoteBase: (x) => x,
 })
-fake("@/lib/usadrop-quote-sheet", { addToQuoteSheet: async () => ({}), importSheetQuotes: async () => ({ problems: [], live: [], cogs: 0 }), QUOTE_SHEET_URL: "", STORE_COUNTRY: {} })
+fake("@/lib/usadrop-quote-sheet", { addToQuoteSheet: async () => ({}), importSheetQuotes: async () => ({ quoted: [], no_stock: [], problems: [], live: [], cogs: 0 }), QUOTE_SHEET_URL: "", STORE_COUNTRY: {} })
 fake("@/lib/deleted-quotes", { dropDeletedQuotes: async () => ({ removed: [], hidden: 0, sheet: { removed: 0, moved: 0, answered: [] } }) })
 fake("@/lib/live-quote-rows", { liveQuoteRows: async () => [], soldNeedingQuote: async () => [] })
 fake("@/lib/shipgoods-old-quotes", { oldQuoteFor: () => null, oldTotalUsd: () => null, oldQuoteText: () => "" })

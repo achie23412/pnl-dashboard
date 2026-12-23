@@ -19,7 +19,8 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { HeroCard } from "@/components/HeroCard"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
-import { judgePrice, type OurPriceNow } from "@/lib/price-now"
+import { judgePrice, fixPlace, type OurPriceNow, type PriceAdvice } from "@/lib/price-now"
+import type { QuoteProduct } from "@/lib/our-prices"
 import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
@@ -422,16 +423,21 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
 // Our price now: green = right, amber = too high or not in our format, red = too low (COGS over 32%)
 const NOW_COLOR = { green: "var(--green)", amber: "var(--orange)", red: "var(--red)" }
 const NOW_STATUS = { live: "Live", draft: "Draft" }
-function OurPriceCell({ now, item }: { now: OurPriceNow | null; item: Item }) {
+const verdictOf = (now: OurPriceNow | null | undefined, item: Item) =>
+  now && "price" in now && item.status === "quoted" && item.pricing ? judgePrice(now.price, item.pricing.sale, item.pricing.cogs) : null
+function OurPriceCell({ now, item, product, advice }: { now: OurPriceNow | null; item: Item; product?: QuoteProduct; advice: PriceAdvice | null }) {
   if (!now) return <span style={{ color: "var(--text-muted)" }} title="Reading Shopify">…</span>
   if (!("price" in now)) return <span className="text-[12px]" style={{ color: now.unread ? "var(--orange)" : "var(--text-muted)" }}>{now.note}</span>
   const p = now.price
   const cur = CUR[item.store]
-  const v = item.status === "quoted" && item.pricing ? judgePrice(p, item.pricing.sale, item.pricing.cogs) : null
+  const v = verdictOf(now, item)
+  // Where a wrong price gets fixed (owner, 23 Dec 2026)
+  const fix = v && v.tone !== "green" && product ? fixPlace({ store: item.store, status: p.status, ...product }, advice) : null
   return (
     <div title={[v?.tip, p.compare_at ? `Compare-at now ${money(p.compare_at, cur)}` : "No compare-at now"].filter(Boolean).join(". ")}>
       <div className="font-semibold" style={{ color: v ? NOW_COLOR[v.tone] : undefined }}>{money(p.min, cur)}{p.max - p.min > 0.005 ? ` – ${money(p.max, cur)}` : ""}</div>
       <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>{NOW_STATUS[p.status]}{v ? ` · COGS ${v.pct}%, ${v.label}` : ""}</div>
+      {fix && <a href={fix.href} title={fix.tip} className="text-[11px] hover:underline" style={{ color: "#64b5ff" }}>{fix.label}</a>}
     </div>
   )
 }
@@ -474,13 +480,26 @@ export default function QuotationsPage() {
   // null = still reading. Read again when the list gets other products, and with the live products on a live reload.
   const [ours, setOurs] = useState<Record<string, OurPriceNow> | null>(null)
   const [oursError, setOursError] = useState<string | null>(null)
+  const [products, setProducts] = useState<Record<string, QuoteProduct>>({})
   const loadOurs = useCallback((silent = false) =>
     fetch("/api/quotations?our_prices=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (!j.prices) throw new Error(j.error || "no answer")
-      setOurs(j.prices); setOursError(j.errors?.length ? j.errors.join("; ") : null)
+      setOurs(j.prices); setProducts(j.products || {}); setOursError(j.errors?.length ? j.errors.join("; ") : null)
     }).catch((e) => { if (silent) return; setOurs({}); setOursError(e instanceof Error ? e.message : String(e)) }), [])
   const listIds = useMemo(() => (items || []).map((i) => i.id).sort().join(" "), [items])
   useEffect(() => { if (tab === "new" && listIds && role && role !== "supplier") loadOurs() }, [tab, listIds, role, loadOurs])
+  // What Product Actions and the Price Ladders do with the wrong ones; only read when a live product has a wrong price
+  const [advice, setAdvice] = useState<PriceAdvice | null>(null)
+  const wrongLive = useMemo(() => (items || []).filter((i) => {
+    const now = ours?.[i.id], v = verdictOf(now, i)
+    return !!v && v.tone !== "green" && !!now && "price" in now && now.price.status === "live"
+  }).map((i) => i.id).join(" "), [items, ours])
+  useEffect(() => {
+    if (!wrongLive) return
+    fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (Array.isArray(j?.suggestions) && Array.isArray(j.on_ladder)) setAdvice({ suggestions: j.suggestions, on_ladder: j.on_ladder, not_ready: j.not_ready })
+    }).catch(() => {}) // not read: no line, never a guess
+  }, [wrongLive])
 
   // silent = live reload: a failed read keeps the list and shows no message (audit, 22 Dec 2026)
   const load = useCallback((silent = false) =>
@@ -639,7 +658,7 @@ export default function QuotationsPage() {
                     <td className={TD}>
                       <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}|${JSON.stringify(it.prices || {})}`} country={SHIP_TO[it.store]} prices0={it.prices} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err, warn) => { setMsg({ tone: err ? "error" : warn ? "info" : "success", text }); if (!err) load() }} />
                     </td>
-                    {!supplier && <td className={TD + " text-right whitespace-nowrap"}><OurPriceCell now={ours?.[it.id] || (ours && oursError ? { note: "Not read", unread: true } : null)} item={it} /></td>}
+                    {!supplier && <td className={TD + " text-right whitespace-nowrap"}><OurPriceCell now={ours?.[it.id] || (ours && oursError ? { note: "Not read", unread: true } : null)} item={it} product={products[it.id]} advice={advice} /></td>}
                     {!supplier && (
                       <td className={TD + " text-right whitespace-nowrap"}>
                         {it.pricing && it.status === "quoted" ? (
@@ -715,7 +734,7 @@ export default function QuotationsPage() {
         </Panel>
       )}
       </>}
-      {owner && tab === "new" && <More label="How the prices are set" className="mt-3"><div>Our price now = what Shopify has at this moment: green = right (COGS 28-32%), red = too low, amber = too high. Price it should be = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div></More>}
+      {owner && tab === "new" && <More label="How the prices are set" className="mt-3"><div>Our price now = what Shopify has at this moment: green = right (COGS 28-32%), red = too low, amber = too high. A wrong price goes to Product Actions by itself. Price it should be = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div></More>}
     </PageShell>
   )
 }

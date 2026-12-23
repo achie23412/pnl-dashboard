@@ -43,7 +43,9 @@ test("the price comes from Shopify: live, draft, gone, archived, no product yet"
     tables: { listing_jobs: [job(1, SA, "a"), job(2, SA, "b", { status: "in_shopify" }), job(3, SA, "c"), job(4, SA, "d", { status: "approved", shopify_product_id: null }), job(5, SA, "f", { status: "rejected" })] },
     hosts: { "myshopify.com": shopify({ 1: node("ACTIVE", 94.95, 94.95, "189.95"), 2: node("DRAFT", 64.95, 69.95), 5: node("ARCHIVED", 69.95) }) },
   })
-  const r = await ourPricesNow([q(SA, "a"), q(SA, "b"), q(SA, "c"), q(SA, "d"), q(SA, "e"), q(SA, "f")])
+  const { products, ...r } = await ourPricesNow([q(SA, "a"), q(SA, "b"), q(SA, "c"), q(SA, "d"), q(SA, "e"), q(SA, "f")])
+  // Only products with a price now; draft = a draft from Product Launch
+  assert.deepEqual(Object.values(products).map((p) => [p.job_id, p.product_id, p.draft]), [[1, "1", false], [2, "2", true]])
   assert.deepEqual(r, { errors: [], prices: {
     [q(SA, "a").id]: { price: { min: 94.95, max: 94.95, compare_at: 189.95, status: "live" } },
     [q(SA, "b").id]: { price: { min: 64.95, max: 69.95, compare_at: null, status: "draft" } },

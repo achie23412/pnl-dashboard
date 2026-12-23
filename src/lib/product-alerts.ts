@@ -122,7 +122,8 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline" | "draft_price"
+  job_id?: number // "draft_price": the listing on Product Launch behind the draft
   // "stock_offline": what the supplier says is out of stock (supplier-stock.ts): a colour in every size, or one variant.
   // all = nothing else is on sale, so the product goes to draft
   stock?: { scope: "colour" | "variant"; option: string | null; value: string; all: boolean; variant_ids?: string[]; reason?: string }
@@ -651,6 +652,8 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
     if (st.length && st.every((f) => f.status === "active")) return { state: "done", how: "marked" }
     return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
   }
+  // The price of a draft: being a draft is not what makes it done, its price is (the list is read from Shopify)
+  if (a.id.startsWith("draft-price|")) return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
   if (ids.length) {
     // One product can have several Shopify numbers (an old listing that was deleted and the one after it): a number the
     // hourly check doesn't know is deleted, it doesn't keep the row open (owner, 23 Dec 2026: a drafted coat stayed)
@@ -701,6 +704,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
   if (k === "size_out") return 5.5 // after drafts and price ladders, before plain price changes: it only stops ad spend (21 Dec 2026)
   if (k === "variants") return 7
+  if (k === "draft_price") return 6.5 // not for sale yet, so after the prices of live products (23 Dec 2026)
   if (k === "sizes" && a.rule === RIGHT_NUMBER) return 2.5 // the customer gets the wrong shoe (19 Dec 2026)
   if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
   if (k === "chart") return 8.5 // last of all, after bestseller duplicates (owner, 15 Dec 2026); takes no place in the 15%
@@ -710,13 +714,14 @@ export const batchTier = (a: Alert): number => {
   if (k === "duplicate") return 8
   return 6
 }
-export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate" && actionOf(a) !== "draft_price"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "draft_price" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("stock|") ? "stock"
+  : a.id.startsWith("draft-price|") ? "draft_price"
   : a.id.startsWith("size-out|") ? "size_out"
   : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
@@ -728,7 +733,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -801,6 +806,38 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [], ...(!((p.metrics?.units_sold || 0) > 0) ? { no_sales: true } : {}) },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
+    } satisfies Alert
+  })
+}
+
+// Drafts whose price doesn't fit USAdrop's quote (owner, 23 Dec 2026: "all these ones that are not good yet make them
+// automatic get pushed to product actions"), from draft-prices.ts. One change to the quote price; the product stays a
+// draft, so it is no feed change and there is nothing to step or to wait for.
+export interface DraftPriceInput {
+  job_id: number; store: string; product_id: string; title: string; now: number; now_max: number; price: number; compare_at: number | null
+  usd: number; pct: number; new_pct: number; label: string; was_live: boolean
+}
+export function draftPriceAlerts(list: DraftPriceInput[], sign: (store: string) => string): Alert[] {
+  return list.map((d) => {
+    const c = sign(d.store)
+    const sizes = d.now_max - d.now > 0.005
+    const from = sizes ? `${money2(c, d.now)} – ${money2(c, d.now_max)}` : money2(c, d.now)
+    return {
+      id: `draft-price|${d.store}|${d.product_id}`,
+      severity: d.label === "too low" ? "warning" : "info",
+      store: d.store, product: d.title, product_ids: [d.product_id],
+      rule: "Draft: price from USAdrop's quote",
+      issue: `Draft price ${from} → ${money2(c, d.price)}`,
+      label: `Draft price ${from} → ${money2(c, d.price)}`, // the row says old and new, before it's ticked
+      change: `${from} → ${money2(c, d.price)} on every variant. ${d.compare_at ? `Compare-at ${money2(c, d.compare_at)}.` : "No compare-at."} It stays a draft.`,
+      why: [
+        `USAdrop quoted $${d.usd.toFixed(2)}: COGS is ${d.pct}% now (${d.label}), ${d.new_pct}% at ${money2(c, d.price)}.`,
+        d.was_live ? "Was live before and is a draft now: only the price changes, it doesn't go live again." : "Not live yet: a price change on a draft is no feed change.",
+      ],
+      fix: "Tick it, then click Approve and apply. Uses nothing of today's 15%.",
+      caveat: null,
+      apply: { kind: "draft_price", old_price: d.now, new_price: d.price, compare_at: d.compare_at, job_id: d.job_id, rule: "USAdrop's quote" },
+      numbers: { spend30: 0, revenue30: 0, units30: 0, beRoas: null },
     } satisfies Alert
   })
 }
@@ -942,7 +979,7 @@ export function backLiveAlerts(
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, draft_price: 0.4, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -995,7 +1032,8 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     // a place: all of them, today (owner, 19 Dec 2026: "in the sizechart doesn't count as feed change so do for all
     // stores"; replaces "fill the room left" of 18 Dec). Size format renames the variants, which Google reads, so it
     // is a feed change like the others.
-    if (kind === "chart") { out.set(a.id, "today"); continue }
+    // The price of a draft isn't in the feed either (23 Dec 2026)
+    if (kind === "chart" || kind === "draft_price") { out.set(a.id, "today"); continue }
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]

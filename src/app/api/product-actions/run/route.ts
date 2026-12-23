@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { amsterdamDay } from "@/lib/gmc-health"
+import type { ApplyItem } from "@/lib/apply-items"
 
 export const dynamic = "force-dynamic"
 const STALE_MS = 4 * 60 * 1000 // the background job saves after every item; one item (a duplicate) can take ~3 minutes
@@ -27,6 +28,8 @@ export async function GET() {
   ])
   const now = Date.now()
   const active: RunState[] = []
+  // Prices set on drafts today: no feed change, so not in feed_changes; from the job's own results, read back from Shopify
+  const drafts: Record<string, ChangedRow[]> = {}
   for (const r of runs.data || []) {
     const s = r.result as RunState | null
     const age = now - new Date(s?.updated_at || r.ran_at).getTime()
@@ -34,13 +37,15 @@ export async function GET() {
     // Finished runs of today stay in the list (finished: true), so their results keep showing (also for Lumé,
     // whose changes aren't in feed_changes); the item payloads stay on the server
     if (s.finished && amsterdamDay(new Date(s.updated_at)) !== amsterdamDay()) continue
-    const { items: _items, ...rest } = s as RunState & { items?: unknown }
-    void _items
+    const { items, ...rest } = s as RunState & { items?: ApplyItem[] }
+    for (const it of items || []) if (it.kind === "draft_price" && s.results?.[it.id]?.ok && amsterdamDay(new Date(s.updated_at)) === amsterdamDay()) {
+      (drafts[it.store] ||= []).push({ product_id: it.product_ids[0], title: it.product, kind: it.kind, old_value: null, new_value: Number(it.new_price).toFixed(2), reason: s.results[it.id].msg, applied_at: s.updated_at, by: null })
+    }
     active.push({ ...rest, stale: !s.finished && age > STALE_MS })
   }
   const byStore: Record<string, ChangedRow[]> = {}
   for (const c of changed.data || []) (byStore[c.store] ||= []).push({ product_id: c.product_id, title: c.title, kind: c.kind, old_value: c.old_value, new_value: c.new_value, reason: c.reason, applied_at: c.applied_at, by: c.created_by })
-  return NextResponse.json({ runs: active, changed: byStore })
+  return NextResponse.json({ runs: active, changed: byStore, drafts })
 }
 
 export async function POST(req: NextRequest) {
