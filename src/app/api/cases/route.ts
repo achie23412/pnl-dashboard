@@ -8,6 +8,7 @@ import { getCaseById, patchCase, openCase, loadHolidays, saveHolidays, scorecard
 import { stopOrder } from "@/lib/slack-lists"
 import { saveAgreed, handleFromLink } from "@/lib/usadrop-agreed"
 import { shopOrder, adminUrl, brand, ADDRESS_CHECK_KEY } from "@/lib/case-sources"
+import { cancelRefunded } from "@/lib/refund-cancel"
 import { announce, addHoliday } from "@/lib/case-more"
 import { pushAll } from "@/lib/case-run"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
@@ -21,7 +22,7 @@ export const maxDuration = 120
 // pause). POST { action, … }: the dashboard buttons. Customer service never types a Slack format (improvement 1): every
 // button changes the case and the case engine edits the Slack message / adds the thread line.
 const now = () => new Date().toISOString()
-const CS_ACTIONS = new Set(["emailed", "correct_address", "resend", "refund", "change", "reply"])
+const CS_ACTIONS = new Set(["emailed", "correct_address", "resend", "refund", "change", "cancel_refunded", "reply"])
 
 export async function GET() {
   const role = await getRole()
@@ -52,6 +53,7 @@ export async function GET() {
 type Body = {
   action: string; id?: number; text?: string; address?: string; price?: number; decision?: "scale" | "hold" | "drop" | "accept" | "raise" | "keep"
   store?: string; order_number?: string; request?: "Cancel" | "Change"; details?: string; on?: boolean
+  orders?: { store: string; order_id: string; order?: string }[]
   supplier?: Supplier | "all"; what?: string; from?: string; to?: string; which?: string; what_we_do?: string; holiday?: boolean; note?: string
 }
 
@@ -61,6 +63,15 @@ export async function POST(req: NextRequest) {
   if (role !== "owner" && !(role === "cs" && CS_ACTIONS.has(b.action))) return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
   const by = role === "cs" ? "customer service" : "Keano"
   try {
+    // To-do "Cancel refunded orders" (owner, 23 Dec 2026): posted right away, not on the next 15-minute run. sent = the
+    // message really is in Slack
+    if (b.action === "cancel_refunded") {
+      const done = await cancelRefunded(b.orders || [], by)
+      const ids = done.flatMap((d) => (d.case_id ? [d.case_id] : []))
+      const slack = await pushAll({ ids, newPosts: true }).catch((e) => ({ errors: [e instanceof Error ? e.message : String(e)] }))
+      const cancelled = await Promise.all(done.map(async (d) => ({ ...d, sent: !!d.case_id && !!(await getCaseById(d.case_id))?.ts })))
+      return NextResponse.json({ ok: true, cancelled, slack, paused: await slackPaused() })
+    }
     const out = await act(b, by)
     const slack = await pushAll().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     return NextResponse.json({ ok: true, ...out, slack, paused: await slackPaused() })

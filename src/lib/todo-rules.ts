@@ -19,6 +19,7 @@ export type AutoTodo = {
   href: string | null // dashboard page to fix it; null = outside the dashboard (see fix)
   hrefLabel?: string
   group?: string // title for several of these together in the to-do list, "#" = how many
+  cancel?: { store: string; order_id: string; order: string } // refunded order: "Send cancel in Slack" (refund-cancel.ts)
   ids?: string[] // issue groups: their item ids (short hashes), saved with a tick (lib/issue-todos.ts settleIssueTicks)
 }
 

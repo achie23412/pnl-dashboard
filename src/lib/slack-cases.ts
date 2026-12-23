@@ -21,6 +21,7 @@ import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { parseWords, replyWords, plainQuote, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
+import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
@@ -511,7 +512,8 @@ export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
   if (!isListKind(cur.kind) && due.length > cur.reminders) {
     const r = due[due.length - 1] // the latest deadline passed (never two at once)
     const tag = tagSupplier(cur.supplier)
-    cur = await patchCase(cur, { line: `${tag ? `${tag} ` : ""}${r.text}`, log: `reminder: ${r.text}` })
+    const text = cur.kind === "change" && cur.data.on_the_way ? PARCEL_REMINDER : r.text
+    cur = await patchCase(cur, { line: `${tag ? `${tag} ` : ""}${text}`, log: `reminder: ${text}` })
     await db().from(T).update({ reminders: due.length, last_reminder_at: now() }).eq("id", cur.id)
     cur = { ...cur, reminders: due.length, last_reminder_at: now() }
   }
@@ -767,6 +769,9 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
     return null
   }
   if (r.not_ours) return { status: "waiting_keano", note: "supplier says another supplier shipped this order", by }
+  // The customer already has the money (refund-cancel.ts): never "refund the order in Shopify" again
+  const refunded = refundedReply(c, r, fromSupplier, by)
+  if (refunded !== undefined) return refunded
   if (r.need_photo) return { status: "waiting_cs", note: "supplier needs a photo: add it in the thread", by }
   if (r.fee && isOrderKind(c.kind) && priceIsResendFee(c.kind, c.fields)) return { set: { "Resend cost": r.fee }, status: "waiting_cs", note: `resend costs ${r.fee}: send the customer the payment link`, data: { fee: r.fee }, by }
   if (c.kind === "change" && r.supplier_confirmed === "intercept") return { set: { "Supplier confirmed": "can intercept" }, status: "waiting_cs", note: "can intercept: decide on the dashboard", by }
@@ -870,7 +875,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   const ticks = root ? (root.reactions || []).filter((r) => DONE.includes(r.name)).reduce((n, r) => n + (r.count ?? 1), 0) : null
   const used = ticksUsed(cur.data.tick_used, ticks, cur.history)
   const tick = tickStep(ticks, used, !!cur.closed_at)
-  if (tick.close) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used } }); changed = true }
+  if (tick.close) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
   else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }

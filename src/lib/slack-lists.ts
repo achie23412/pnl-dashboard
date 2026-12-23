@@ -433,6 +433,7 @@ export async function stopOrder(c: Pick<Case, "store" | "order_number" | "suppli
     kind: "change", key: `${c.store}|${c.order_number}|stop`, supplier: c.supplier, store: c.store, order_number: c.order_number,
     title: `Order #${c.order_number} (${brand(c.store)}) — Cancel`,
     fields: [{ k: "Request", v: "Cancel" }, { k: "Reason", v: reason }, { k: "Supplier confirmed", v: "-" }],
+    ...(/refunded/.test(reason) ? { data: { refunded: true } } : {}), // "done" then closes it (refund-cancel-rules.ts)
     by,
   })
 }

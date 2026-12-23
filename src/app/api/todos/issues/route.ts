@@ -12,8 +12,9 @@ import { loadAsks } from "@/lib/slack-asks"
 import { WEEK_TODO_HOURS } from "@/lib/cost-week-text"
 import { loadCostWeek } from "@/lib/cost-week"
 import { notChecked } from "@/lib/dispute-rules"
-import { STOPPED_STORES } from "@/lib/constants"
+import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 import { withoutReason } from "@/lib/refund-rows"
+import { refundsToCancel } from "@/lib/refund-cancel"
 import { latest } from "@/lib/case-rules"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
@@ -77,12 +78,19 @@ export async function GET(req: NextRequest) {
     ])
   }
 
+  // Shopify's refunds of the last 14 days, and which of those orders the supplier still has to cancel
+  const shopRefundsRead = Promise.resolve(db.from("refunds").select("store,order_id,amount,date,reason").eq("source", "shopify").gte("date", daysAgo(14)))
+  const toCancelRead = Promise.race([
+    shopRefundsRead.then((r) => (r.error ? null : refundsToCancel((r.data || []) as { store: string; order_id: string }[]))),
+    new Promise<null>((r) => setTimeout(() => r(null), 25000)),
+  ]).catch(() => null)
+
   const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack, waitCases, waitIssues] = await Promise.all([
     // ShipGoods overpays go out on the weekly "Supplier credits" message (case-sources.ts syncCreditCases): posted =
     // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
     db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
-    db.from("refunds").select("store,order_id,amount,date,reason").eq("source", "shopify").gte("date", daysAgo(14)),
+    shopRefundsRead,
     db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note,created_at").gte("refund_date", daysAgo(30)),
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
@@ -113,7 +121,9 @@ export async function GET(req: NextRequest) {
   // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
   const addressCases = await db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000)
 
+  const toCancel = await toCancelRead
   const auto = buildIssueTodos({
+    refundsToCancel: toCancel?.orders || null,
     addressCases: addressCases.error ? null : ((addressCases.data || []) as { store: string; order_number: string; ts: string | null; closed_at: string | null }[]).filter((c) => c.ts || c.closed_at).map((c) => ({ store: c.store, order: c.order_number })),
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,
@@ -162,6 +172,7 @@ export async function GET(req: NextRequest) {
   // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
   const settled = settleIssueTicks(auto, todos.data)
   const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder",
+    ...(toCancel ? toCancel.unread.map((s) => `Refunded orders to cancel (${storeLabel(s)})`) : ["Refunded orders to cancel"]),
     ...notChecked({ disputes, inbox, stopped, reads: [
       { name: "Refunds", result: refunds }, { name: "Refunds", result: shopRefunds }, { name: "Refunds", result: logged },
       { name: "Price Deductions", result: priceFlags }, { name: "Quality Checks", result: qualityFlags },

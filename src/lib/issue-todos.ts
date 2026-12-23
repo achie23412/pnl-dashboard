@@ -5,9 +5,11 @@
 // carries its ids (short hashes) so a tick can save which ones it covered: an item that only loses ids stays ticked
 // (settleIssueTicks below).
 import type { AutoTodo } from "@/lib/todo-rules"
+import type { RefundToCancel } from "@/lib/refund-cancel"
 
 export type IssueInput = {
   refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean; refund_confirmed_by?: string | null; refund_confirmed_at?: string | null }[]
+  refundsToCancel?: RefundToCancel[] | null // refunded in full, supplier not asked to cancel (refund-cancel.ts); null = not read
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean }[]
@@ -565,6 +567,25 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "Cancel the order in Shopify with a full refund (Orders → the order → More actions → Cancel order), or if one item should still ship, tell USAdrop in Slack and refund only the cancelled item. The to-do clears itself once Shopify shows it refunded or cancelled.",
       href: "/refunds?open=1",
       hrefLabel: "Refunds",
+    })
+  }
+
+  // ---- Refunded in full, but the supplier wasn't told (owner, 23 Dec 2026): also when it already shipped ----
+  // One item per order, each with its own button; the button is on the To-do page, so that's where Home sends you
+  for (const r of ours(input.refundsToCancel || [])) {
+    const parcel = r.tracking.length ? ` (${r.tracking.join(", ")})` : ""
+    out.push({
+      key: keyOf("refund-cancel", r.store, [r.order_id]),
+      title: `Cancel ${r.order} at ${r.supplier}: refunded, ${!r.on_the_way ? "not shipped yet" : r.to_ship ? "partly shipped" : "already shipped"}`,
+      why: `The customer got ${r.amount.toFixed(2)} ${r.currency} back${r.refunded_at ? ` on ${new Date(r.refunded_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}` : ""}${r.pending ? " (still processing)" : ""}. ${r.on_the_way ? `A parcel is on its way and not delivered${parcel}.` : "Nothing was shipped yet."} ${r.supplier} wasn't asked to cancel it.`,
+      source: "Shopify refunds: full refund, supplier not told",
+      priority: "high",
+      store: r.store,
+      fix: r.on_the_way ? `Send it: ${r.supplier} has to cancel the order, stop the parcel and refund the COG.` : `Send it: ${r.supplier} has to cancel the order, and refund the COG if we already paid it.`,
+      href: "/todos",
+      hrefLabel: "To-do",
+      group: "Cancel # refunded orders at the supplier",
+      cancel: { store: r.store, order_id: r.order_id, order: r.order },
     })
   }
 

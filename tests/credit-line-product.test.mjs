@@ -88,3 +88,20 @@ test("the product text: the same item counted once, no shop words, at most five"
   assert.equal(productList("abcdefg".split("").map((title) => ({ title }))), "a + b + c + d + e and 2 more")
   assert.deepEqual(refundedLines([{ title: "Coat" }, { title: "Hat" }], "Scarf (Red)").length, 2) // not on the order: the whole order
 })
+
+test("a refunded order the supplier cancelled, also when it had shipped: asked back once, for exactly what was billed", async () => {
+  Object.assign(from, { over: [], billed: [], invoices: [] }); shop.cancelled = null; shop.order = null
+  const c = (n, x = {}) => ({ id: n, kind: "change", key: `${WF}|${n}|stop`, supplier: "usadrop", store: WF, order_number: String(n), title: `Order #${n} (${WF}) — Cancel`, fields: [], status: "resolved", history: [], opened_at: NOW, updated_at: NOW, closed_at: NOW, data: { refunded: true, cog: true, credit: true }, ...x })
+  const bill = (n) => ({ store: WF, order_key: String(n), order_name: `#${n}`, billed_usd: 21.4, file: "usadrop.xlsx", order_date: "2026-12-14", uploaded_at: NOW, lines: [{ title: "Test Trousers", qty: 1, unit_usd: 21.4 }] })
+  from.invoices = [bill(1195), bill(1197)]
+  // 1196 isn't on an invoice yet, 1197 wasn't agreed
+  const cases = [c(1195), c(1196), c(1197, { status: "waiting_keano", closed_at: null, data: { refunded: true, cog: true } })]
+  const { lines, errors, db } = await run([...cases])
+  assert.deepEqual(errors, [])
+  assert.deepEqual(lines, ["#1195 (Walsh & Farley), Test Trousers: cancelled, customer refunded, but billed $21.40 on usadrop.xlsx. Please credit the full $21.40"])
+  const again = await run([...cases, ...db.tables.slack_cases.filter((x) => x.kind === "credits")])
+  assert.equal(again.lines.length, 1)
+  // ShipGoods: their own bill for the order, like every refund line
+  shop.order = { id: 1, name: "#120510", line_items: [pair] }
+  assert.deepEqual((await run([c(120510, { supplier: "shipgoods", store: "LUMEGLASSES", title: "Order #120510 (Lumé) — Cancel" })])).lines, ["#120510 (Lumé), Chromen black/silver: cancelled, customer refunded. Credit what you billed for this order"])
+})

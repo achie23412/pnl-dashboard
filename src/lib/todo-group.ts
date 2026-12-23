@@ -41,6 +41,7 @@ export function todoArea(m: MustDo): TodoArea {
   if (/^(automation|refresh-errors|refresh-stale|cvr-tokens|coach-report)/.test(m.key)) return "system"
   if (m.key.startsWith("cal:")) return "season"
   if (/^issue:(slack-ask|cost-week-loose)/.test(m.key)) return "customers" // Slack questions: with Supplier chats
+  if (m.key.startsWith("issue:refund-cancel")) return "orders"
   return AREA.find(([re]) => m.href && re.test(m.href))?.[1] || "system"
 }
 

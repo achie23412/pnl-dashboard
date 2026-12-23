@@ -546,10 +546,23 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       }
     }
   } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
+  // Cancelled because the customer was refunded (a dispute alert), also when it had shipped, and the supplier agreed (owner,
+  // 23 Dec 2026: "it needs to be cancelled and we need COG refunded"): asked back once it's on an invoice, for exactly what
+  // was billed. Same key as the block above, so an order is asked once.
+  const cog = [...(await openCases(["change"])), ...(await recentClosed(["change"]))].filter((c) => c.data.cog && c.data.credit && c.order_number && c.store)
+  if (cog.some((c) => c.supplier === "usadrop")) try {
+    const { orders: billed } = await readInvoiceOrders()
+    for (const c of cog.filter((x) => x.supplier === "usadrop")) {
+      const o = billed.find((x) => x.store === c.store && digits(x.order_key) === digits(c.order_number) && x.billed_usd > 0)
+      const key = `cancel:${c.store}:${digits(c.order_number)}`
+      if (!o || items.usadrop.some((i) => i.key === key)) continue
+      items.usadrop.push({ key, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(o.store)})${named(o.lines)}: cancelled, customer refunded, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+    }
+  } catch (e) { errors.push(`USAdrop refunded orders: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
-  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
+  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"])), ...cog.filter((x) => x.supplier === "shipgoods")]) {
     if (!c.data.credit || !c.order_number || !c.store) continue
-    const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
+    const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.kind === "change" ? "cancelled" : c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
     const key = `refund:${c.id}`
     items[c.supplier].push({ key, paid: true, amount: null, text: text("") })
     // The product, read from the Shopify order only when the line goes out (not for every old refund, every run)

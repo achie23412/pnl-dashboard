@@ -252,6 +252,29 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
     if (!(await saved)) say(`Not saved, still ${i.done ? "done" : "open"}: ${itemTitle(i)}`, undefined, true)
   }
 
+  // "Send cancel in Slack" on a refunded order (owner, 23 Dec 2026). Only orders that really went out leave the list
+  const [sending, setSending] = useState<string | null>(null)
+  const sendCancels = async (items: MustDo[], id: string) => {
+    const orders = items.flatMap((i) => (i.cancel ? [i.cancel] : []))
+    if (!orders.length || sending) return
+    setSending(id)
+    type Sent = { store: string; order: string; supplier?: string; sent: boolean; case_id?: number; error?: string }
+    const r = await trackWrite(fetch("/api/cases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel_refunded", orders }) })
+      .then(async (x) => ({ httpOk: x.ok, ...((await x.json()) as { cancelled?: Sent[]; paused?: boolean; error?: string }) })).catch(() => null))
+    setSending(null)
+    if (!r?.httpOk || !r.cancelled) return say(`Not sent: ${r?.error || "no answer, try again"}`, undefined, true)
+    const saved = r.cancelled.filter((c) => c.case_id)
+    const gone = new Set(items.filter((i) => saved.some((c) => c.store === i.cancel?.store && c.order === i.cancel?.order)).map((i) => i.key))
+    setIssues((xs) => xs.filter((x) => !gone.has(x.key)))
+    const names = (xs: Sent[]) => xs.map((c) => c.order).join(", ")
+    const sent = saved.filter((c) => c.sent), later = saved.filter((c) => !c.sent), bad = r.cancelled.filter((c) => !c.case_id)
+    say([
+      sent.length && `Cancel sent in Slack: ${names(sent)}`,
+      later.length && (r.paused ? `Saved, not sent: Slack posting is paused (${names(later)})` : `Goes out within 15 minutes: ${names(later)}`),
+      ...bad.map((c) => `Not sent, ${c.order}: ${c.error}`),
+    ].filter(Boolean).join(" · "), undefined, bad.length > 0)
+  }
+
   const latest = useRef(custom)
   latest.current = custom
   const setTask = async (t: CustomTodo, next: boolean, after?: Promise<unknown>) => {
@@ -389,7 +412,11 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
             </span>
           </button>
           {/* A group of Slack questions: each question has its own Open in Slack, so none on the group */}
-          {href && !g.done && !(many && /^https?:/.test(href)) && (
+          {g.first.cancel && !g.done && !ghost ? (
+            <Button size="sm" variant={isOpen ? "primary" : "ghost"} disabled={!!sending} onClick={() => sendCancels(g.items, g.id)}>
+              {sending === g.id ? "Sending…" : many ? `Send all ${g.items.length} in Slack` : "Send cancel in Slack"}
+            </Button>
+          ) : href && !g.done && !(many && /^https?:/.test(href)) && (
             <Button size="sm" variant={isOpen ? "primary" : "ghost"} href={href}>{/^https?:/.test(href) ? "Open in Slack ↗" : "Fix →"}</Button>
           )}
         </div>
@@ -407,7 +434,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
                       <span className="flex-1 truncate" style={{ textDecoration: i.done ? "line-through" : undefined }} title={i.why || undefined}>
                         {itemTitle(i)}
                       </span>
-                      {h && !i.done && (/^https?:/.test(h)
+                      {i.cancel ? (!i.done && (
+                        <button type="button" disabled={!!sending} onClick={() => sendCancels([i], i.key)} className="text-[12px] font-medium shrink-0 disabled:opacity-50" style={{ color: "#64b5ff" }}>{sending === i.key ? "Sending…" : "Send cancel"}</button>
+                      )) : h && !i.done && (/^https?:/.test(h)
                         ? <a href={h} target="_blank" rel="noopener noreferrer" className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Open in Slack ↗</a>
                         : <Link href={h} className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Fix →</Link>)}
                     </div>
