@@ -5,15 +5,16 @@ import { selectAll } from "@/lib/opportunity-db"
 import { quoteKey } from "@/lib/product-quotes"
 import { readFirstPrices, pidOf } from "@/lib/first-prices"
 import type { OurPriceNow } from "@/lib/price-now"
+import { wasLive } from "@/lib/launch-step"
 
-type JobRow = { id: number; store: string; source_url: string; status: string; shopify_product_id: string | null; published_at: string | null; title: string | null; first_title: string | null }
+type JobRow = { id: number; store: string; source_url: string; status: string; shopify_product_id: string | null; published_at: string | null; notes?: string | null; title: string | null; first_title: string | null }
 // The listing and Shopify product behind a price. draft = a draft from Product Launch, so its price can be set from here
 export type QuoteProduct = { job_id: number; product_id: string; title: string; draft: boolean; was_live: boolean }
 // The listing that counts for a quote: one with a product in the store first, then the newest
 const score = (j: JobRow) => (!j.shopify_product_id ? 0 : j.status === "rejected" ? 1 : 2)
 
 export async function ourPricesNow(quotes: { id: string }[]): Promise<{ prices: Record<string, OurPriceNow>; products: Record<string, QuoteProduct>; errors: string[] }> {
-  const jobs = await selectAll<JobRow>(getServiceClient(), "listing_jobs", "id,store,source_url,status,shopify_product_id,published_at,title:after->>title,first_title:before->>title", (q) => q, "id")
+  const jobs = await selectAll<JobRow>(getServiceClient(), "listing_jobs", "id,store,source_url,status,shopify_product_id,published_at,notes,title:after->>title,first_title:before->>title", (q) => q, "id")
   const wanted = new Set(quotes.map((q) => q.id))
   const byQuote = new Map<string, JobRow>()
   for (const j of jobs) {
@@ -37,7 +38,7 @@ export async function ourPricesNow(quotes: { id: string }[]): Promise<{ prices: 
     const first = Number(v?.price)
     const min = Number(p.priceRangeV2?.minVariantPrice.amount ?? first), max = Number(p.priceRangeV2?.maxVariantPrice.amount ?? first)
     if (!(min > 0)) { prices[id] = { note: "No price in Shopify" }; continue }
-    products[id] = { job_id: j.id, product_id: pidOf(j.shopify_product_id), title: j.title || j.first_title || "", draft: p.status === "DRAFT" && j.status === "in_shopify", was_live: !!j.published_at }
+    products[id] = { job_id: j.id, product_id: pidOf(j.shopify_product_id), title: j.title || j.first_title || "", draft: p.status === "DRAFT" && j.status === "in_shopify", was_live: wasLive({ status: "in_shopify", published_at: j.published_at, notes: j.notes ?? null }) }
     prices[id] = { price: { min, max: max >= min ? max : min, compare_at: Number(v?.compareAtPrice) || null, status: p.status === "ACTIVE" ? "live" : "draft" } }
   }
   return { prices, products, errors: Array.from(errors) }

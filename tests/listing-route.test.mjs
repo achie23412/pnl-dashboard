@@ -7,7 +7,7 @@ import { app, stub, load, fakeDb } from "./helpers/app.mjs"
 stub("@/lib/supabase", ["getServiceClient"])
 stub("next/cache", ["revalidateTag", "unstable_cache"])
 stub("@/lib/shopify-sessions", ["getShopifyToken"])
-stub("@/lib/gmc-health", ["shopifyGql", "feedRoom", "logFeedChange", "feedRoomToday", "isGoogleStore"])
+stub("@/lib/gmc-health", ["shopify", "shopifyGql", "feedRoom", "logFeedChange", "feedRoomToday", "isGoogleStore"])
 stub("@/lib/product-quotes", ["loadQuotes", "saveQuoteChanges", "quoteBase", "quoteKey", "fetchQuoteSource", "usdRates", "priceFromQuote", "competitorLaunch", "quoteCogsForListings"])
 stub("@/lib/usadrop-quote-sheet", ["importSheetQuotes"])
 stub("@/lib/deleted-quotes", ["dropDeletedQuotes"])
@@ -19,6 +19,7 @@ stub("@/lib/size-chart", ["addSizeChart"])
 stub("@/lib/source-sizes", ["sourceSizePlan"])
 stub("@/lib/variant-images", ["fetchSourceJson", "linkVariantImages"])
 stub("@/lib/upload-schedule", ["loadSchedule"])
+stub("@/lib/rule-prices", ["loadRulePrices"])
 delete process.env.ANTHROPIC_API_KEY
 const route = await load("src/app/api/listing-workflow/route.ts")
 const { launchStatus } = await load("src/lib/launch-reminder.ts")
@@ -28,17 +29,18 @@ const gid = (n) => `gid://shopify/Product/${n}`
 let db, shop, calls, loseAnswer
 const job = (id, o = {}) => ({ id, store: WF, source_url: `https://a.com/products/p${id}`, status: "in_shopify", before: { title: `P${id}`, url: "", description: "", productType: "", tags: [], images: [], options: [], variants: [], price: 40 }, after: { title: `P${id}`, description: "d", features: [], fileNames: [] }, price: 49.95, shopify_product_id: String(id), published_at: null, notes: null, error: null, created_at: "2026-12-01T10:00:00.000Z", updated_at: "2026-12-01T10:00:00.000Z", ...o })
 const product = (o = {}) => ({ status: "DRAFT", price: 49.95, compare: null, title: "x", createdAt: "2026-12-01T10:00:00Z", ...o })
-const first = (p) => (p ? { status: p.status, variants: { nodes: [{ price: String(p.price), compareAtPrice: p.compare }] } } : null)
+const first = (p) => (p ? { status: p.status, title: p.title, productType: p.type ?? "Dress", collections: { nodes: p.cols ?? [] }, variants: { nodes: [{ price: String(p.price), compareAtPrice: p.compare }] } } : null)
 
 beforeEach(() => {
-  shop = new Map(); calls = { gql: 0, kick: 0, priced: [] }; loseAnswer = false
+  shop = new Map(); calls = { gql: 0, kick: 0, priced: [], typed: [], while: [] }; loseAnswer = false
   Object.assign(app, {
     getServiceClient: () => db, revalidateTag() {}, getShopifyToken: async () => "fake", isGoogleStore: () => true, loadSchedule: async () => [],
     feedRoomToday: async () => ({ [WF]: { hardLeft: 50 } }), feedRoom: async () => ({ ok: true }), logFeedChange: async () => {},
     loadQuotes: async () => [], saveQuoteChanges: async () => {}, quoteBase: () => ({}), quoteKey: (s, u) => `${s}|${u}`, quoteCogsForListings: async () => 0,
     fetchQuoteSource: async () => ({ src_price: 40, src_compare_at: null, src_currency: "EUR" }), usdRates: async () => ({ date: "2026-12-22", EUR: 1 }),
     priceFromQuote: (q) => ({ sale: q.sale, compare_at: null, cogs: 15, currency: "EUR", cogs_pct: 30 }), competitorLaunch: () => null, importSheetQuotes: async () => ({ quoted: [], no_stock: [], problems: [], cogs: 0, live: [] }),
-    kickPnl: async () => { calls.kick++; return "started" }, setPrice: async (_s, pid, _o, price) => { calls.priced.push(pid); shop.get(gid(pid)).price = price },
+    loadRulePrices: async () => ({ rows: [], error: null, quotes: new Map() }), shopify: async (_s, path, o) => { const p = shop.get(gid(o.body.product.id)); calls.typed.push([p.status, o.body.product.product_type]); p.type = o.body.product.product_type; return { product: { product_type: p.type } } },
+    kickPnl: async () => { calls.kick++; return "started" }, setPrice: async (_s, pid, _o, price) => { calls.priced.push(pid); calls.while.push(shop.get(gid(pid)).status); shop.get(gid(pid)).price = price },
     allPublications: async () => ({ pubs: [] }), publishEverywhere: async (_s, id) => { shop.get(id).status = "ACTIVE"; return { on: ["Online Store"], missing: [] } },
     fixDraftSizes: async () => ({ ok: true }), addSizeChart: async () => "chart", sourceSizePlan: async () => null, fetchSourceJson: async () => ({}), linkVariantImages: async () => ({}),
     shopifyGql: async (_s, q, v) => { calls.gql++; return v.ids ? { nodes: v.ids.map((i) => first(shop.get(i))) } : { product: first(shop.get(v.id)) } },
@@ -275,4 +277,66 @@ test("a reopened listing gets its quote asked again; one USAdrop answered before
   assert.deepEqual(saved[0].map((q) => q.status), ["quoted", "waiting"])
   await patch({ id: 2, action: "reopen" })
   assert.deepEqual(saved[1], [{ id: `${WF}|https://a.com/products/p2`, store: WF, status: "quoted", unit_usd: 12 }])
+})
+
+// Owner, 24 Dec 2026: "if we have usadrop quote we always need to reprice the product before putting it live"
+const q = (n, o = {}) => ({ id: `${WF}|${job(n).source_url}`, store: WF, status: "quoted", in_stock: true, unit_usd: 15, sale: 54.95, ...o })
+test("Put live sets USAdrop's price first, while it is still a draft; a right price and no quote are left alone", async () => {
+  db = fakeDb({ listing_jobs: [job(1), job(2), job(3), job(4, { published_at: "2026-12-10T09:00:00.000Z" }), job(5, { published_at: "2026-12-10T09:00:00.000Z" })] })
+  app.priceFromQuote = (x) => ({ sale: x.sale, compare_at: null, cogs: 16.5, currency: "EUR", cogs_pct: 30 })
+  app.loadQuotes = async () => [q(1), q(2), q(4), q(3, { status: "waiting", unit_usd: null })]
+  app.loadRulePrices = async () => ({ rows: [{ store: WF, product_id: "5", price_usd: 15 }], error: null, quotes: new Map() }) // 5: only a billed price
+  for (const [n, price] of [[1, 39.95], [2, 54.95], [3, 39.95], [4, 39.95], [5, 29.95]]) shop.set(gid(n), product({ price }))
+  const r = (await patch({ action: "publish_batch", ids: [1, 2, 3, 4, 5], again: [4, 5] })).results.sort((a, b) => a.id - b.id)
+  assert.deepEqual(r.map((x) => x.ok), [true, true, true, true, true])
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => [shop.get(gid(n)).status, shop.get(gid(n)).price]), [["ACTIVE", 54.95], ["ACTIVE", 54.95], ["ACTIVE", 39.95], ["ACTIVE", 54.95], ["ACTIVE", 49.95]])
+  assert.deepEqual([calls.priced.sort(), calls.while], [["1", "4", "5"], ["DRAFT", "DRAFT", "DRAFT"]])
+  assert.match(r[0].fixed, /price 39\.95 → 54\.95 \(30% COGS, USAdrop \$15\.00\)/)
+  assert.deepEqual([r[0].expected, row(1).price, r[1].fixed, r[2].before_quote, r[4].before_quote], [54.95, 54.95, undefined, true, false])
+})
+
+test("Put live, one product: the same", async () => {
+  db = fakeDb({ listing_jobs: [job(1, { shopify_product_id: gid(1) })] })
+  app.priceFromQuote = (x) => ({ sale: x.sale, compare_at: null, cogs: 16.5, currency: "EUR", cogs_pct: 30 })
+  app.loadQuotes = async () => [q(1)]
+  shop.set(gid(1), product({ price: 39.95 }))
+  const r = await patch({ id: 1, action: "publish" })
+  assert.deepEqual([calls.priced, calls.while, r.price, r.status, shop.get(gid(1)).status], [["1"], ["DRAFT"], 54.95, "published", "ACTIVE"], r.error)
+})
+
+test("Price, cost or rates not readable = it stays a draft, never at a guess", async () => {
+  const go = async (change) => {
+    db = fakeDb({ listing_jobs: [job(1, { published_at: "2026-12-10T09:00:00.000Z" })] })
+    shop.set(gid(1), product({ price: 39.95 }))
+    app.loadQuotes = async () => [q(1)]
+    change()
+    const r = (await patch({ action: "publish_batch", ids: [1], again: [1] })).results[0]
+    assert.deepEqual([r.ok, shop.get(gid(1)).status, calls.priced.length], [false, "DRAFT", 0])
+    return r.error
+  }
+  assert.match(await go(() => { app.usdRates = async () => { throw new Error("503") } }), /Exchange rates/)
+  app.usdRates = async () => ({ date: "2026-12-22", EUR: 1 })
+  assert.match(await go(() => { app.loadQuotes = async () => []; app.loadRulePrices = async () => ({ rows: [], error: "busy", quotes: new Map() }) }), /USAdrop's price couldn't be read \(busy\)/)
+  assert.match(await go(() => { shop.get(gid(1)).price = "x" }), /price couldn't be read from Shopify/)
+  assert.match(await go(() => { app.setPrice = async () => { throw new Error("Only partly changed") } }), /Not put live: Only partly changed/)
+})
+
+test("A copied product type is put right before it goes live, never on a live product or under a type collection", async () => {
+  db = fakeDb({ listing_jobs: [job(1), job(2), job(3)] })
+  const t = "Women's Wool Blend Belted Trench Coat"
+  shop.set(gid(1), product({ title: t, type: "Home" }))
+  shop.set(gid(2), product({ title: t, type: "Home", cols: [{ ruleSet: { rules: [{ column: "TYPE" }] } }] }))
+  shop.set(gid(3), product({ title: t, type: "Coat" }))
+  const r = (await patch({ action: "publish_batch", ids: [1, 2, 3] })).results
+  assert.ok(r.every((x) => x.ok))
+  assert.deepEqual(calls.typed, [["DRAFT", "Coat"]])
+  assert.match(r.find((x) => x.id === 1).fixed, /product type Coat/)
+})
+
+test("Check all quotes leaves a product alone that was live and is a draft now", async () => {
+  db = fakeDb({ listing_jobs: [job(1), job(2, { published_at: "2026-12-10T09:00:00.000Z" }), job(3, { notes: "Back to draft in Shopify." })], usadrop_prices: [] })
+  for (const n of [1, 2, 3]) shop.set(gid(n), product({ price: 39.95 }))
+  app.loadQuotes = async () => [q(1), q(2), q(3)]
+  const r = await patch({ action: "quote_resync", apply: [1, 2, 3], only: [1, 2, 3] })
+  assert.deepEqual([r.rows.map((x) => x.id), calls.priced], [[1], ["1"]])
 })

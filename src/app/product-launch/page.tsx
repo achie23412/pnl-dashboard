@@ -97,13 +97,13 @@ const colLabel = (m: ("gender" | "category")[]) => (m.length === 2 ? "No collect
 const colTip = (j: Job) => `Not in its ${colMissing(j).join(" and ")} collection in Shopify, and it doesn't have the tag that puts it there.\nIn now: ${j.cols?.in.join(", ") || "no collection"}.\nSort into collections (the store's to-do line) picks them, shows the pick, then adds the tags.`
 // No USAdrop quote yet: it can still go live (at the competitor-based price); Check all quotes sets the quote price later
 const noQuote = (j: Job) => !j.quote || j.quote.status === "waiting"
-// A product that was live before can't be ticked while it isn't in stock or still needs its quote price; why = on hover
-const backStop = (j: Job, ratesUnread: boolean): string | null =>
-  j.quote?.status === "no_stock" ? "Not in stock at USAdrop" : needsPrice(j, ratesUnread) ? "Needs the USAdrop quote price first: click Check all quotes" : null
+// A product that was live before can't be ticked while it isn't in stock; why = on hover. Another price than the quote
+// doesn't stop it any more: Put live sets the quote price first (owner, 24 Dec 2026)
+const backStop = (j: Job): string | null => (j.quote?.status === "no_stock" ? "Not in stock at USAdrop" : null)
 // label = group heading; short = in the batch summary line
 const STEP: Record<Step, { label: string; short: string; color: string }> = {
   ready: { label: "Ready to go live", short: "ready", color: "#30d158" },
-  price: { label: "Quoted: update the sale price first", short: "new sale price", color: "#64b5ff" },
+  price: { label: "Quoted: gets its new sale price by itself", short: "new sale price", color: "#64b5ff" },
   draft: { label: "Approved, no Shopify draft yet", short: "no draft yet", color: "#64b5ff" },
   check: { label: "To check in the Product Importer", short: "to check", color: "#94a3b8" },
   writing: { label: "Listing being written", short: "being written", color: "#94a3b8" },
@@ -257,7 +257,7 @@ export default function ProductLaunchPage() {
     setLiveRun({ store, currency: cur, done: false, items: list.map((j) => ({ id: j.id, title: titleOf(j), img: j.before?.images?.[0], price: priceNow(j) ?? null, state: "waiting" })) })
     const set = (ids: number[], f: (it: LiveItem) => Partial<LiveItem>) =>
       setLiveRun((r) => (r ? { ...r, items: r.items.map((it) => (ids.includes(it.id) ? { ...it, ...f(it) } : it)) } : r))
-    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; sizes?: string }
+    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; fixed?: string }
     for (let i = 0; i < list.length; i += 5) {
       const ids = list.slice(i, i + 5).map((j) => j.id)
       const again = list.slice(i, i + 5).filter(wasLive).map((j) => j.id) // live before, ticked by hand: the server asks for this
@@ -278,7 +278,7 @@ export default function ProductLaunchPage() {
           detail: [
             `Active in Shopify, on ${x.on?.length ? x.on.length : "its"} channel${x.on?.length === 1 ? "" : "s"}`,
             x.missing?.length ? `NOT on: ${x.missing.join(", ")}` : "",
-            x.sizes ? x.sizes.split(";")[0] : "",
+            x.fixed || "", // set just before it went live: USAdrop's price, sizes, product type
             p ? (off ? `price in Shopify ${money(p.min, cur)}${p.max !== p.min ? `-${money(p.max, cur)}` : ""} (expected ${money(x.expected, cur)})` : `price ${money(p.min, cur)}`) : "",
           ].filter(Boolean).join(" · "),
         }))
@@ -414,7 +414,7 @@ export default function ProductLaunchPage() {
   type StoreView = (typeof stores)[number]
   const idsOf = (list: Job[]) => list.map((j) => j.id)
   const pickedFor = (s: StoreView): number[] =>
-    pickedIds({ ready: idsOf(s.ready), good: idsOf(s.good), back: idsOf(s.back.filter((j) => !backStop(j, ratesUnread))), left: s.left, checked: s.checked, own: picks[s.store], again: againPicks[s.store] })
+    pickedIds({ ready: idsOf(s.ready), good: idsOf(s.good), back: idsOf(s.back.filter((j) => !backStop(j))), left: s.left, checked: s.checked, own: picks[s.store], again: againPicks[s.store] })
   const toggle = (s: StoreView, id: number) => {
     const cur = pickedFor(s)
     const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
@@ -668,7 +668,7 @@ export default function ProductLaunchPage() {
           <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : "Sort into collections"}</Button>
         ) })
         if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop", tip: "They won't go live: plan other products instead.", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
-        if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "quoted: the draft needs its new sale price", tip: "USAdrop priced it: put the new sale price on the Shopify draft.", act: (
+        if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "quoted: the quote price is being set", tip: "USAdrop priced it. The draft gets this price by itself within the hour; the button does it now.", act: (
           <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : "Resync sale price"}</Button>
         ) })
 
@@ -905,7 +905,8 @@ export default function ProductLaunchPage() {
             <FoldLine title="Was live before, now a draft: never ticked by itself" count={s.back.length} color={STEP.was_live.color}>
               {s.back.map((j) => {
                 const on = picked.includes(j.id)
-                const stop = backStop(j, ratesUnread)
+                const stop = backStop(j)
+                const quotePrice = !stop && needsPrice(j, ratesUnread) && j.quote?.sale ? j.quote.sale : null
                 const full = !on && picked.length >= s.left
                 return (
                   <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
@@ -913,7 +914,8 @@ export default function ProductLaunchPage() {
                       title={stop || (full ? (s.left ? `${s.left} ticked: that's all for today. Untick one to pick this.` : "No places left today") : "It was live before. Tick it to put it live again today")} />
                     <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-8 h-8 !rounded-lg" />
                     <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                    {stop && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={stop}>{j.quote?.status === "no_stock" ? "Not in stock" : "New sale price first"}</span>}
+                    {stop && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={stop}>Not in stock</span>}
+                    {quotePrice && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange} title="USAdrop quoted it: Put live sets this price first, while it is still a draft">Goes live at {money(quotePrice, s.currency)}</span>}
                     <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{money(priceNow(j), s.currency)}</span>
                     {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                   </div>

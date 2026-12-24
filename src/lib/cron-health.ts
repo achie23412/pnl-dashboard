@@ -31,7 +31,7 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   },
   { key: "competitor-visits", label: "Competitor visits", when: "every 15 min, 05:00-10:45", href: "/competitors", maxGapH: 21, todo: true },
   // Approved listings get their Shopify draft (owner, 17 Dec 2026: "do all of it")
-  { key: "listing-drafts", label: "Shopify drafts for approved listings", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
+  { key: "listing-drafts", label: "Shopify drafts and their quote price", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
   // Every live product's sizes against the product it was copied from (owner, 19 Dec 2026: "make it so this never goes wrong again")
   { key: "size-check", label: "Size check (right shoe numbers)", when: "every hour at :25", href: "/product-actions", maxGapH: 2.5, todo: true },
   // Full process from Product Launch (owner, 17 Dec 2026): a run whose round was cut off carries on (idle runs return at once)

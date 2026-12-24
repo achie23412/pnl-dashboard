@@ -16,6 +16,7 @@ stub("@/lib/variant-images", ["gql"])
 stub("@/lib/size-chart", ["relabelChart"])
 stub("@/lib/source-sizes", ["checkSource", "productSources"])
 stub("@/lib/size-todo", ["sizeTodoFor"])
+stub("@/lib/draft-finish", ["fixDraftType", "priceBeforeLive", "pricedText"])
 
 const STORE = "Carter & Collins"
 const ago = (days) => new Date(Date.now() - days * 86400000).toISOString()
@@ -98,4 +99,25 @@ test("draft: already off in Shopify counts as done, a real failure still fails",
   assert.equal((await draft(off, { product_id: "12", status: "applied" })).msg, "Set to draft")
   assert.equal((await draft(off, { product_id: "12", status: "queued", planned_for: "2026-12-24" })).msg, "Feed room used: queued for 2026-12-24")
   assert.equal((await draft(off, { product_id: "12", status: "failed", error: "Shopify 503" })).ok, false)
+})
+
+test("Back live and a copy going live: the price is checked while it is a draft; not readable = stays a draft (24 Dec 2026)", async () => {
+  Object.assign(app, { fixDraftType: async () => null, pricedText: (p) => `price ${p.from} → ${p.to}`, priceBeforeLive: async () => { did.push("price check"); return { from: 49.95, to: 64.95, pct: 30, usd: 20 } }, shopifyGql: async () => ({}) })
+  app.requestChanges = async () => { did.push("live"); return [{ status: "applied" }] }
+  const mod = await load("src/lib/apply-items.ts")
+  const go = (item) => mod.applyOne({ origin: "https://dash.test", auth: {} }, { id: "x", store: STORE, product: "Test Coat", product_ids: ["11"], ...item })
+  const sizesOk = () => { app.gql = async () => ({ product: { status: "DRAFT", title: "Test Coat", options: [], variants: { nodes: [] } } }); app.checkSource = async () => ({ ok: true }); app.productSources = async () => new Map(); app.sizeTodoFor = async () => null; app.relabelChart = async () => "" }
+  sizesOk()
+  const r = await go({ kind: "republish" })
+  assert.deepEqual([r.ok, did], [true, ["price check", "live"]], r.msg)
+  assert.match(r.msg, /^Price 49\.95 → 64\.95.*live again/)
+  assert.deepEqual([saved.at(-1)?.old_price, saved.at(-1)?.new_price], [49.95, 64.95])
+  did = []
+  app.priceBeforeLive = async () => { throw new Error("USAdrop's price couldn't be read") }
+  for (const item of [{ kind: "republish" }, { kind: "republish", dup_live: true }]) {
+    app.liveState = async () => ({ status: "DRAFT", channels: [] })
+    const bad = await go(item)
+    assert.deepEqual([bad.ok, did], [false, []], bad.msg)
+    assert.match(bad.msg, /Not put live: USAdrop's price couldn't be read/)
+  }
 })

@@ -745,7 +745,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "chart") return 8.5 // last of all, after bestseller duplicates (owner, 15 Dec 2026); takes no place in the 15%
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
-  if (k === "ladder") return 4
+  if (k === "ladder") return a.rule === LADDER_HELD ? 6 : 4 // held = a normal price fix, it isn't planned by itself
   if (k === "duplicate") return 8
   return 6
 }
@@ -795,7 +795,7 @@ function priceChange(c: string, from: number, to: number, steps: { price: number
 }
 // The price fixes priceAlerts leaves out because the price changed less than 7 days ago: shown as "Waiting" under the
 // store's batch with the moment they open (owner, 19 Dec 2026: "i dont see them in product actions"). First one first.
-export interface WaitingPrice { store: string; product: string; up: boolean; change: string; ready: string; why: string }
+export interface WaitingPrice { store: string; product: string; product_id?: string; ladder?: boolean; up: boolean; change: string; ready: string; why: string }
 export function waitingPrices(list: PriceSuggestionInput[], sign: (store: string) => string, nowIso = new Date().toISOString()): WaitingPrice[] {
   return list
     .filter((p) => !losesMoney(p) && p.change_pct !== 0 && !!p.cooldown_until && p.cooldown_until > nowIso)
@@ -868,9 +868,9 @@ export function draftPriceAlerts(list: DraftPriceInput[], sign: (store: string) 
       change: `${from} → ${money2(c, d.price)} on every variant. ${d.compare_at ? `Compare-at ${money2(c, d.compare_at)}.` : "No compare-at."} It stays a draft.`,
       why: [
         `USAdrop quoted $${d.usd.toFixed(2)}: COGS is ${d.pct}% now (${d.label}), ${d.new_pct}% at ${money2(c, d.price)}.`,
-        d.was_live ? "Was live before and is a draft now: only the price changes, it doesn't go live again." : "Not live yet: a price change on a draft is no feed change.",
+        "Not live yet: a price change on a draft is no feed change.",
       ],
-      fix: "Tick it, then click Approve and apply. Uses nothing of today's 15%.",
+      fix: "It gets this price by itself within the hour. To do it now: tick it, then Approve and apply. Uses nothing of today's 15%.",
       caveat: null,
       apply: { kind: "draft_price", old_price: d.now, new_price: d.price, compare_at: d.compare_at, job_id: d.job_id, rule: "USAdrop's quote" },
       numbers: { spend30: 0, revenue30: 0, units30: 0, beRoas: null },
@@ -879,23 +879,45 @@ export function draftPriceAlerts(list: DraftPriceInput[], sign: (store: string) 
 }
 
 // Price Ladder steps that are ready today. They're scheduled, so they get today's feed room before anything else.
-export interface LadderInput { id: number; store: string; product_name: string; product_id?: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string }
+// Since 24 Dec 2026 also the steps held because orders dropped 15% or more (owner: "these should automatically be pushed to
+// product actions to get to 28-32%"): the morning run still never makes those by itself (Kevin: orders must hold), so they
+// waited out of sight. Here the owner decides; the row and the reason say the orders dropped.
+export interface LadderInput { id: number; store: string; product_name: string; product_id?: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string; orders_dropped?: boolean; ready_at?: string | null; cogs_pct_current?: number | null; cogs_pct_next?: number | null; cogs_estimated?: boolean }
+const LADDER_HELD = "Price Ladder: orders dropped"
 export function ladderAlerts(list: LadderInput[], sign: (store: string) => string): Alert[] {
-  return list.filter((l) => l.status === "active" && l.can_advance && !l.is_last && l.next_price != null).map((l) => ({
+  return list.filter((l) => l.status === "active" && (l.can_advance || l.orders_dropped) && !l.is_last && l.next_price != null).map((l) => ({
     id: `ladder|${l.store}|${l.id}`,
-    severity: "warning",
+    severity: "warning" as Severity,
     store: l.store,
     product: l.product_name,
     product_ids: l.product_id ? [l.product_id] : [], // a renamed product is still the same one (audit, 22 Dec 2026)
-    rule: "Price Ladder",
-    issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
+    rule: l.can_advance ? "Price Ladder" : LADDER_HELD,
+    issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}${l.can_advance ? "" : ": orders dropped"}`,
+    ...(l.can_advance ? {} : { label: "Ladder step, orders dropped" }), // on the row, before it is ticked
     change: `${priceChange(sign(l.store), l.current_price, Number(l.next_price), undefined, false, l.compare_at_note)} Next Price Ladder step.`,
-    why: [l.advance_reason],
-    fix: "Nothing to do: it goes to Shopify by itself at 07:45. To do it now: tick it, then Approve and apply. Uses 1 of today's 15%.",
+    why: [
+      l.can_advance ? l.advance_reason : `${l.advance_reason.replace(/\.? ?Hold this price\.?.*$/, "")}. It doesn't go by itself (Kevin: only when orders hold), so you decide.`,
+      ...(!l.cogs_estimated && l.cogs_pct_current != null && l.cogs_pct_next != null ? [`COGS is ${l.cogs_pct_current}% now, ${l.cogs_pct_next}% after this step (target 28-32%).`] : []),
+    ],
+    fix: l.can_advance
+      ? "Nothing to do: it goes to Shopify by itself at 07:45. To do it now: tick it, then Approve and apply. Uses 1 of today's 15%."
+      : "Tick it, then Approve and apply to make this step anyway. Leave it unticked to stay on this price. Uses 1 of today's 15%.",
     caveat: null,
     action: { href: "/price-ladder", label: "Open Price Ladder" },
     apply: { kind: "ladder" as const, ladder_id: l.id, old_price: l.current_price, new_price: l.next_price ?? undefined },
   }))
+}
+
+// Ladders still in their 7 days: under Waiting, with the next price and the morning it goes (owner, 24 Dec 2026)
+export function waitingLadders(list: LadderInput[], sign: (store: string) => string, nowIso = new Date().toISOString()): WaitingPrice[] {
+  return list
+    .filter((l) => l.status === "active" && !l.can_advance && !l.is_last && l.next_price != null && !!l.ready_at && l.ready_at > nowIso)
+    .map((l) => ({
+      store: l.store, product: l.product_name, ...(l.product_id ? { product_id: l.product_id } : {}), ladder: true, up: Number(l.next_price) > l.current_price,
+      change: `${money2(sign(l.store), l.current_price)} → ${money2(sign(l.store), Number(l.next_price))}`, ready: l.ready_at!,
+      why: "Next Price Ladder step. It goes to Shopify by itself at 07:45 if orders held; if they dropped 15% or more it comes in To apply.",
+    }))
+    .sort((x, y) => x.ready.localeCompare(y.ready))
 }
 
 // Bestseller duplicates (coach Kevin, 10 Dec 2026): top 10 sellers per Google store, copied into a new product at
@@ -985,6 +1007,7 @@ export function backLiveAlerts(
     if (seasonDraft && seasonOver(opt.season?.(c.store, p.product_name))) continue // its season is still over (Kevin)
     if (opt.draftNow?.has(`${c.store}|${c.product_id}`)) continue // today's rules (SOP hard rules) would draft it again
     const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === p.product_name.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
+    const to = s ? s.target_price ?? s.suggested_price : 0 // still a draft: the whole way at once, no ladder steps (24 Dec 2026)
     const cur = sign(c.store)
     const day = c.at.slice(0, 10)
     const roas = p.roas != null ? p.roas.toFixed(2) : "–"
@@ -996,16 +1019,16 @@ export function backLiveAlerts(
       product: p.product_name,
       product_ids: [c.product_id],
       rule: "Drafted while selling (Kevin)",
-      issue: s ? `Back live at ${cur}${s.suggested_price} (30% COGS): drafted ${day}, sold ${p.units_sold} in 30 days` : `Back live: drafted ${day}, sold ${p.units_sold} in 30 days`,
+      issue: s ? `Back live at ${cur}${to} (28-32% COGS): drafted ${day}, sold ${p.units_sold} in 30 days` : `Back live: drafted ${day}, sold ${p.units_sold} in 30 days`,
       why: [
         `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${day}: ${was}.`,
         "Kevin (14 Dec): \"Ik zou die op beginnende stores niet draften\". A product that sells gets a price change and/or a duplicate instead.",
       ],
       fix: s
-        ? `Tick it and click Approve and apply: every variant goes to ${cur}${s.suggested_price} (30% COGS, compare-at moves with it) and the product goes live again. You can also duplicate it (Kevin).`
-        : "Tick it and click Approve and apply: the product goes live again at its current price (no USAdrop price yet, so no 30% COGS price). You can also duplicate it (Kevin).",
+        ? `Tick it and click Approve and apply: every variant goes to ${cur}${to} first (28-32% COGS, compare-at moves with it), then the product goes live again. You can also duplicate it (Kevin).`
+        : "Tick it and click Approve and apply: the product goes live again. With a USAdrop price it gets the 28-32% COGS price first; without one the price stays as it is. You can also duplicate it (Kevin).",
       caveat: null,
-      apply: s ? { kind: "republish", old_price: s.current_price, new_price: s.suggested_price, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
+      apply: s ? { kind: "republish", old_price: s.current_price, new_price: to, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
     })
   }
   return out

@@ -24,7 +24,9 @@ import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { kickPnl } from "@/lib/pnl-refresh"
 import { markOf, withMark, withoutMark, stillMaking } from "@/lib/draft-mark"
-import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive } from "@/lib/launch-step"
+import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive, wasLive } from "@/lib/launch-step"
+import { fixDraftType, pricedText, rightPrice, setRightPrice, type RightPrice } from "@/lib/draft-finish"
+import { loadRulePrices } from "@/lib/rule-prices"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
@@ -455,9 +457,11 @@ export async function PATCH(req: NextRequest) {
   if (body.action === "drop_quotes") return dropDeletedQuotes().then((r) => NextResponse.json({ ok: true, ...r }), readError)
   // { action: "publish_batch", ids } (owner, 17 Dec 2026: "make putting live flawless"): a store's ticked products in one
   // server job, instead of one browser call per product (~7 s each, and a page reload half-way stopped the run). The same
-  // checks as "publish" below (Shopify draft, in stock, quote price 28-32% COGS, 10 a day, the feed's 20% max), the store's
+  // checks as "publish" below (Shopify draft, in stock, 10 a day, the feed's 20% max), the store's
   // channels read once, 4 at a time, and each product read back from Shopify (status ACTIVE, the channels it's on, its
-  // price) before it counts as live.
+  // price) before it counts as live. USAdrop priced it = its price in Shopify is checked first, and set when it isn't right,
+  // also on a product that was live before (owner, 24 Dec 2026: "if we have usadrop quote we always need to reprice the
+  // product before putting it live").
   if (body.action === "publish_batch") {
     const db = getServiceClient()
     const ids: number[] = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, PUBLISH_PER_DAY)
@@ -468,25 +472,27 @@ export async function PATCH(req: NextRequest) {
     const stores = Array.from(new Set(list.map((j) => j.store)))
     if (stores.length !== 1) return NextResponse.json({ error: "Put live one store at a time" }, { status: 400 })
     const store = stores[0]
-    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; before_quote?: boolean; sizes?: string }
+    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; before_quote?: boolean; fixed?: string }
     const out: Res[] = []
     const fail = async (j: Job, error: string) => {
       out.push({ id: j.id, ok: false, error })
       await db.from("listing_jobs").update({ error, updated_at: new Date().toISOString() }).eq("id", j.id)
     }
-    const [quotes, rates, known, counted, rooms] = await Promise.all([
+    const [quotes, rates, known, counted, rooms, rules] = await Promise.all([
       loadQuotes().catch((x) => new Error(errText(x))),
       usdRates().catch(() => null),
       allPublications(store).catch((x) => ({ pubs: [] as { id: string; name: string }[], note: `channels not readable: ${x instanceof Error ? x.message.slice(0, 140) : String(x)}` })),
       db.from("listing_jobs").select("id", { count: "exact", head: true }).eq("store", store).gte("published_at", amsterdamDayStart()),
       isGoogleStore(store) ? feedRoomToday().catch(() => null) : Promise.resolve(null),
+      // The USAdrop price of the product itself: only a product that was live before can have one without its own quote
+      list.some(wasLive) ? loadRulePrices(true) : Promise.resolve({ rows: [], error: null }),
     ])
     if (quotes instanceof Error) return readError(quotes) // before anything goes live
     const qmap = new Map(quotes.map((q) => [q.id, q]))
     let left: number
     try { left = PUBLISH_PER_DAY - liveToday(counted) } catch (x) { return readError(x) }
     let feedLeft = isGoogleStore(store) ? rooms?.[store]?.hardLeft ?? null : Infinity
-    const go: { j: Job; pid: string; gid: string; beforeQuote: boolean }[] = []
+    const go: { j: Job; pid: string; gid: string; beforeQuote: boolean; right: RightPrice | null }[] = []
     for (const j of list) {
       if (j.status === "published") { out.push({ id: j.id, ok: true, status: "ACTIVE", error: "was already live" }); continue }
       if (j.status !== "in_shopify" || !j.shopify_product_id) { await fail(j, "Create the Shopify draft first"); continue }
@@ -494,27 +500,31 @@ export async function PATCH(req: NextRequest) {
       if (!mayGoLive(j, body.again)) { await fail(j, WAS_LIVE_REFUSED); continue }
       const pq = qmap.get(quoteKey(j.store, j.source_url))
       if (pq && (pq.status === "no_stock" || pq.in_stock === false)) { await fail(j, "USAdrop says this product is not in stock: don't put it live"); continue }
-      if (pq && pq.status === "quoted" && j.price != null) {
+      const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
+      const quoted = pq?.status === "quoted"
+      if (wasLive(j) && !quoted && rules.error) { await fail(j, `USAdrop's price couldn't be read (${rules.error}), so it stays a draft. Try again in a minute.`); continue }
+      let right: RightPrice | null = null
+      if (quoted || rules.rows.some((r) => r.store === store && String(r.product_id) === pid && r.price_usd > 0)) {
         if (!rates) { await fail(j, "Exchange rates couldn't be read, so the quote price couldn't be checked. Try again in a minute."); continue }
-        const qp = priceFromQuote(pq, rates)
-        if (qp && Math.abs(j.price - qp.sale) >= 0.005) {
-          const pct = (qp.cogs / j.price) * 100
-          if (pct < 28 || pct > 32) { await fail(j, `USAdrop quoted it: at ${j.price.toFixed(2)} the COGS is ${pct.toFixed(1)}%. Resync the sale price first (${qp.sale.toFixed(2)}, 28-32% COGS).`); continue }
-        }
+        right = rightPrice(store, pid, pq, rules.rows, rates)
+        if (!right) { await fail(j, "USAdrop's quote has no usable price per item, so it stays a draft"); continue }
       }
       if (left <= 0) { await fail(j, `Already ${PUBLISH_PER_DAY} published today for ${store}. Drafting SOP: publish 10 a day; the rest stays as draft until tomorrow.`); continue }
       if (feedLeft === null) { await fail(j, `${store}: the daily feed limit isn't known yet (GMC Health hasn't synced). Sync GMC Health first.`); continue }
       if (feedLeft <= 0) { await fail(j, `${store}: today's feed changes reached the 20% maximum. It can go live tomorrow.`); continue }
       left--
       feedLeft--
-      const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
-      go.push({ j, pid, gid: `gid://shopify/Product/${pid}`, beforeQuote: !pq || pq.status === "waiting" })
+      go.push({ j, pid, gid: `gid://shopify/Product/${pid}`, beforeQuote: !right && (!pq || pq.status === "waiting"), right })
     }
-    const one = async ({ j, pid, gid, beforeQuote }: (typeof go)[number]) => {
+    const one = async ({ j, pid, gid, beforeQuote, right }: (typeof go)[number]) => {
       try {
         // Sizes in the store's one format while it is still a draft (no feed change), so it goes live right first time
         const sizes = await fixDraftSizes(store, pid, j.after?.title || null)
         if (!sizes.ok) throw new Error(`Sizes couldn't be put in the store's format, so it stays a draft: ${sizes.msg}`)
+        // USAdrop's price and our own product type, also while it is still a draft
+        const priced = right ? await setRightPrice(store, pid, right, (await shopifyPrices(store, [gid]))[gid]).catch((x) => { throw new Error(`Not put live: ${errText(x)}`) }) : null
+        if (priced) await db.from("listing_jobs").update({ price: priced.to }).eq("id", j.id)
+        const type = await fixDraftType(store, pid).catch(() => null)
         const r = await publishEverywhere(store, gid, true, known)
         // Read back: it only counts as live when Shopify itself says ACTIVE (one retry if the read fails; the channels
         // were read back by publishEverywhere)
@@ -527,14 +537,14 @@ export async function PATCH(req: NextRequest) {
         const at = new Date().toISOString()
         const row = {
           status: "published", published_at: at, error: null, updated_at: at,
-          notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}`,
+          notes: `Published to: ${channels.join(", ")}${priced ? ` · ${pricedText(priced)}` : ""}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}`,
         }
         // Live in Shopify now: the save is tried twice (audit, 20 Dec 2026: an unchecked failed save left it a draft here,
         // outside the day's 10). Still not saved: said so; the next load's Shopify sync marks it live (with the date).
         let { error: se } = await db.from("listing_jobs").update(row).eq("id", j.id)
         if (se) ({ error: se } = await db.from("listing_jobs").update(row).eq("id", j.id))
         if (se) throw new Error(`Live in Shopify, but the dashboard couldn't save that (${se.message}). Reload the page: the Shopify sync marks it live.`)
-        out.push({ id: j.id, ok: true, status: st.status, on: r.on, missing: r.missing, price: prices[gid] ?? null, expected: j.price ?? null, before_quote: beforeQuote, sizes: sizes.changed ? sizes.msg : undefined })
+        out.push({ id: j.id, ok: true, status: st.status, on: r.on, missing: r.missing, price: prices[gid] ?? null, expected: priced ? priced.to : right ? null : j.price ?? null, before_quote: beforeQuote, fixed: [priced ? pricedText(priced) : "", sizes.changed ? sizes.msg.split(";")[0] : "", type || ""].filter(Boolean).join(" · ") || undefined })
       } catch (x) {
         await fail(j, x instanceof Error ? x.message : String(x))
       }
@@ -571,10 +581,10 @@ export async function PATCH(req: NextRequest) {
       }, (x) => ({ error: x instanceof Error ? x.message : String(x) }))
     }
     // Every listing, page by page (a plain read stops at 1,000 rows; audit, 22 Dec 2026), without its text and photos
-    type QJob = Pick<Job, "id" | "store" | "source_url" | "status" | "shopify_product_id" | "published_at" | "updated_at"> & { title: string | null; first_title: string | null }
+    type QJob = Pick<Job, "id" | "store" | "source_url" | "status" | "shopify_product_id" | "published_at" | "updated_at" | "notes"> & { title: string | null; first_title: string | null }
     let jobs: QJob[]
     try {
-      jobs = await selectAll<QJob>(db, "listing_jobs", "id,store,source_url,status,shopify_product_id,published_at,updated_at,title:after->>title,first_title:before->>title", (q) => {
+      jobs = await selectAll<QJob>(db, "listing_jobs", "id,store,source_url,status,shopify_product_id,published_at,updated_at,notes,title:after->>title,first_title:before->>title", (q) => {
         const s = q.in("status", ["approved", "in_shopify", "published"])
         return onlyIds ? s.in("id", onlyIds.length ? onlyIds : [-1]) : s
       }, "id")
@@ -600,7 +610,9 @@ export async function PATCH(req: NextRequest) {
       const at = liveAt(j)
       return j.status === "published" && !!at && !!q && (q.status === "waiting" || (!!q.quoted_at && q.quoted_at > at))
     }
-    const todo = jobs.filter((x) => x.shopify_product_id && (x.status === "in_shopify" || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))
+    // A product that was live and is a draft now is left alone (owner, 24 Dec 2026: "drafted items dont need repricing
+    // again"): it gets the quote price at the moment it goes live again
+    const todo = jobs.filter((x) => x.shopify_product_id && ((x.status === "in_shopify" && !wasLive(x)) || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))
     // Read from Shopify 100 at a time (audit, 22 Dec 2026: one by one, a long list ran past the 120 s). The products being
     // changed now are still read one by one, right before the change.
     const inShop = await readFirstPrices(todo.filter((x) => !applyIds?.has(x.id) && !(x.status === "published" && quotes.get(quoteKey(x.store, x.source_url))?.status === "waiting")))
@@ -933,13 +945,10 @@ export async function PATCH(req: NextRequest) {
         const beforeQuote = !pq || pq.status === "waiting"
         // Quoted after the draft was made: it goes live at the quote price (28-32% COGS), never at the competitor-based
         // price (owner, 17 Dec 2026: "resync saleprice if we got the usadrop quote"). Within 28-32% = fine.
-        if (pq && pq.status === "quoted" && j.price != null) {
-          const qp = priceFromQuote(pq, await usdRates())
-          if (qp && Math.abs(j.price - qp.sale) >= 0.005) {
-            const pct = (qp.cogs / j.price) * 100
-            if (pct < 28 || pct > 32) throw new Error(`USAdrop quoted it: at ${j.price.toFixed(2)} the COGS is ${pct.toFixed(1)}%. Resync the sale price first (${qp.sale.toFixed(2)}, 28-32% COGS).`)
-          }
-        }
+        // Set here when Shopify has another price (owner, 24 Dec 2026: always repriced before it goes live).
+        const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
+        const right = pq?.status === "quoted" ? rightPrice(j.store, pid, pq, [], await usdRates()) : null
+        if (pq?.status === "quoted" && !right) throw new Error("USAdrop's quote has no usable price per item, so it stays a draft")
         const since = amsterdamDayStart()
         const count = liveToday(await db
           .from("listing_jobs")
@@ -948,15 +957,17 @@ export async function PATCH(req: NextRequest) {
           .gte("published_at", since))
         if (count >= PUBLISH_PER_DAY) throw new Error(`Already ${count} published today for ${j.store}. Drafting SOP: publish 10 a day; the rest stays as draft until tomorrow.`)
         // Google stores: never change more than 15% of the feed per day (GMC Health counter)
-        const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
         const room = await feedRoom(j.store, pid, "publish")
         if (!room.ok) throw new Error(room.error)
         const sizes = await fixDraftSizes(j.store, pid, j.after?.title || null)
         if (!sizes.ok) throw new Error(`Sizes couldn't be put in the store's format, so it stays a draft: ${sizes.msg}`)
+        const gid = `gid://shopify/Product/${pid}`
+        const priced = right ? await setRightPrice(j.store, pid, right, (await shopifyPrices(j.store, [gid]))[gid]).catch((x) => { throw new Error(`Not put live: ${errText(x)}`) }) : null
+        await fixDraftType(j.store, pid).catch(() => null)
         const channels = await publishInShopify(j.store, j.shopify_product_id)
         await logFeedChange({ store: j.store, product_id: pid, kind: "publish", old_value: "draft", new_value: "active", reason: "Listing workflow: published" })
         // Live in Shopify now: the save is tried twice (a failed one is put right by the next load's Shopify sync)
-        const live = { status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }
+        const live = { status: "published", published_at: now, error: null, ...(priced ? { price: priced.to } : {}), notes: `Published to: ${channels.join(", ")}${priced ? ` · ${pricedText(priced)}` : ""}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }
         return NextResponse.json(await update(live).catch(() => update(live)))
       }
       default:

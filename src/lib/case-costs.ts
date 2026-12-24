@@ -23,6 +23,7 @@ import { NextRequest } from "next/server"
 import { kickPnl } from "./pnl-refresh"
 import { isNewQuote } from "./sale-cap"
 import { dropDeletedQuotes } from "./deleted-quotes"
+import { kickDraftPrices } from "./draft-kick"
 import { addToQuoteSheet, importSheetQuotes, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { quotationText } from "./slack-words"
 import { liveQuoteRows } from "./live-quote-rows"
@@ -63,6 +64,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     try { revalidateTag("product-catalog"); revalidateTag("price-suggestions") } catch { /* outside a request */ }
     await kickPnl(new NextRequest(origin)).catch(() => null)
   }
+  if (sheetIn?.quoted.length) await kickDraftPrices(origin) // their new drafts get the quote price now (24 Dec 2026)
   // Products with a USAdrop price already (quote, order quote, invoice or agreed) never count as "no price yet"
   const priced = await loadUsadropPrices().catch(() => null)
   const pricedMap = priced && !priced.error ? priced.map : null

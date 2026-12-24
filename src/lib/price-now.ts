@@ -30,9 +30,10 @@ export function judgePrice(now: { min: number; max: number }, should: number, co
 // Product Actions, now or after its 7-day wait, or its running Price Ladder, which goes to the same quote price by itself.
 // advice = the answer of /api/price-suggestions; null = not read (yet), then nothing is said.
 export type PriceAdvice = { suggestions: PriceSuggestionInput[]; on_ladder: Who[]; not_ready?: string[] }
-export function fixPlace(p: { store: string; product_id: string; title: string; status: "live" | "draft"; draft: boolean }, advice: PriceAdvice | null, now = Date.now()): { label: string; href: string; tip: string } | null {
+export function fixPlace(p: { store: string; product_id: string; title: string; status: "live" | "draft"; draft: boolean; was_live?: boolean }, advice: PriceAdvice | null, now = Date.now()): { label: string; href: string; tip: string } | null {
   const actions = `/product-actions?store=${encodeURIComponent(p.store)}`
-  if (p.status === "draft") return p.draft ? { label: "In Product Actions", href: actions, tip: "Approve and apply sets the quote price; it stays a draft" } : null
+  if (p.status === "draft" && p.was_live) return { label: "Set when it goes live", href: "/product-launch", tip: "It was live before and is a draft now, so its price stays. It gets the quote price first if it goes live again" }
+  if (p.status === "draft") return p.draft ? { label: "Set by itself", href: actions, tip: "A new draft gets the quote price by itself within the hour. Until then it's in Product Actions too" } : null
   if (!advice) return null
   const me: Who = { store: p.store, name: p.title, ids: [p.product_id] }
   if (advice.on_ladder.some((l) => sameProduct(l, me))) return { label: "On its Price Ladder", href: "/price-ladder", tip: "It goes to the quote price by itself, one step per 7 days if orders hold" }

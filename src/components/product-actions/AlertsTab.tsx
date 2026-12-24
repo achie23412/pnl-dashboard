@@ -23,7 +23,7 @@ import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
 import { isRecrawl, isStockChange, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import type { SizeOutInput } from "@/lib/insights"
-import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -52,6 +52,7 @@ function shopifyLink(a: Alert) {
 const doneKey = alertDoneKey
 const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+const waitLabel = (w: WaitingPrice) => (w.ladder ? "Ladder step" : w.up ? "Raise price" : "Lower price")
 const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null)
 
 export function AlertsTab() {
@@ -199,8 +200,8 @@ export function AlertsTab() {
     if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Not a Google feed change (the chart sits on the product page), so it doesn't use the store's 15%."
     if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`
     if (ap.kind === "recheck") return "Re-check with Google: every flagged variant's page is opened on the live store first (must load, stay on the product, be in stock). Only if all work, the product is sent to Google again so it re-crawls the page (no price, title or photo change). If a page fails, nothing is sent and you see why."
-    if (ap.kind === "republish" && ap.dup_live) return "Goes LIVE: draft → active on every sales channel (Online Store, Google & YouTube…), read back from Shopify. The price stays as it is. Counts as 1 feed change."
-    if (ap.kind === "republish" && !(ap.new_price && ap.old_price)) return "Goes live again: draft → active. The price stays as it is. Counts as 1 feed change."
+    if (ap.kind === "republish" && ap.dup_live) return "Goes LIVE: draft → active on every sales channel (Online Store, Google & YouTube…), read back from Shopify. With a USAdrop price it gets the 28-32% COGS price first. Counts as 1 feed change."
+    if (ap.kind === "republish" && !(ap.new_price && ap.old_price)) return "Goes live again: draft → active. With a USAdrop price it gets the 28-32% COGS price first, else the price stays as it is. Counts as 1 feed change."
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -401,7 +402,12 @@ export function AlertsTab() {
         setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store)))])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
-        setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
+        const liveIds = new Set(li.map((l) => `${l.store}|${l.id}`))
+        const rowsW = waitingPrices(pr.suggestions || [], signOf)
+        const inRows = new Set(rowsW.map((w) => waitKey(w.store, w.product)))
+        setWaitingRows([...rowsW, ...waitingLadders(ld, signOf).filter((w) => !inRows.has(waitKey(w.store, w.product)))]
+          .filter((w) => liveNow.has(waitKey(w.store, w.product)) || liveIds.has(`${w.store}|${w.product_id}`) || !li.some((l) => l.store === w.store))
+          .sort((x, y) => x.ready.localeCompare(y.ready)))
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         // Stores without price advice now (ad spend not read); incomplete sales have their own line
         const noPrices = (pr.not_ready || []).filter((s) => !incomplete.has(s)).map((s) => `prices of ${storeLabel(s)}`)
@@ -794,16 +800,16 @@ export function AlertsTab() {
                           </BatchSection>
                         )}
                         {waitingHere.length > 0 && (
-                          <BatchSection tone="var(--text-muted)" title="Waiting" sub="7 days after the last price change, then in To apply by itself" n={waitingHere.length} closed={waitingHere.length > 8}>
+                          <BatchSection tone="var(--text-muted)" title="Waiting" sub="by itself, 7 days after the last price change" n={waitingHere.length} closed={waitingHere.length > 8}>
                             {waitingHere.map((w, i) => (
                               <li key={`w-${w.product}`} className="todo-row flex items-center gap-2.5 min-h-[38px] text-[13px]" title={w.why}>
                                 <span className="w-[18px] shrink-0" />
                                 <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
                                 <span className="min-w-0 flex-1 max-sm:py-1.5" style={{ color: "var(--text)" }}>
                                   <span className="block truncate">{w.product}</span>
-                                  <span className="block sm:hidden text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{w.up ? "Raise price" : "Lower price"} {w.change}</span>
+                                  <span className="block sm:hidden text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{waitLabel(w)} {w.change}</span>
                                 </span>
-                                <span className="shrink-0 text-[12px] tabular-nums max-sm:hidden" style={{ color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"} {w.change}</span>
+                                <span className="shrink-0 text-[12px] tabular-nums max-sm:hidden" style={{ color: "var(--text-muted)" }}>{waitLabel(w)} {w.change}</span>
                                 <span className="shrink-0 text-[12px] tabular-nums" style={{ color: "var(--text-dim)" }} title={new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}>from {new Date(w.ready).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}</span>
                               </li>
                             ))}

@@ -93,15 +93,15 @@ test("drafts with a wrong price are listed with the quote price; right ones and 
   world(drafts)
   const { items, errors } = await draftPriceFixes()
   assert.deepEqual(errors, [])
-  assert.deepEqual(items.map((i) => [i.product_id, i.now, i.price, i.label, i.was_live]), [["1", 64.95, 34.95, "too high", false], ["4", 74.95, 109.95, "too low", true], ["5", 54.95, 54.95, "sizes differ", false]])
+  assert.deepEqual(items.map((i) => [i.product_id, i.now, i.price, i.label, i.was_live]), [["1", 64.95, 34.95, "too high", false], ["5", 54.95, 54.95, "sizes differ", false]])
 })
 
 test("a draft's price is an item to approve that takes nothing of the 15% and stays open until its price is right", async () => {
   world(drafts)
   const list = draftPriceAlerts((await draftPriceFixes()).items, (s) => (s === CC ? "£" : "$"))
-  assert.deepEqual(list.map((a) => a.issue), ["Draft price £64.95 → £34.95", "Draft price $74.95 → $109.95", "Draft price £54.95 – £59.95 → £54.95"])
+  assert.deepEqual(list.map((a) => a.issue), ["Draft price £64.95 → £34.95", "Draft price £54.95 – £59.95 → £54.95"])
   assert.ok(list.every((a) => a.label === a.issue)) // old and new price on the row itself
-  assert.match(list[1].why[1], /doesn't go live again/)
+  assert.match(list[0].fix, /by itself within the hour/)
   assert.ok(list.every((a) => actionOf(a) === "draft_price" && batchNeeded(a)))
   // A full room: the price of a live product waits, the draft doesn't, and it takes no place
   const raise = priceAlerts([{ product_name: "Live one", store: CC, product_ids: ["9"], current_price: 50, suggested_price: 54.95, change_pct: 9.9, rule: "r", rule_id: "no_sales", reason: "", priority: "high", cooldown_until: null, metrics: { roas: 0, be_roas: null, units_sold: 0, ad_spend: 0, margin_pct: 50 } }], () => "£")
@@ -149,6 +149,7 @@ test("Ready for Quotation says where a wrong price is fixed", () => {
   assert.equal(at({ suggestions: [], on_ladder: [] }), "Not in Product Actions")
   assert.equal(at({ suggestions: [], on_ladder: [], not_ready: [WF] }), undefined)
   assert.equal(at(null), undefined) // not read yet: nothing said
-  assert.equal(at(null, { status: "draft", draft: true }), "In Product Actions")
+  assert.equal(at(null, { status: "draft", draft: true }), "Set by itself")
+  assert.equal(at(null, { status: "draft", draft: true, was_live: true }), "Set when it goes live")
   assert.equal(at(null, { status: "draft" }), undefined)
 })

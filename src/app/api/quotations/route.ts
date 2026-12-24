@@ -8,6 +8,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
 import { kickPnl } from "@/lib/pnl-refresh"
+import { kickDraftPrices } from "@/lib/draft-kick"
 import { cleanPrices, STORE_MARKET, loadQuotes, saveQuoteChanges, quoteBase, quoteKey, linkKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { ourPricesNow } from "@/lib/our-prices"
@@ -132,7 +133,8 @@ export async function POST(req: NextRequest) {
     let cogsError: string | undefined
     const cogs = await quoteCogsForListings(items).catch((e) => { cogsError = e instanceof Error ? e.message : String(e); return 0 })
     revalidateTag("price-suggestions") // also when the product has a billed price already: the price rules use the quote
-    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); await kickPnl(req) }
+    // Its new draft gets the quote price now, not at the next hourly run (owner, 24 Dec 2026)
+    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); await Promise.all([kickPnl(req), kickDraftPrices(req.nextUrl.origin)]) }
     return NextResponse.json({ ok: true, cogs, ...(cogsError ? { cogs_error: cogsError } : {}) })
   }
 
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
     try {
       const r = await applyQuoteAnswers(rows, role === "supplier" ? "USAdrop (Excel import)" : "owner (Excel import)", dry)
       if (!dry && (r.quoted.length || r.no_stock.length || r.live.length || r.countries.length)) {
-        clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req)
+        clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await Promise.all([kickPnl(req), r.quoted.length ? kickDraftPrices(req.nextUrl.origin) : null])
         await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
       }
       return NextResponse.json({ ok: true, dry, ...r })
@@ -231,6 +233,7 @@ export async function POST(req: NextRequest) {
       const r = await importSheetQuotes()
       if (r.quoted.length || r.no_stock.length) revalidateTag("price-suggestions")
       if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
+      if (r.quoted.length) await kickDraftPrices(req.nextUrl.origin)
       return NextResponse.json({ ok: true, ...r })
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

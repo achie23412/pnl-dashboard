@@ -188,6 +188,11 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      // Google ladders: COGS % on the cost their steps go by (USAdrop's quote, also when they billed another price first)
+      const rulePct = googleNotes?.get(ladder.id)?.cogs_pct
+      const ruleCogs = rulePct && hit?.price ? (rulePct / 100) * hit.price : null
+      const pctOf = (price: number) => Math.round((ruleCogs! / price) * 1000) / 10
+
       const maxDrop = (ladder.max_drop_pct as number) || 15
       let canAdvance = false
       let advanceReason = ""
@@ -225,9 +230,9 @@ export async function GET(req: NextRequest) {
         is_last: isLast,
         total_steps: steps.length,
         cogs_usd: cogs,
-        cogs_pct_current: cogsPct(ladder.store as string, currentPrice, cogs),
-        cogs_pct_next: nextPrice ? cogsPct(ladder.store as string, nextPrice, cogs) : null,
-        cogs_estimated: cogs == null,
+        cogs_pct_current: ruleCogs ? pctOf(currentPrice) : cogsPct(ladder.store as string, currentPrice, cogs),
+        cogs_pct_next: nextPrice ? (ruleCogs ? pctOf(nextPrice) : cogsPct(ladder.store as string, nextPrice, cogs)) : null,
+        cogs_estimated: !ruleCogs && cogs == null,
         days_on_step: stepDays,
         current_orders_day: check?.this_step_orders_day ?? null,
         last_step_orders_day: check?.prev_step_orders_day ?? null,
@@ -236,6 +241,11 @@ export async function GET(req: NextRequest) {
         max_drop_pct: maxDrop,
         can_advance: canAdvance,
         advance_reason: advanceReason,
+        // Orders were read and dropped too much: it doesn't go by itself, so it's a fix on Product Actions (owner, 24 Dec 2026)
+        orders_dropped: ladder.status === "active" && !isLast && !googleNotes?.get(ladder.id)?.hold && check?.status === "wait" && check.change_pct != null,
+        // Under 7 days on this price: the morning run (07:45 Amsterdam) that checks the orders and makes the step
+        ready_at: ladder.status === "active" && !isLast && !unread && !googleNotes?.get(ladder.id)?.hold && currentStep >= 1 && stepDays < LADDER_MIN_DAYS
+          ? new Date(Date.parse(stepStart.slice(0, 10) + "T06:45:00Z") + (LADDER_MIN_DAYS + 1) * 86400000).toISOString() : null,
         ...(nextPrice && ladder.status === "active" ? (() => {
           const m = live.get(ladder.store as string)
           return compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, nextPrice, SIGN[STORE_CURRENCY[ladder.store as string] || "EUR"] || "", hit?.price)

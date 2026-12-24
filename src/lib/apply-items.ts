@@ -29,6 +29,7 @@ import { stepAllowed } from "@/lib/sale-cap"
 import { RECHECK_CODES, RIGHT_NUMBER, SEASON_RULE, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON, TYPE_REASON } from "@/lib/backcheck-rules"
 import { typeFix, typeFromTitle } from "@/lib/product-type"
+import { fixDraftType, priceBeforeLive, pricedText, type Priced } from "@/lib/draft-finish"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
@@ -169,8 +170,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
   }
 
-  // Back live (drafted while still selling): the 30% COGS price first when there is one, then status → active.
-  // Google stores go through requestChanges, so the 15%/20% feed rule counts the publish (and the price change).
+  // Back live (drafted while still selling): USAdrop's 28-32% COGS price first when there is one, then status → active.
+  // Google stores go through requestChanges, so the 15%/20% feed rule counts the publish.
   // A bestseller duplicate that was made as a draft → live on every channel (owner, 16 Dec 2026), read back
   if (it.kind === "republish" && it.dup_live) {
     const pid = ids[0]
@@ -184,11 +185,15 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     }
     const sz = await fixDraftSizes(it.store, pid, it.product || null, true)
     if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
+    let priced: Priced | null = null
+    if (google) {
+      try { priced = await priceBeforeLive(it.store, pid) } catch (e) { return { id: it.id, ok: false, status: "failed", msg: `Not put live: ${errText(e)}` } }
+    }
     await publishInShopify(it.store, gid)
     const st = await liveState(it.store, gid)
     if (st.status !== "ACTIVE" || !st.channels.length) return { id: it.id, ok: false, status: "failed", msg: `Read back: ${st.status.toLowerCase()}, on ${st.channels.length} channels` }
     await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "publish", old_value: "draft", new_value: "active", reason: "Product Actions: duplicate put live" }, BY).catch(() => {})
-    return { id: it.id, ok: true, status: "applied", msg: `Live on ${st.channels.join(", ")}` }
+    return { id: it.id, ok: true, status: "applied", msg: `${priced ? `P${pricedText(priced).slice(1)} · l` : "L"}ive on ${st.channels.join(", ")}` }
   }
   if (it.kind === "republish") {
     const pid = ids[0]
@@ -196,30 +201,26 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     // Wrong sizes are put right while it is still a draft (19 Dec 2026): no extra feed change, never live with them again
     const sz = await fixDraftSizes(it.store, pid, it.product || null, true)
     if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
-    const oldP = Number(it.old_price), newP = Number(it.new_price)
-    if (oldP > 0 && newP > 0) {
-      const wait = await waitCheck({ store: it.store, name: it.product || "", ids: [pid] }, newP, false)
-      if (wait.stop) return { id: it.id, ok: false, status: "failed", msg: wait.stop }
-      if (google) {
-        const room = await feedRoom(it.store, pid, "price", "target")
-        if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
-      }
-      const log = () => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Back live: ${it.rule || it.rule_id}` }, BY)
-      note = await setPriceLogged(it.store, pid, oldP, newP, log)
-      if (google) await log() // straight after Shopify has it (audit, 20 Dec 2026)
-      note += await savePrice(ctx, { product_name: it.product, store: it.store, product_id: pid, price_live: true, repeat: wait.repeat, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
+    // USAdrop priced it: the 28-32% COGS price first, in one change and whatever the page showed (owner, 24 Dec 2026: "if we
+    // have usadrop quote we always need to reprice the product before putting it live"). It is still a draft, so there are no
+    // steps, no 7-day wait and no feed change for the price; the going live is the one feed change.
+    if (google) {
+      let priced: Priced | null
+      try { priced = await priceBeforeLive(it.store, pid) } catch (e) { return { id: it.id, ok: false, status: "failed", msg: `Not put live: ${errText(e)}` } }
+      if (priced) note = `P${pricedText(priced).slice(1)}${await savePrice(ctx, { product_name: it.product, store: it.store, product_id: pid, price_live: true, old_price: priced.from, new_price: priced.to, change_pct: Math.round(((priced.to - priced.from) / priced.from) * 1000) / 10, rule: "back_live" })}`
+      await fixDraftType(it.store, pid).catch(() => null)
     }
     if (google) {
       const r = await requestChanges([{ store: it.store, product_id: pid, title: it.product, kind: "publish" as const, reason: "Product Actions: back live (drafted while selling)" }], BY)
       const bad = r.find((x) => x.status === "failed")
-      if (bad) return { id: it.id, ok: false, status: "failed", msg: `${newP > 0 ? `Price ${oldP} → ${newP} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
-      if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
-      if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again: already queued, goes when there is feed room` }
+      if (bad) return { id: it.id, ok: false, status: "failed", msg: `${note ? `${note} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
+      if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${note ? `${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
+      if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: `${note ? `${note}; ` : ""}live again: already queued, goes when there is feed room` }
     } else {
       // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
       await publishEverywhere(it.store, pid)
     }
-    return { id: it.id, ok: true, status: "applied", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note} · ` : ""}live again` }
+    return { id: it.id, ok: true, status: "applied", msg: `${note ? `${note} · ` : ""}live again` }
   }
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
