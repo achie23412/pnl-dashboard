@@ -83,6 +83,22 @@ export const oldAddressPatch = (c: C, tracking: string, at = new Date().toISOStr
 export const earlyPatch = (c: C, tracking: string, at = new Date().toISOString()): Patch =>
   ({ status: "waiting_cs", note: "shipped before the address was checked", set: { Tracking: tracking }, ...(withAngel(c) ? { line: shippedLine(c, tracking) } : {}), data: { shipped_unchecked: at } })
 
+// ---- NOT SHIPPED (owner, 24 Dec 2026: "all these message tag angel in them that she needs to email the customer do this
+// directly when sending the message"): the message itself tags Angel, once, no reminder. Only what is a fact: no reason and
+// no date. Gone once the customer is emailed, the tracking is there, or it waits for something else (stock, address). On day 7
+// ("refund the customer") it stays: an order that waited long for its quote is first posted then.
+const EMAIL_LATE = 'please email the customer today that the order hasn\'t shipped yet. Reply "emailed" here when it\'s done.'
+export const EMAIL_LATE_LINE = `${AT_ANGEL} ${EMAIL_LATE}`
+export const lateLine = (c: C): string | null =>
+  withAngel(c) && !contacted(c) && !field(c, "Tracking") && (c.status === "waiting_supplier" || c.status === "checking" || String(c.data.note || "").startsWith("day 7")) ? EMAIL_LATE : null
+// Angel's answer to it. "Done" only counts from Angel, as the whole message
+const DONE_WORDS = /^(?:(?:ok(?:ay)?|yes|all)[\s,]+)*(?:done|sent|(?:e-?mail|message)\s+(?:is\s+)?sent)(?:\s+(?:it|now|today|already))*$/i
+export const saysDone = (text: string): boolean => !text.includes("?") && DONE_WORDS.test(text.replace(/<[@!#][^>]*>|:[a-z0-9_+-]+:/gi, " ").replace(/[^A-Za-z\s,-]/g, " ").replace(/\s+/g, " ").trim())
+// "Emailed, and they want to cancel": there is more in it than "emailed", so a person reads it too
+export const saysMore = (text: string): boolean => /\b(?:cancel|refund|want|repl[yi]|answer|sa(?:id|ys)|ask|address|instead|change)/i.test(text)
+// Somebody of our team already asked Angel in that thread
+export const angelAsked = (c: Pick<Case, "history">): boolean => (c.history || []).some((h) => h.by === "team" && h.text.includes(AT_ANGEL))
+
 // Orders on hold for their address ("<store>|<order number>"): no NOT SHIPPED message and no "Please ship today" for them
 // (5 Lumé orders got both, 13–24 Dec 2026), until 3 days after we said they can ship: the normal time to ship.
 export const orderKey = (store: string | null, order: string | null) => `${store}|${String(order || "").replace(/\D/g, "")}`

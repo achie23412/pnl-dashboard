@@ -26,7 +26,7 @@ import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
-import { ANGEL, addressEmailed, addressGo, addressLines, orderKey } from "./address-rules"
+import { ANGEL, addressEmailed, addressGo, addressLines, lateLine, orderKey, saysDone, saysMore } from "./address-rules"
 import { answeredSince, chinaDayHours, inChinaDay, mayStillShip, askAgain, ONE_A_DAY } from "./slack-nudge"
 export { ANGEL }
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
@@ -148,6 +148,9 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !(c.kind === "qc" && f.v === "0") && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
   // Address problem: what the supplier and Angel do now (address-rules.ts); nothing once it is closed
   if (c.kind === "address" && !CLOSED.includes(c.status)) for (const [who, text] of addressLines(c)) lines.push(`${who}: ${text}`)
+  // Not shipped: Angel emails the customer
+  const late = c.kind === "not_shipped" ? lateLine(c) : null
+  if (late) lines.push(`Angel: ${late}`)
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
   if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push(ANSWER)
   // Slack shows "#120684" (6 digits = a hex colour) with a colour swatch: order numbers go without "#" in Slack
@@ -159,9 +162,10 @@ const ANSWER = ANSWER_LINE
 // sent"). Only in what is sent: the saved text (data.rendered) stays without the tags, so this edits no message by itself.
 // A new post pings them; an edit keeps the tags visible without a second ping.
 // An address problem has a line for the supplier and one for Angel (owner, 24 Dec 2026: "these should tag angel"): their
-// names become the tags there, and nobody is tagged twice.
+// names become the tags there, and nobody is tagged twice. NOT SHIPPED has the line for Angel too.
 export function slackText(c: Pick<Case, "supplier"> & Partial<Pick<Case, "kind">>, text: string): string {
-  const t = c.kind === "address" ? text.replace(/^(?:USAdrop|ShipGoods): /m, `${tagSupplier(c.supplier)} `).replace(/^Angel: /m, `<@${ANGEL}> `) : text
+  const angel = c.kind === "address" || c.kind === "not_shipped" ? text.replace(/^Angel: /m, `<@${ANGEL}> `) : text
+  const t = c.kind === "address" ? angel.replace(/^(?:USAdrop|ShipGoods): /m, `${tagSupplier(c.supplier)} `) : angel
   return withTags(t, SUPPLIER_CONTACTS[c.supplier].filter((u) => !t.includes(`<@${u}>`)).map((u) => `<@${u}>`).join(" "))
 }
 
@@ -685,7 +689,9 @@ export async function knowPeople(msgs: Writer[]): Promise<{ learned: number; err
   return { learned, error }
 }
 
-type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string; count?: number }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
+// "The customer is emailed" on a NOT SHIPPED message (address-rules.ts)
+const EMAILED: Patch = { set: { "Customer contacted": "Yes" } }
+type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string; count?: number; users?: string[] }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
 const DONE = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
 
 // What a reply means for each kind. Returns the patch (or null = free text, needs a look)
@@ -695,6 +701,8 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
   const set: Record<string, string> = {}
   switch (c.kind) {
     case "not_shipped": {
+      // Angel emailed the customer: the supplier still has to ship it, so nothing else changes
+      if (!fromSupplier && addressAnswer(String(r.full || r.raw || ""), c.order_number)?.emailed) return { ...EMAILED, by }
       if (r.problem && /stock/i.test(r.problem)) return { set: { Problem: r.problem }, status: "waiting_cs", note: "out of stock: offer another size/colour or refund", by }
       if (r.tracking && r.tracking !== "-") return { set: { Tracking: r.tracking }, status: "checking", note: "tracking sent, checking Shopify", by }
       if (r.ship_date) return { set: { "Ship date": r.ship_date }, status: "checking", note: `ships ${r.ship_date}`, by }
@@ -923,7 +931,8 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
     }
     const stock = cur.kind === "stock"
     // Out of stock reads the message itself: the word list turns ":white_check_mark:" into the word "check"
-    const p = applyReplyTo(cur, stock ? { raw: m.text || "" } : { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || ""), full: m.text || "" }, fromSupplier, m.files, at)
+    const done = m.user === ANGEL && cur.kind === "not_shipped" && !!lateLine(cur) && saysDone(m.text || "")
+    const p = done ? { ...EMAILED } : applyReplyTo(cur, stock ? { raw: m.text || "" } : { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || ""), full: m.text || "" }, fromSupplier, m.files, at)
     // "only size M" and right after it "Yes": the first one still has to be read, so the yes doesn't take it off the list
     const twoInOne = stock && cur.needs_look && !!cur.data.last_reply_at && Date.parse(at) - Date.parse(String(cur.data.last_reply_at)) < 3_600_000
     const who = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
@@ -932,7 +941,8 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
       by: who,
       log: `${who}: ${(m.text || (m.files?.length ? `${m.files.length} file(s)` : "")).slice(0, 400)}`,
       // Out of stock: "ok, thanks" after an answer nobody could read doesn't take that answer off Keano's list
-      ...(!p ? { needs_look: true } : stock && fromSupplier && (!p.status || (twoInOne && p.data?.back_at)) ? {} : { needs_look: false }),
+      // Not shipped: "emailed" says nothing about the supplier's answer above it, so that one stays on the list
+      ...(!p ? { needs_look: true } : cur.kind === "not_shipped" && p.set?.["Customer contacted"] ? (saysMore(m.text || "") ? { needs_look: true } : {}) : stock && fromSupplier && (!p.status || (twoInOne && p.data?.back_at)) ? {} : { needs_look: false }),
       // Not clear, on a message that was closed already: open again, or nobody sees it
       ...(!p && stock ? { data: { on_error: null }, ...(cur.closed_at ? { status: "checking" as const } : {}) } : {}),
       ...(fromSupplier ? { supplier_replied_at: at, overdue: false } : {}),
@@ -946,7 +956,10 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   const used = ticksUsed(cur.data.tick_used, ticks, cur.history)
   const tick = tickStep(ticks, used, !!cur.closed_at)
   // Out of stock: a tick doesn't say if it's back or still out, so it never closes or changes that case
-  if (tick.close && cur.kind !== "stock") { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
+  // Not shipped, Angel still has to email the customer: Angel's ✅ means "emailed", not that the order shipped
+  const angelTick = !!root && cur.kind === "not_shipped" && !!lateLine(cur) && (root.reactions || []).some((r) => DONE.includes(r.name) && (r.users || []).includes(ANGEL))
+  if (tick.close && angelTick) { cur = await patchCase(cur, { ...EMAILED, data: { tick_used: tick.used }, by: "Slack tick", log: "customer emailed (Angel's tick)" }); changed = true }
+  else if (tick.close && cur.kind !== "stock") { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
   else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }

@@ -26,7 +26,7 @@ import { loadOrderQuotes } from "./usadrop-order-quotes"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
-import { addressEmailed, addressShipped, askedSince, earlyPatch, oldAddressPatch, orderKey, ordersOnHold, remindAngel, withAngel, ANSWERED_LINE, REMIND_LINE } from "./address-rules"
+import { addressEmailed, addressShipped, askedSince, earlyPatch, oldAddressPatch, orderKey, ordersOnHold, remindAngel, withAngel, angelAsked, ANSWERED_LINE, EMAIL_LATE_LINE, REMIND_LINE } from "./address-rules"
 import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines } from "./case-rules"
 import { cogClaims } from "./refund-cog"
 import { shipgoodsBills } from "./refund-cancel"
@@ -96,12 +96,16 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
         const r = await openCase({
           kind: "not_shipped", key, supplier: s, store: o.store, order_number: o.order, title: orderTitle(o.order, o.store, "Not shipped"),
           fields: [{ k: "Order date", v: day(o.created_at) }, { k: "Days waiting", v: String(Math.floor(o.hours / 24)) }, ...(o.product ? [{ k: "Product", v: o.product }] : []), ...(o.price ? [{ k: "Price", v: o.price }] : []), { k: "Action required", v: `${SUPPLIER_NAME[s]}, send the ship date or the tracking` }],
-          data: { base_at: o.created_at, links: { shopify: adminUrl(o.store, o.id) || "" }, ...(waitsForQuote.has(orderKey(o.store, o.order)) ? { dashboard_only: true, wait_quote: true } : {}) },
+          data: { angel: true, base_at: o.created_at, links: { shopify: adminUrl(o.store, o.id) || "" }, ...(waitsForQuote.has(orderKey(o.store, o.order)) ? { dashboard_only: true, wait_quote: true } : {}) },
         })
         if (r.created) opened++
         // Quoted a day ago and still not shipped: now it is posted, without the Day 5 reminder right behind it
         if (!r.created && !r.case.closed_at && r.case.data.wait_quote && !waitsForQuote.has(orderKey(o.store, o.order))) {
           r.case = await patchCase(r.case, { data: { wait_quote: undefined, dashboard_only: undefined }, reminders: 1, log: "quoted, but not shipped: posted in Slack" })
+        }
+        // Posted before Angel was tagged in the message itself: an edit pings nobody, so one line in the thread
+        if (o.hours < 168 && !r.case.closed_at && !withAngel(r.case) && r.case.status === "waiting_supplier") {
+          r.case = await patchCase(r.case, { data: { angel: true }, ...(r.case.ts && !angelAsked(r.case) ? { line: EMAIL_LATE_LINE, log: "Angel asked to email the customer" } : {}) })
         }
         // Day 7 (SA-SCM-01: never unfulfilled > 7 days): customer service decides, refund
         if (o.hours >= 168 && r.case.status === "waiting_supplier") await patchCase(r.case, { status: "waiting_cs", note: "day 7: refund the customer (7-day rule)" })
