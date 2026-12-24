@@ -120,3 +120,10 @@ export function refundedLines<L extends { title: string; variant_title?: string 
   const byTitle = exact.length ? exact : lines.filter((l) => names.some((n) => n === l.title.toLowerCase() || n.startsWith(`${l.title.toLowerCase()} (`)))
   return byTitle.length ? byTitle : lines
 }
+
+// What the old supplier still has of an order: bills are negative amounts, refunds positive. Susan & Allen's #51021 is
+// 1021 there, so a shorter number is compared with the same number of last digits (as in slack-words.ts supplierByNumber)
+export function stillBilled(rows: { store: string; order: string; amount: number }[], store: string, order: string): number {
+  const n = order.replace(/\D/g, "")
+  return Math.round(-rows.filter((r) => { const o = r.order.replace(/\D/g, ""); return r.store === store && !!o && (o === n || (n.length === 5 && o.length === 4 && n.endsWith(o))) }).reduce((s, r) => s + (Number.isFinite(r.amount) ? r.amount : 0), 0) * 100) / 100 || 0
+}

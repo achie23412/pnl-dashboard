@@ -31,6 +31,7 @@ const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; s
 // Time budget of one run (Vercel stops it at 300 s): the optional steps only start before 200 s, Slack stops at 270 s
 const OPTIONAL_BEFORE_MS = 200_000
 const PUSH_UNTIL_MS = 270_000
+const AI_UNTIL_MS = 150_000 // no new question to Claude after this; the word list always runs
 const STOCK_UNTIL_MS = 170_000 // no new out-of-stock change is started after this, so the messages still go out
 
 // One quick run at a time (audit, 20 Dec 2026): the 15-minute run, the 2-hourly crons and "Run now" overlapped and
@@ -88,6 +89,9 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
       await sleep(1100)
     }
   }
+  // Answers nobody understood yet: a clear one changes its case by itself, the rest asks Right / Wrong. Before the
+  // deadlines (no reminder over an answer), and never skipped: as an optional step it was, in runs over 200 s (24 Dec 2026)
+  const aiRead = await aiReadUnclear(startedAt + AI_UNTIL_MS).catch(err)
   // 2) Deadlines (each case read again right before: tickDeadlines)
   const hol = await loadHolidays()
   let ticked = 0
@@ -124,7 +128,6 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const slackCosts = left() ? await backfillSlackCosts().catch(err) : skip
   const asks = left() ? await findAsks().catch(err) : skip // questions in Slack that wait for our answer → To-do (reading only)
   const costWeek = left() ? await syncCostWeek().catch(err) : skip // the weekly HIGH COST message (Monday) and its numbered answers
-  const aiRead = left() ? await aiReadUnclear().catch(err) : skip // Claude reads answers the word list couldn't: a suggestion, nothing changes
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip

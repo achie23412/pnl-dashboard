@@ -135,7 +135,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13.5px] font-medium" style={{ color: "var(--text)" }}>{c.title}</span>
                   <Badge tone={c.overdue ? "red" : US.has(c.status) ? "amber" : c.closed_at ? "green" : "blue"}>{cap(r.labels[c.status] || c.status)}</Badge>
-                  {c.needs_look && <Badge tone="blue">Reply to read</Badge>}
+                  {c.needs_look && !(c.data.customer_late && !c.data.replied_at && (!c.data.ai || c.data.ai.decided)) && <Badge tone="blue">Reply to read</Badge>}
                   {!c.ts && !c.closed_at && <Badge tone="grey">Not in Slack yet</Badge>}
                   <span className="ml-auto flex gap-2">
                     {slackUrl(c) && <a href={slackUrl(c)!} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Slack</a>}
@@ -149,7 +149,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                 </div>
                 {c.history.length > 1 && <div className="mt-1 text-[11.5px] [overflow-wrap:anywhere]" style={{ color: "var(--text-dim)" }}>Last: {c.history[c.history.length - 1].by}: {c.history[c.history.length - 1].text.slice(0, 200)}</div>}
                 {c.data.ai && !c.data.ai.decided && !c.closed_at && (
-                  // Claude's reading of an answer the word list missed (ai-read.ts): nothing changes before Right / Wrong
+                  // An answer that isn't clear enough to apply by itself (ai-read.ts): nothing changes before Right / Wrong
                   <div className="mt-2 callout text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1.5 [overflow-wrap:anywhere]" title={`The supplier wrote: ${c.data.ai.msg}`}>
                     <span className="min-w-0 flex-1" style={{ color: "var(--text-muted)" }}>
                       <span style={{ color: "var(--text-dim)" }}>Claude reads:</span> <span style={{ color: "var(--text)" }}>{c.data.ai.meaning}</span>

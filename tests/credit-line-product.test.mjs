@@ -23,7 +23,9 @@ fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_ID: "x" })
 fake("@/lib/address-slack", { shopifyAddressErrors: none })
 fake("@/lib/dispute-comms", { addressCaseComms: none })
 fake("@/lib/supplier-cancels", { markSupplierCancelled: none })
-for (const [name, names] of Object.entries({ shipgoods: ["fetchOrderCostItems", "mapStoreName"], "seventeen-track": ["carrierTracks", "has17track"], "usadrop-cogs": ["usadropOrderCosts", "fetchUsadropQuotes", "usadropQuoteForHandle"] })) fake(`@/lib/${name}`, Object.fromEntries(names.map((n) => [n, none])))
+for (const [name, names] of Object.entries({ "seventeen-track": ["carrierTracks", "has17track"], "usadrop-cogs": ["usadropOrderCosts", "fetchUsadropQuotes", "usadropQuoteForHandle"] })) fake(`@/lib/${name}`, Object.fromEntries(names.map((n) => [n, none])))
+const sg = { bills: [], down: false }
+fake("@/lib/shipgoods", { fetchOrderCostItems: async () => { if (sg.down) throw new Error("HTTP 429"); return sg.bills }, mapStoreName: (s) => s })
 const supplier = { invoices: [] }
 globalThis.fetch = async () => Response.json(supplier)
 const { syncCreditCases } = await import("../src/lib/case-sources.ts")
@@ -103,7 +105,15 @@ test("a refunded order the supplier cancelled, also when it had shipped: asked b
   assert.equal(again.lines.length, 1)
   // ShipGoods: their own bill for the order, like every refund line
   shop.order = { id: 1, name: "#120510", line_items: [pair] }
-  assert.deepEqual((await run([c(120510, { supplier: "shipgoods", store: "LUMEGLASSES", title: "Order #120510 (Lumé) — Cancel" })])).lines, ["#120510 (Lumé), Chromen black/silver: cancelled, customer refunded. Credit what you billed for this order"])
+  const lume = () => run([c(120510, { supplier: "shipgoods", store: "LUMEGLASSES", title: "Order #120510 (Lumé) — Cancel" })])
+  const row = (amount) => ({ store_name: "LUMEGLASSES", order_id_in_shop: "120510", amount })
+  sg.bills = [row(-14.2), { ...row(-9), order_id_in_shop: "120511" }]
+  assert.deepEqual((await lume()).lines, ["#120510 (Lumé), Chromen black/silver: cancelled, customer refunded. Credit what you billed for this order"])
+  // Never billed, or already given back ("we did not charge for it", 24 Dec 2026): nothing to ask. Bills not readable: said, and asked again next run
+  sg.bills = []; assert.deepEqual((await lume()).lines, [])
+  sg.bills = [row(-14.2), row(14.2)]; assert.deepEqual((await lume()).lines, [])
+  sg.down = true; const down = await lume(); sg.down = false
+  assert.deepEqual([down.lines, down.errors], [[], ["ShipGoods bills of cancelled orders: HTTP 429"]])
 })
 
 test("one order = its whole cost asked back once: the cancel wins, and an earlier message counts", () => {

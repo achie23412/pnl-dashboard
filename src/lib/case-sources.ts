@@ -27,7 +27,7 @@ import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
 import { addressEmailed, addressShipped, askedSince, earlyPatch, oldAddressPatch, orderKey, ordersOnHold, remindAngel, withAngel, ANSWERED_LINE, REMIND_LINE } from "./address-rules"
-import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines, stillBilled } from "./case-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -635,8 +635,17 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       items.usadrop.push({ key, order: `${c.store}|${digits(c.order_number)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(o.store)})${named(o.lines)}: cancelled, customer refunded, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
     }
   } catch (e) { errors.push(`USAdrop refunded orders: ${e instanceof Error ? e.message : String(e)}`) }
+  // Cancelled at the old supplier: what they billed minus what they gave back, from their own data. Nothing left = no line
+  // ("we did not charge for it", 24 Dec 2026: true for 4 orders, and the 5th was refunded on 21 Dec). Their data not
+  // readable = no line this run, and the next run asks again.
+  const sgCog = cog.filter((x) => x.supplier === "shipgoods")
+  const sgOpen = new Set<number>()
+  if (sgCog.length) try {
+    const bills = await fetchOrderCostItems(new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10))
+    for (const c of sgCog) if (stillBilled(bills.map((b) => ({ store: mapStoreName(b.store_name || ""), order: String(b.order_id_in_shop || ""), amount: Number(b.amount) })), c.store!, c.order_number!) > 0.5) sgOpen.add(c.id)
+  } catch (e) { errors.push(`ShipGoods bills of cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
-  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"])), ...cog.filter((x) => x.supplier === "shipgoods")]) {
+  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"])), ...sgCog.filter((x) => sgOpen.has(x.id))]) {
     if (!c.data.credit || !c.order_number || !c.store) continue
     const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.kind === "change" ? "cancelled" : c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
     const key = `refund:${c.id}`

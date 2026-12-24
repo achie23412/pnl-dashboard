@@ -103,17 +103,22 @@ export const PARCEL_REMINDER = "Please answer: this order needs to be cancelled 
 // invoice (case-sources.ts), and that is checked against the next invoice. Not agreed = Keano decides, it never just closes.
 const CANT = /\b(can'?t|can\s?not|couldn'?t|could not|unable to|not able to|impossible to|too late to)\s+(be\s+|still\s+)?(stop|intercept|cancel|recall|return|(get|call)\s+(it|them|this|the\s+(parcel|package|order))?\s*back)|\bnot possible\b|\btoo late\b/i
 const NO_COG = /\b(can'?t|can\s?not|couldn'?t|could not|unable to|not able to|won'?t|will not)\s+(\w+\s+){0,3}(refund|credit)|\bno\s+(cogs?\s+|cost\s+)?(refund|credit)\b/i
+const NEVER_CHARGED = /\b(?:did\s*n[o']t|didn'?t|never|not|was\s?n'?t)\s+(?:been\s+|be\s+)?(?:charged?|billed?)\b/i
 const confirmed = (c: Pick<Case, "fields">) => c.fields.find((f) => f.k === "Supplier confirmed")?.v || ""
 // A tick in Slack counts as "done" too, unless they said no
 export const cogAgreed = (c: Pick<Case, "kind" | "data" | "fields">) => c.kind === "change" && !!c.data.cog && !/^no\b/i.test(confirmed(c))
-export function refundedReply(c: Pick<Case, "kind" | "data">, r: Record<string, string>, fromSupplier: boolean, by: string): Patch | null | undefined {
+export function refundedReply(c: Pick<Case, "kind" | "data" | "fields">, r: Record<string, string>, fromSupplier: boolean, by: string): Patch | null | undefined {
   // Not one of these, or our own words ("can't they stop it?"): the normal rules
-  if (c.kind !== "change" || !c.data.refunded || !fromSupplier) return undefined
+  // The reason on an older cancel says it too ("refunded, not shipped in time", #121169)
+  const refunded = !!c.data.refunded || /^refunded\b|\balready (?:been )?refunded\b/i.test(c.fields.find((f) => f.k === "Reason")?.v || "")
+  if (c.kind !== "change" || !refunded || !fromSupplier) return undefined
   const raw = String(r.raw || "").replace(/[\u2018\u2019]/g, "'"), cog = !!c.data.cog
   if (cog && NO_COG.test(raw)) return { set: { "Supplier confirmed": "No COG refund" }, status: "waiting_keano", note: "COG not refunded", by }
   if (CANT.test(raw)) return { set: { "Supplier confirmed": "No: can't be stopped" }, ...(cog ? { status: "waiting_keano", note: "can't be stopped, COG refund still open" } : { status: "resolved", note: "can't be stopped, the customer is already refunded" }), by }
   const said = r.supplier_confirmed || ""
-  if (/^yes/i.test(said)) return { set: { "Supplier confirmed": "Yes" }, status: "resolved", note: !cog ? "cancelled, the customer is already refunded" : c.data.on_the_way ? "cancelled, COG to be taken off the next invoice" : "cancelled, COG to be taken off the next invoice if it was billed", ...(cog ? { data: { credit: true } } : {}), by }
+  // They say it was never charged, or refunded already. What they billed is still checked (case-sources.ts credits)
+  const paid = NEVER_CHARGED.test(raw) ? "never charged, says the supplier" : /\brefund(?:ed)?\b/i.test(raw) && !/\b(?:will|going to|later|next)\b/i.test(raw) ? "COG refunded, says the supplier" : ""
+  if (/^yes/i.test(said)) return { set: { "Supplier confirmed": "Yes" }, status: "resolved", note: !cog ? "cancelled, the customer is already refunded" : paid ? `cancelled, ${paid}` : c.data.on_the_way ? "cancelled, COG to be taken off the next invoice" : "cancelled, COG to be taken off the next invoice if it was billed", ...(cog ? { data: { credit: true } } : {}), by }
   if (/^no/i.test(said)) {
     // We said ourselves that it left: "already shipped" is no answer, a person reads it
     if (c.data.on_the_way) return null

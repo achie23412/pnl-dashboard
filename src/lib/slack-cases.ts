@@ -727,8 +727,10 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
     }
     case "change": {
       if (!r.supplier_confirmed) return null
-      if (yes(r.supplier_confirmed)) return { set: { "Supplier confirmed": "Yes" }, status: "waiting_cs", note: c.title.endsWith("Cancel") ? "confirmed: refund the order in Shopify" : "confirmed: change the order in Shopify", by }
-      return { set: { "Supplier confirmed": `No: ${r.supplier_confirmed.replace(/^no[,:\s-]*/i, "")}` }, status: "waiting_cs", note: "already shipped: follow the return policy", by }
+      if (yes(r.supplier_confirmed)) return { set: { "Supplier confirmed": "Yes" }, status: "waiting_cs", note: c.title.endsWith("Cancel") ? "confirmed: refund the order in Shopify" : c.title.endsWith("Address") ? "confirmed: change the address in Shopify too" : "confirmed: change the order in Shopify", by }
+      const reason = r.supplier_confirmed.replace(/^no[,:\s-]*/i, "")
+      const left = !reason || /ship|sent|deliver|on the way|transit|too late/i.test(reason)
+      return { set: { "Supplier confirmed": reason ? `No: ${reason}` : "No" }, status: "waiting_cs", note: left ? "already shipped: follow the return policy" : "the supplier can't do it: tell the customer", by }
     }
     case "qc": {
       // Best-seller check (Arthur & Bryan): real photos + a short video, true to size, material, matches our image, better price
@@ -802,6 +804,7 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
 
 // ---- Replies: the supplier's own words (slack-words.ts, tested in tests/slack-words.test.mjs) ----
 
+export const WRONG_ADDRESS = "address is wrong"
 // The supplier's own words first (whatsapp-findings.md): costs, proof, "not ours", resend, intercept; then per kind
 export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"], at?: string): Patch | null {
   const by = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
@@ -839,6 +842,13 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
     const what = r.problem && /stock/i.test(r.problem) ? "out of stock" : `size not available: ${String(r.raw || "").slice(0, 120)}`
     return { set: { Problem: what }, status: "waiting_cs", note: "out of stock: customer is choosing", by }
   }
+  // They said the address is wrong (ai-read.ts) and our team gives the right one in the thread: the supplier's turn again
+  if (!fromSupplier && c.fields.some((f) => f.k === "Problem" && f.v === WRONG_ADDRESS)) {
+    const a = addressAnswer(String(r.full || r.raw || ""), c.order_number)
+    if (a?.address || a?.ok) return { set: { Problem: "-" }, status: "waiting_supplier", note: null, by }
+  }
+  // Our team asked for a reship in Slack and the new parcel is on its way ("Resend tracking：…", #120694)
+  if (c.kind === "change" && fromSupplier && r.fix === "Resend" && r.tracking) return { set: { "New tracking": r.tracking }, status: "resolved", note: `resent, ${r.tracking}`, by }
   return applyReply(c, r, fromSupplier, files)
 }
 

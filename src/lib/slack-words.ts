@@ -4,7 +4,7 @@
 // ---- Replies: the supplier's own words ----
 // "shipped UL756843338YP", "ship 16 Dec", "will resend", "lost", "on the way", "delivered", "out of stock",
 // "can intercept", "already shipped UL…", "done", "price 19.44", "need photo", "not ours". "Key: value" lines still work.
-const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,4}\d[A-Z0-9]{8,30}\b/i
+const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,6}\d[A-Z0-9]{8,30}\b/i
 // Out of stock in the suppliers' own words (owner, 17 Dec 2026, Slack findings: "out of shock", "doesn't have an S size",
 // "maximum size is 44", "largest size is EU 49", "only available in S-L" were all missed, so #51037/#51066/#51071/#51097
 // kept waiting for USAdrop). STOCK = the item; SIZE_GONE = the customer's size isn't made / not available.
@@ -47,7 +47,10 @@ export function parseWords(text: string): Record<string, string> {
   else if (/^(?:yes|ok|okay)[\s,.!]*(?:it'?s\s+|it is\s+)?(?:already\s+|been\s+)*(?:updated|changed|modified|done|cancel+ed)\b/.test(low)) out.supplier_confirmed = "Yes"
   else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)
     && (!IS_CANCELLED.test(low) || saysCancelled(bare))) out.supplier_confirmed = "Yes" // "if the order is cancelled, tell us" confirms nothing (audit, 22 Dec 2026)
+  // "The order was cancelled on December 21st and we did not charge for it" (6 answers of 24 Dec 2026 nobody read)
+  else if (saysCancelled(bare)) out.supplier_confirmed = "Yes"
   if (NOT_OURS.test(low)) out.not_ours = "1"
+  if (wrongAddress(bare)) out.address_wrong = "1"
   if (/need(s)?\s*(a\s*)?(photo|picture|proof)|send\s*(a\s*)?photo|circle/.test(low)) out.need_photo = "1"
   // "not out of stock, will ship tomorrow" is the opposite (audit, 22 Dec 2026)
   if (STOCK.test(low.replace(/\bnot\s+out\s*of\s*stock|\bback\s+in\s+stock/g, " "))) out.problem = "out of stock"
@@ -92,6 +95,12 @@ export function orderNumbersIn(text: string): string[] {
   if (lead) out.add(lead[1])
   return Array.from(out)
 }
+
+// "Incorrect address", "This order address is incorrect. Can you help provide it" (#121130, #121147, Dec 2026): nothing
+// ships until the customer gives the right one. Per sentence: "if the address is wrong, tell us" says nothing.
+const ADDRESS_WRONG = /\b(?:incorrect|wrong|invalid|incomplete)\s+(?:shipping\s+|delivery\s+)?add?ress(?:es)?\b|\badd?ress\b[^.?!\n]{0,15}\b(?:is|was|seems|looks)\s+(?:incorrect|wrong|invalid|incomplete|not\s+(?:correct|right|valid|complete))\b|\bmissing\s+(?:a\s+|the\s+)?(?:house|street|apartment|unit)\s*(?:number|no\b|name)/
+export const wrongAddress = (text: string): boolean =>
+  (lowq(text).match(/[^.!?\n]+[.!?]*/g) || []).some((s) => ADDRESS_WRONG.test(s) && !/\?\s*$/.test(s) && !/\b(?:if|whether|when|not\s+(?:a|an|the)?\s*(?:wrong|incorrect))\b/.test(s))
 
 // The supplier says the order IS cancelled (not "can't cancel", "not cancelled yet", "already shipped")
 // Judged per sentence (audit, 22 Dec 2026): "should this order be cancelled?", "if the order is cancelled please tell us"

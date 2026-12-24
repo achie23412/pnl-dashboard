@@ -81,7 +81,10 @@ test("the answer: agreed = COG on the credits list; not agreed = to Keano, never
   assert.equal(refundedReply(moving, { raw: "can't they stop it?" }, false, "team"), undefined) // our own words
   // The bot's own STOP message (no COG asked) and a normal cancel stay as they were
   assert.deepEqual(status(say({ ...waiting, data: { refunded: true } }, "done", "Yes")), ["resolved", "cancelled, the customer is already refunded", false])
-  assert.match(say({ ...waiting, data: {} }, "done", "Yes").note, /refund the order in Shopify/)
+  const plain = (Reason) => ({ ...waiting, data: {}, fields: [{ k: "Request", v: "Cancel" }, { k: "Reason", v: Reason }] })
+  for (const r of ["-", "customer wants to be refunded", "ordered twice"]) assert.match(say(plain(r), "done", "Yes").note, /refund the order in Shopify/, r)
+  // Asked before the bot kept "already refunded" on the case (#121169): its reason says it
+  assert.deepEqual(status(say(plain("refunded, not shipped in time"), "done", "Yes")), ["resolved", "cancelled, the customer is already refunded", false])
   // A tick in Slack = agreed, unless they said no
   const tick = (c, v) => cogAgreed({ ...c, fields: c.fields.map((f) => (f.k === "Supplier confirmed" ? { ...f, v } : f)) })
   assert.deepEqual([tick(moving, "-"), tick(moving, "Yes"), tick(moving, "No: can't be stopped"), tick(moving, "No COG refund"), tick({ ...moving, data: { refunded: true } }, "-")], [true, true, false, false, false])

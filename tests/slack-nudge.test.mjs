@@ -11,8 +11,10 @@ const fake = (name, own = {}) => {
 }
 const S = "Susan & Allen"
 let db, sent, n, orders, quotes
-for (const m of ["refund-cancel", "refund-pnl", "case-more", "issue-size-chart", "case-costs", "usadrop-api", "price-slack", "slack-asks", "ai-read", "case-product-id", "stock-auto", "seventeen-track", "usadrop-agreed", "usadrop-invoice-prices", "address-slack", "dispute-comms",
+for (const m of ["refund-cancel", "refund-pnl", "case-more", "issue-size-chart", "case-costs", "usadrop-api", "price-slack", "slack-asks", "case-product-id", "stock-auto", "seventeen-track", "usadrop-agreed", "usadrop-invoice-prices", "address-slack", "dispute-comms",
   "usadrop-invoices", "usadrop-order-quotes", "usadrop-prices", "usadrop-quote-sheet", "shipgoods", "supplier-cancels", "slack-channel-read", "product-quotes", "shopify-sessions"]) fake(m)
+const reader = { until: null, does: null }
+fake("ai-read", { aiReadUnclear: async (until) => { reader.until = until; reader.does?.() } })
 fake("cost-week", { isWeeklyCost: () => false })
 fake("gmc-health", { shopify: async () => ({ orders: [] }) })
 fake("tracking-slack", { openOrderIssues: async () => ({ orders, errors: [] }) })
@@ -74,6 +76,16 @@ test("a real cancel without an answer: one short question with the order in it, 
   at("2026-12-23T09:00:00Z"); assert.deepEqual(await quick(), [])
   at("2026-12-24T09:00:00Z"); assert.deepEqual(await quick(), [])
   assert.equal(row(c.id).overdue, true) // on Keano's list instead
+})
+
+test("answers are read before the reminders, also in a run that took too long for the optional steps", async () => {
+  const c = theirs("Cancel", "#51083 cancel order if we can still cancel it")
+  at("2026-12-23T05:15:00Z")
+  Object.assign(reader, { until: null, does: () => { row(c.id).status = "waiting_cs" } })
+  const started = Date.now() - 250_000
+  globalThis.setTimeout = (f, _ms, ...a) => real(f, 0, ...a)
+  try { await runCasesQuick("http://x", true, started) } finally { globalThis.setTimeout = real; reader.does = null }
+  assert.deepEqual([sent.length, reader.until], [0, started + 150_000])
 })
 
 test("they answered already, or the parcel already left: the bot says nothing, also not later", async () => {
