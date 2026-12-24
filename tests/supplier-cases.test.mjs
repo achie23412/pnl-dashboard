@@ -21,7 +21,7 @@ fake("@/lib/product-quotes", {
 })
 fake("@/lib/usadrop-quote-sheet", { addToQuoteSheet: async () => ({}), importSheetQuotes: async () => ({ quoted: [], no_stock: [], problems: [], live: [], cogs: 0 }), QUOTE_SHEET_URL: "", STORE_COUNTRY: {} })
 fake("@/lib/deleted-quotes", { dropDeletedQuotes: async () => ({ removed: [], hidden: 0, sheet: { removed: 0, moved: 0, answered: [] } }) })
-fake("@/lib/live-quote-rows", { liveQuoteRows: async () => [], soldNeedingQuote: async () => [] })
+fake("@/lib/live-quote-rows", { liveQuoteRows: async () => ({ rows: [] }) })
 fake("@/lib/shipgoods-old-quotes", { oldQuoteFor: () => null, oldTotalUsd: () => null, oldQuoteText: () => "" })
 fake("@/lib/pnl-refresh", { kickPnl: async () => null })
 fake("@/lib/shipgoods", { fetchOrderCostItems: async () => [], mapStoreName: (s) => s, fetchOrders: async () => [], fetchProducts: async () => [] })

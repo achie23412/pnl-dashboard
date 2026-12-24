@@ -21,6 +21,7 @@ import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
 import { judgePrice, fixPlace, type OurPriceNow, type PriceAdvice } from "@/lib/price-now"
 import type { QuoteProduct } from "@/lib/our-prices"
+import { toQuote, type ToQuote } from "@/lib/to-quote"
 import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
@@ -153,7 +154,11 @@ type Live = {
   in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; size_chart?: string; photos?: string[]; chart_images?: string[]; price?: number; compare_at?: number | null; cogs_pct?: number | null
   prices?: Partial<Record<QuoteCountry, number>>
   priority: "high" | "medium" | "low"; rank: number; sales_30d: number; spend_30d?: number; revenue_30d?: number
+  listing_quote?: string | null // its new-listing quote that is still open: the answer goes there
 }
+type LiveAnswer = { rows?: Live[]; errors?: string[]; price_error?: string | null; error?: string }
+// Where a live product's quote is saved: on its own listing when that one still waits (then both have it), else on the product
+const livePayload = (r: Live) => (r.listing_quote ? { action: "quote", id: r.listing_quote } : { action: "quote_live", store: r.store, id: r.id, title: r.title })
 const PRIO = { high: { label: "High", tone: "red" as const, tip: "Sold in the last 30 days" }, medium: { label: "Medium", tone: "amber" as const, tip: "Google ad spend in the last 30 days, no sale yet" }, low: { label: "Low", tone: "grey" as const, tip: "No sales and no ad spend in the last 30 days" } }
 // The market USAdrop ships to for each store (the "Ship to" column of the supplier quote sheet)
 const SHIP_TO: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
@@ -186,8 +191,19 @@ const specCells = (url: string, store: string, title: string, image: string | nu
 const COUNTRY_COLS: XlsxColumn[] = QUOTE_COUNTRIES.map((c) => ({ header: `Price to ${c === "US" || c === "UK" ? c : COUNTRY_NAME[c]} (USD, optional)`, width: 12 }))
 const countryCells = (store: string, prices?: Partial<Record<QuoteCountry, number>>): XlsxCell[] =>
   QUOTE_COUNTRIES.map((c) => (c === SHIP_TO[store] ? "same as Price per item" : prices?.[c] ?? ""))
+// Everything USAdrop still has to quote, in the order to quote it (lib/to-quote.ts). A live product whose listing still
+// waits has the listing's link, so one filled-in row answers both.
+function downloadToQuote(q: ToQuote<Live, Item>, store: string) {
+  const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Type", width: 13 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
+    { header: "Price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }]
+  const rows: XlsxCell[][] = [
+    ...q.live.map(({ row: r, listing }): XlsxCell[] => ["Live product", ...specCells(listing?.source_url || r.url, r.store, r.title, r.image, r.variants), r.sales_30d, "", ...countryCells(r.store, listing?.prices || r.prices), "", "", ""]),
+    ...q.fresh.map((it): XlsxCell[] => ["New listing", ...specCells(it.source_url, it.store, it.title, it.image, it.variants), "", "", ...countryCells(it.store, it.prices), "", "", ""]),
+  ]
+  downloadXlsx(fileName("to-quote", store), cols, rows.map((r, i) => [i + 1, ...r]), "To quote")
+}
 // Only the new listings on screen (Celine-USAdrop, 18 Dec 2026: "77 newly added products waiting for quotes, could you
-// set it up so that we only export that portion?"). The live products that sold have their own download.
+// set it up so that we only export that portion?").
 function downloadNew(list: Item[], store: string) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, ...SPEC_COLS, { header: "Added", width: 11 }, { header: "Status", width: 18 },
     { header: "Price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
@@ -195,13 +211,13 @@ function downloadNew(list: Item[], store: string) {
     it.unit_usd ?? "", ...countryCells(it.store, it.prices), stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
   downloadXlsx(fileName("new-listings", store), cols, rows, "To quote")
 }
-function downloadLive(list: Live[], store: string, tab = "live-products") {
+function downloadLive(list: Live[], store: string) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Priority", width: 9 }, { header: "Rank", width: 7 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
     { header: "Status", width: 18 }, { header: "USAdrop price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "Price from", width: 18 }, { header: "In stock", width: 9 },
     { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((r, i): XlsxCell[] => [i + 1, PRIO[r.priority].label, r.rank, ...specCells(r.url, r.store, r.title, r.image, r.variants), r.sales_30d,
     LIVE_STATUS[r.status].label, r.usadrop_usd ?? "", ...countryCells(r.store, r.prices), r.usadrop_source ? SOURCE[r.usadrop_source] : "", stockCell(!!r.quoted_at, r.in_stock), r.note || "", r.size_chart || "", ymd(r.quoted_at)])
-  downloadXlsx(fileName(tab, store), cols, rows, "Live products")
+  downloadXlsx(fileName("live-products", store), cols, rows, "Live products")
 }
 const DL_TIP = "Download these products as an Excel file (the filters you set): product link, ship-to country, store, variants, options, photo link and the quote so far"
 
@@ -313,7 +329,7 @@ const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as cons
 const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
 
 // Every live (published) product of the USAdrop stores: the ones without a USAdrop price still need a quote
-function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void; ver: number; onRows: (rows: Live[]) => void }) {
+function LiveTab({ role, setMsg, ver, onRead }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; ver: number; onRead: (j: LiveAnswer) => void }) {
   const [rows, setRows] = useState<Live[] | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [store, setStore] = useState("All")
@@ -338,11 +354,10 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
       const rs: Live[] = j.rows || []
       const order = { needs_quote: 0, no_stock: 1, has_price: 2 }
       rs.sort((a, b) => order[a.status] - order[b.status] || a.rank - b.rank)
-      onNeeds(rs.filter((r) => r.status === "needs_quote").length)
-      onRows(rs)
+      onRead(j)
       setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
     }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
-  }, [setMsg, onNeeds, onRows])
+  }, [setMsg, onRead])
   useEffect(() => { load() }, [load, ver])
   useLiveReload((reason) => (!reloadHeavy(reason) || isUserEditing() ? undefined : load(0, true)))
   const supplier = role === "supplier"
@@ -404,7 +419,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                       {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={livePayload(r)} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && <td className={TD + " text-right whitespace-nowrap"}>{r.price ? money(r.price, CUR[r.store]) : "–"}{r.compare_at ? <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>was {money(r.compare_at, CUR[r.store])}</div> : null}</td>}
                     {!supplier && <td className={TD + " text-right"} style={{ color: r.cogs_pct == null ? "var(--text-muted)" : r.cogs_pct > 32 ? "var(--red)" : r.cogs_pct >= 28 ? "var(--green)" : "var(--text)" }}>{r.cogs_pct != null ? `${r.cogs_pct}%` : "–"}</td>}
@@ -414,6 +429,67 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
             </table>
           </div>
           {list.length > shown && <div className="p-3 text-center"><Button size="sm" onClick={() => setShown(shown + 200)}>Show more ({list.length - shown} left)</Button></div>}
+        </Panel>
+      )}
+    </>
+  )
+}
+
+// Everything USAdrop still has to quote, one list in the order to quote it (owner, 24 Dec 2026)
+function ToQuoteTab({ q, errors, store, setStore, supplier, onSaved }: { q: ToQuote<Live, Item> | null; errors: string[]; store: string; setStore: (s: string) => void; supplier: boolean; onSaved: (text: string, err?: boolean, warn?: boolean) => void }) {
+  const [shown, setShown] = useState(50)
+  const mine = (s: string) => store === "All" || s === store
+  const live = (q?.live || []).filter((x) => mine(x.row.store)), fresh = (q?.fresh || []).filter((x) => mine(x.store))
+  const rows = [
+    ...live.map(({ row: r, listing: l }) => ({
+      key: `${r.store}|${r.id}`, store: r.store, title: r.title, image: r.image, url: r.url, variants: r.variants, badge: "Live product", tone: "amber" as const,
+      sub: r.sales_30d ? `${r.sales_30d} sold in 30 days` : !supplier && r.spend_30d ? `€${r.spend_30d.toFixed(0)} ads in 30 days, no sales` : "no sales in 30 days",
+      prices: l?.prices || r.prices, extra: { size_chart: l?.size_chart || r.size_chart, photos: l?.photos || r.photos, chart_images: l?.chart_images || r.chart_images }, payload: livePayload(r) as Record<string, unknown>,
+    })),
+    ...fresh.map((i) => ({
+      key: i.id, store: i.store, title: i.title, image: i.image, url: i.source_url, variants: i.variants, badge: "New listing", tone: "blue" as const, sub: `added ${day(i.added_at)}`,
+      prices: i.prices, extra: { size_chart: i.size_chart, photos: i.photos, chart_images: i.chart_images }, payload: { action: "quote", id: i.id } as Record<string, unknown>,
+    })),
+  ]
+  return (
+    <>
+      {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
+      <FilterBar right={<Button size="sm" variant={supplier ? "primary" : "secondary"} disabled={!rows.length} title={`${DL_TIP}. In this order: live products first, then the new listings`} onClick={() => downloadToQuote({ live, fresh }, store)}>Download Excel ({rows.length})</Button>}>
+        <PillSelect value={store} onChange={(v) => { setStore(v); setShown(50) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
+      </FilterBar>
+      {!q ? (errors.length ? null : <Loading>Reading the live products of every store (a few seconds)…</Loading>) : !rows.length ? <EmptyState title="Nothing to quote right now" /> : (
+        <Panel title="Quote from top to bottom" sub={`First ${live.length} live product${live.length === 1 ? "" : "s"} without a USAdrop price, best sellers on top. Then ${fresh.length} new listing${fresh.length === 1 ? "" : "s"}.`} pad={false}>
+          <div className="overflow-x-auto">
+            <table className="w-full table-tight">
+              <thead><tr>
+                <th className={TH + " text-left"}>No.</th>
+                <th className={TH + " text-left"}>Product</th>
+                <th className={TH + " text-left"}>Ship to</th>
+                <th className={TH + " text-left"}>Type</th>
+                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
+              </tr></thead>
+              <tbody>
+                {rows.slice(0, shown).map((r, i) => (
+                  <tr key={r.key} style={ROW_BORDER}>
+                    <td className={TD + " text-[12px] font-semibold"} style={{ color: "var(--text-muted)" }}>{i + 1}</td>
+                    <td className={TD}>
+                      <div className="flex items-center gap-3 min-w-[210px]">
+                        {r.image ? <img src={r.image} alt="" loading="lazy" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <div className="min-w-0">
+                          <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>{r.variants.length ? `${r.variants.length} variant${r.variants.length === 1 ? "" : "s"}: ${r.variants.slice(0, 6).join(", ")}${r.variants.length > 6 ? "…" : ""}` : "One variant"}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
+                    <td className={TD + " whitespace-nowrap"}><Badge tone={r.tone}>{r.badge}</Badge><div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{r.sub}</div></td>
+                    <td className={TD}><QuoteCell key={`${r.key}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={null} stock0={null} note0="" extra0={r.extra} open payload={r.payload} onSaved={onSaved} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {rows.length > shown && <div className="p-3 text-center"><Button size="sm" onClick={() => setShown(shown + 100)}>Show more ({rows.length - shown} left)</Button></div>}
         </Panel>
       )}
     </>
@@ -452,27 +528,29 @@ export default function QuotationsPage() {
   const [addStore, setAddStore] = useState(STORES[0])
   const [urls, setUrls] = useState("")
   const [busy, setBusy] = useState("")
-  const [tab, setTab] = useState<"new" | "live">("live")
-  // ?tab=new|live and ?store=… (links from Product Launch: "waiting for USAdrop's price")
+  const [tab, setTab] = useState<"quote" | "new" | "live">("quote")
+  // ?tab=quote|new|live and ?store=… (links from Product Launch: "waiting for USAdrop's price")
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search)
     const t = sp.get("tab"), st = sp.get("store")
-    if (t === "new" || t === "live") setTab(t)
+    if (t === "quote" || t === "new" || t === "live") setTab(t)
     if (st && (STORES as readonly string[]).includes(st)) setStore(st)
   }, [])
-  const [liveNeeds, setLiveNeeds] = useState(0)
   const [ver, setVer] = useState(0)
-  // Live products that sold in the last 30 days and have no USAdrop price: USAdrop quotes them after the new listings
-  // (owner, 17 Dec 2026: "also add these to the need quote … but first the new listings have prio")
+  // The live products of every store. USAdrop's prices not read = which ones need a quote isn't known, so no To quote list
+  // then (every product would look unquoted), only the reason.
   const [liveAll, setLiveAll] = useState<Live[] | null>(null)
-  const onLiveRows = useCallback((rs: Live[]) => setLiveAll(rs), [])
-  const loadSold = useCallback((silent = false) =>
-    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-      if (Array.isArray(j.rows)) setLiveAll(j.rows)
-      else if (j.error && !silent) setMsg({ tone: "error", text: `Live products that sold aren't loaded: ${j.error}` }) // never a silent empty list (audit, 22 Dec 2026)
-    }).catch(() => {}), [])
-  useEffect(() => { if (tab === "new") loadSold() }, [tab, ver, loadSold])
-  const sold = useMemo(() => (liveAll || []).filter((r) => r.status === "needs_quote" && r.priority === "high").sort((a, b) => a.rank - b.rank), [liveAll])
+  const [liveErrors, setLiveErrors] = useState<string[]>([])
+  const onLiveRead = useCallback((j: LiveAnswer) => {
+    setLiveAll(j.price_error ? null : j.rows || []); setLiveErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
+  }, [])
+  const loadLive = useCallback((silent = false) =>
+    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j: LiveAnswer) => {
+      if (!Array.isArray(j.rows)) throw new Error(j.error || "no answer")
+      onLiveRead(j)
+    }).catch((e) => { if (!silent) setLiveErrors([`The live products couldn't be read: ${e instanceof Error ? e.message : String(e)}. Reload the page in a minute.`]) }), [onLiveRead]) // never a silent empty list (audit, 22 Dec 2026)
+  useEffect(() => { if (tab !== "live") loadLive() }, [tab, ver, loadLive])
+  const liveNeeds = (liveAll || []).filter((r) => r.status === "needs_quote").length
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
   const [usadropSync, setUsadropSync] = useState<{ login: boolean; last: { ran_at: string; ok: boolean; skipped?: string; error?: string } | null } | null>(null)
 
@@ -509,7 +587,7 @@ export default function QuotationsPage() {
     }).catch((e) => { if (silent) return; setMsg({ tone: "error", text: String(e) }); setItems([]) }), [])
   useEffect(() => { load() }, [load])
   // Not while a price is being typed. The live products (reloadHeavy) less often; the Live tab reads its own.
-  useLiveReload((reason) => (isUserEditing() ? undefined : Promise.all([load(true), ...(tab === "new" && reloadHeavy(reason) ? [loadSold(true), role && role !== "supplier" ? loadOurs(true) : null] : [])])))
+  useLiveReload((reason) => (isUserEditing() ? undefined : Promise.all([load(true), ...(tab !== "live" && reloadHeavy(reason) ? [loadLive(true), tab === "new" && role && role !== "supplier" ? loadOurs(true) : null] : [])])))
 
   const post = async (body: Record<string, unknown>, label: string) => {
     setBusy(label); setMsg(null)
@@ -532,7 +610,9 @@ export default function QuotationsPage() {
   const waiting = (items || []).filter((i) => i.status === "waiting").length
   const quoted = (items || []).filter((i) => i.status === "quoted").length
   const noStock = (items || []).filter((i) => i.status === "no_stock").length
-  const soldShown = status === "All" || status === "waiting" ? sold.filter((r) => store === "All" || r.store === store) : []
+  // What USAdrop still has to quote: live products without a price first, then the new listings (owner, 24 Dec 2026)
+  const todo = useMemo(() => (items && liveAll ? toQuote(liveAll, items) : null), [items, liveAll])
+  const todoN = todo ? todo.live.length + todo.fresh.length : 0
   // USAdrop sees New listings on "Waiting for quote" first (Celine, 18 Dec 2026: the 77 waiting were the part they quote)
   useEffect(() => { if (supplier && tab === "new") setStatus("waiting") }, [supplier, tab])
 
@@ -541,14 +621,13 @@ export default function QuotationsPage() {
       title="Ready for Quotation"
       breadcrumb="Supply Chain → Ready for Quotation"
       description={supplier
-        ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) to the country shown, and if you can, the price to our other countries (US, UK, IE, AU), and tick whether it's in stock, then click Save quote."
-        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It may go live before the quote (at the competitor's price); Check all quotes on Product Launch then sets the quote price, also on the live product. Not in stock never goes live. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once. Since 17 Dec USAdrop quotes in their Google Sheet: Send to USAdrop puts the products there and posts the Slack alert with the sheet link, and their prices come back here every 2 hours (or Read USAdrop's sheet)."}
+        ? "To quote: everything we need a price for, in the order to quote it: first the products already on our stores without a price from you, then the new listings. Download Excel, fill it in and import it here, or fill in the prices on the page. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) to the country shown, and if you can, the price to our other countries (US, UK, IE, AU), and tick whether it's in stock, then click Save quote."
+        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It may go live before the quote (at the competitor's price); Check all quotes on Product Launch then sets the quote price, also on the live product. Not in stock never goes live. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once. USAdrop quotes from the To quote list: live products without a USAdrop price first (most sales, then most ad spend), then the new listings. They download the Excel, fill it in and import it here, or fill in the prices on the page. Send to USAdrop posts it in Slack with a link to that list (also by itself, once a day at most, when there is something new)."}
       // Tiles are numbers only (owner, 17 Dec 2026): the status filter is in the filter row; "Waiting for quote" is left
       // out because the New listings tab already shows that count
-      stats={tab === "live" ? undefined : [
+      stats={tab !== "new" ? undefined : [
         { label: "Quoted · in stock", value: String(quoted) },
         { label: "Not in stock", value: String(noStock) },
-        { label: "Already live, sold, no price", value: liveAll ? String(sold.length) : "…", sub: "for sale on our stores, sold in 30 days, no USAdrop price here yet" },
       ]}
       // one place: Add from Listing Workflow fills the New listings list, so it sits right above that list (owner, 17 Dec 2026)
       actions={owner ? (
@@ -573,11 +652,11 @@ export default function QuotationsPage() {
               load()
             }
           }}>{busy === "orders" ? "Syncing…" : "Sync USAdrop orders"}</Button>
-          <Button size="sm" variant="primary" disabled={!!busy || (!waiting && !sold.length)} onClick={async () => {
-            if (!window.confirm(`Put these in USAdrop's sheet, in this order, and post "ready for quotation, please quote them in the sheet" in Slack #usadrop-price-deductions?\n\n1. The ${waiting} new listings waiting for a quote\n2. Then the ${sold.length} live products that sold in the last 30 days without a USAdrop price (most sales first)`)) return
+          <Button size="sm" variant="primary" disabled={!!busy || !todoN} onClick={async () => {
+            if (!todo || !window.confirm(`Post "${todoN} products ready for quotation, please quote them from top to bottom" in Slack #usadrop-price-deductions, with a link to the To quote list?\n\n1. The ${todo.live.length} live products without a USAdrop price (best sellers on top)\n2. Then the ${todo.fresh.length} new listings`)) return
             const j = await post({ action: "alert" }, "alert")
-            if (j) { setMsg({ tone: j.sheet?.error ? "info" : "success", text: `Posted in Slack: ${j.posted} products ready for quotation. ${j.sheet?.added ? `${j.sheet.added} row${j.sheet.added === 1 ? "" : "s"} added to USAdrop's sheet.` : "Nothing new to add to USAdrop's sheet."}${j.sheet?.error ? ` ${j.sheet.error}; the Slack message lists those links instead.` : ""}` }); load() }
-          }}>{busy === "alert" ? "Posting…" : `Send ${waiting}${sold.length ? ` + ${sold.length} sold` : ""} to USAdrop (sheet + Slack)`}</Button>
+            if (j) { setMsg({ tone: j.sheet?.error ? "info" : "success", text: `Posted in Slack: ${j.posted} products ready for quotation.${j.sheet?.added ? ` ${j.sheet.added} row${j.sheet.added === 1 ? "" : "s"} added to USAdrop's sheet.` : ""}${j.sheet?.error ? ` ${j.sheet.error}.` : ""}` }); load() }
+          }}>{busy === "alert" ? "Posting…" : `Send ${todoN || ""} to USAdrop in Slack`}</Button>
         </div>
       ) : undefined}
     >
@@ -585,11 +664,12 @@ export default function QuotationsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {/* Row 1: tabs on the left, the tool for both lists (Import filled-in Excel) on the right */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <SlidingTabs label="Ready for Quotation" value={tab} onChange={(k) => { setTab(k); setStatus("All"); setStore("All") }} tabs={[{ value: "live", label: "Live products", count: liveNeeds || 0, title: "Live products that still need a USAdrop price" }, { value: "new", label: "New listings", count: waiting, title: "New listings waiting for a quote" }]} />
+        <SlidingTabs label="Ready for Quotation" value={tab} onChange={(k) => { setTab(k); setStatus("All"); setStore("All") }} tabs={[{ value: "quote", label: "To quote", count: todo ? todoN : undefined, title: "Everything USAdrop still has to quote, in order: live products without a price first, then the new listings" }, { value: "live", label: "Live products", count: liveAll ? liveNeeds : undefined, title: "Live products that still need a USAdrop price" }, { value: "new", label: "New listings", count: waiting, title: "New listings waiting for a quote" }]} />
         <span className="ml-auto" aria-hidden />
         {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>
-      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} ver={ver} onRows={onLiveRows} /> : <>
+      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} ver={ver} onRead={onLiveRead} />
+        : tab === "quote" ? <ToQuoteTab q={todo} errors={liveErrors} store={store} setStore={setStore} supplier={supplier} onSaved={(text, err, warn) => { setMsg({ tone: err ? "error" : warn ? "info" : "success", text }); if (!err) { load(); setVer((v) => v + 1) } }} /> : <>
       {!supplier && tab === "new" && oursError && <Notice tone="warning">Our prices couldn&apos;t all be read from Shopify: {oursError}</Notice>}
       {owner && rateError && <Notice tone="warning">Sale prices can&apos;t be worked out right now: {rateError}. No fallback rate is used.</Notice>}
 
@@ -605,7 +685,7 @@ export default function QuotationsPage() {
 
       <FilterBar right={<>
         {owner && <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>}
-        <Button size="sm" disabled={!list.length} title={`${DL_TIP}. Only the new listings in the list below${soldShown.length ? `; the ${soldShown.length} live products that sold have their own Download Excel` : ""}`} onClick={() => downloadNew(list, store)}>Download Excel ({list.length})</Button>
+        <Button size="sm" disabled={!list.length} title={`${DL_TIP}. Only the new listings in the list below`} onClick={() => downloadNew(list, store)}>Download Excel ({list.length})</Button>
       </>}>
         <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
@@ -696,43 +776,6 @@ export default function QuotationsPage() {
         </Panel>
       )}
 
-      {soldShown.length > 0 && (
-        <Panel title={`Then: products already live that sold in the last 30 days (${soldShown.length})`} sub="Already for sale on our stores and sold, but no USAdrop price here yet. Quote these after the new listings above, most sales first. A price you set on an order in USAdrop comes in with our daily order sync." pad={false} className="mt-4"
-          right={<Button size="sm" title={`${DL_TIP}. Only these ${soldShown.length} live products`} onClick={() => downloadLive(soldShown, store, "live-sold")}>Download Excel ({soldShown.length})</Button>}>
-          <div className="overflow-x-auto">
-            <table className="w-full table-tight">
-              <thead><tr>
-                <th className={TH + " text-left"}>Product</th>
-                <th className={TH + " text-left"}>Ship to</th>
-                <th className={TH + " text-left"}>Sold (30 days)</th>
-                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
-              </tr></thead>
-              <tbody>
-                {soldShown.map((r) => (
-                  <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
-                    <td className={TD}>
-                      <div className="flex items-center gap-3 min-w-[210px]">
-                        {r.image ? <img src={r.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
-                        <div className="min-w-0">
-                          <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>
-                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-                            {r.variants.length ? `${r.variants.length} variant${r.variants.length === 1 ? "" : "s"}: ${r.variants.slice(0, 6).join(", ")}${r.variants.length > 6 ? "…" : ""}` : "One variant"}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
-                    <td className={TD + " whitespace-nowrap"}>{r.sales_30d}</td>
-                    <td className={TD}>
-                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) setVer((v) => v + 1) }} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      )}
       </>}
       {owner && tab === "new" && <More label="How the prices are set" className="mt-3"><div>Our price now = what Shopify has at this moment: green = right (COGS 28-32%), red = too low, amber = too high. A wrong price goes to Product Actions by itself. Price it should be = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div></More>}
     </PageShell>

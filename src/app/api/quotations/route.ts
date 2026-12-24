@@ -200,8 +200,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "alert") {
-    // Owner's click: the same alert as the automatic one, now (17 Dec 2026: USAdrop quotes in their Google Sheet). New
-    // listings waiting for a quote and the latest best sellers without a price go into the sheet; Slack links to the sheet.
+    // Owner's click: the same alert as the automatic one, now. Slack links to the To quote list (live products without a
+    // price first, then the new listings: owner, 24 Dec 2026); their Google Sheet is kept up to date too.
     try {
       await dropDeletedQuotes() // deleted products aren't sent to USAdrop
       const r = await quotationAlert(req.nextUrl.origin, await latestUrgent(), true)

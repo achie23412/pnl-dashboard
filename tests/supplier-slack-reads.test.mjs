@@ -32,7 +32,7 @@ fake("@/lib/price-slack", { syncPriceSlack: async () => agreed.answer })
 fake("@/lib/product-quotes", { LIVE_STORES: {}, fetchLiveProducts: none, usdRates: none, loadQuotes: async () => [{ id: "1", store: WF, status: "waiting", source_url: null }], saveQuoteChanges: none, quoteBase: (x) => x })
 fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_ID: "x", QUOTE_SHEET_URL: "x", STORE_COUNTRY: {}, addToQuoteSheet: none, importSheetQuotes: none })
 fake("@/lib/deleted-quotes", { dropDeletedQuotes: async () => ({ removed: [], hidden: 0, sheet: { removed: 0, moved: 0, answered: [] } }) })
-fake("@/lib/live-quote-rows", { liveQuoteRows: async () => ({ rows: [] }), soldNeedingQuote: () => [] })
+fake("@/lib/live-quote-rows", { liveQuoteRows: async () => ({ rows: [] }) })
 
 const { runDisputeSlack } = await import("../src/lib/dispute-slack.ts")
 const { loadThreads } = await import("../src/lib/tracking-slack.ts")

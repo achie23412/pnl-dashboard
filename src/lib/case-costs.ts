@@ -23,8 +23,10 @@ import { NextRequest } from "next/server"
 import { kickPnl } from "./pnl-refresh"
 import { isNewQuote } from "./sale-cap"
 import { dropDeletedQuotes } from "./deleted-quotes"
-import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
-import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
+import { addToQuoteSheet, importSheetQuotes, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
+import { quotationText } from "./slack-words"
+import { liveQuoteRows } from "./live-quote-rows"
+import { toQuote } from "./to-quote"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 import { costCaseChecked } from "./supplier-guards"
 
@@ -218,12 +220,12 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
 
 // ---- Coach Kevin's quotation alert, automatic (12 Dec 2026: "extra channel in slack met een automatic alert en dat ze
 // getagd worden: 20 products ready for quotation in dashboard, check the list") ----
-// Since 17 Dec 2026 USAdrop quotes only in their Google Sheet (Becky: "pls add product links and country in the sheet, we
-// will check everyday"; owner: "they want only to quote there and not in our dashboard"): the products go into the sheet
-// first (date, link, country) and the alert links to the sheet. Rows the dashboard can't add are listed in the message.
-// Posts at most once a day, and only when there is something new: new listings waiting for a quote that were never
-// alerted, or a best seller (5+ sold in 7 days) without a USAdrop price that wasn't in an earlier alert. Respects the
-// pause switch. force (the owner's button): posts now with the latest best-seller list. Plain text, tags SLACK_QUOTATION_MENTION.
+// USAdrop quotes on Ready for Quotation and in its Excel (24 Dec 2026: all 123 answers so far came from there, none of the
+// 382 rows of their Google Sheet was ever filled in), so the message sends them to the To quote list: every live product
+// without a USAdrop price first, then the new listings (owner, 24 Dec 2026; lib/to-quote.ts). The sheet is still kept up
+// to date the way it was. Posts at most once a day, and only when there is something new: a new listing that was never
+// alerted, a live product without a price that wasn't in an earlier alert, or a best seller (5+ sold in 7 days) without
+// one. Respects the pause switch. force (the owner's button): posts now. Plain text, tags SLACK_QUOTATION_MENTION.
 type Urgent = { key: string; store: string; title: string; qty: number; url?: string }
 const ALERT_KV = "quote-alert"
 const URGENT_KV = "quote-urgent"
@@ -232,7 +234,6 @@ export async function latestUrgent(): Promise<Urgent[]> {
   return ((data?.result as { urgent?: Urgent[] } | null)?.urgent || []) as Urgent[]
 }
 export async function quotationAlert(origin: string, urgent: Urgent[], force = false): Promise<{ posted: boolean; why: string; total?: number; sheet?: { added: number; error?: string } }> {
-  void origin
   const db = getServiceClient()
   if (!force) await db.from("sync_status").upsert({ key: URGENT_KV, ran_at: new Date().toISOString(), ok: true, result: { urgent } }, { onConflict: "key" })
   if (!force && await slackPaused()) return { posted: false, why: "paused" }
@@ -247,15 +248,16 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const fresh = waiting.filter((q) => !q.alerted_at)
   const seen = new Set(st.keys || [])
   const newUrgent = urgent.filter((u) => !seen.has(u.key))
-  // Live products that sold in the last 30 days and have no USAdrop price: after the new listings (owner, 17 Dec 2026:
-  // "also add these to the need quote … but first the new listings have prio"). Most sales first.
-  const sold = soldNeedingQuote((await liveQuoteRows("owner").catch(() => ({ rows: [] }))).rows)
+  // Not read = which live products need a quote isn't known (without prices every product looks unquoted): only the new
+  // listings go in the sheet and nothing is posted; the next run tries again
+  const read = await liveQuoteRows("owner").catch((e) => ({ rows: [], price_error: e instanceof Error ? e.message : String(e) }))
+  const list = toQuote(read.price_error ? [] : read.rows, items)
   const liveKey = (r: { store: string; id: string }) => `live:${r.store}|${r.id}`
-  const newSold = sold.filter((r) => !seen.has(liveKey(r)))
-  // Into USAdrop's sheet, in this order: every new listing waiting for a quote, then the live products that sold (most
-  // sales first), then any other best seller without a price. On EVERY run (every 2 hours), not only with the day's
-  // Slack post (owner, 17 Dec 2026: listings made after the morning post, and the sold live products added that day,
-  // waited until the next morning). Only rows not in the sheet yet are added.
+  const newLive = list.live.filter((x) => !seen.has(liveKey(x.row)))
+  // Into USAdrop's sheet: every new listing waiting for a quote, then the live products that sold (most sales first), then
+  // any other best seller without a price. On EVERY run (every 2 hours), not only with the day's Slack post (owner, 17 Dec
+  // 2026). Only rows not in the sheet yet are added.
+  const sold = list.live.filter((x) => x.row.priority === "high" && !x.listing).map((x) => x.row)
   const want = [
     ...waiting.map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })),
     ...sold.map((r) => ({ link: r.url, country: STORE_COUNTRY[r.store] })),
@@ -268,27 +270,23 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   // The Slack post stays once a day
   if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN", sheet: sheetOut }
   if (!force && st.date === today) return { posted: false, why: "already today", sheet: sheetOut }
-  if (!force && !fresh.length && !newUrgent.length && !newSold.length) return { posted: false, why: "nothing new", sheet: sheetOut }
-  if (!waiting.length && !urgent.length && !sold.length) return { posted: false, why: "nothing waiting for a quote", sheet: sheetOut }
+  if (read.price_error) return { posted: false, why: `USAdrop's prices could not be read: ${read.price_error}`, sheet: sheetOut }
+  if (!force && !fresh.length && !newUrgent.length && !newLive.length) return { posted: false, why: "nothing new", sheet: sheetOut }
+  if (!list.fresh.length && !urgent.length && !list.live.length) return { posted: false, why: "nothing waiting for a quote", sheet: sheetOut }
   const channel = await channelId("usadrop-price-deductions") // owner 13 Dec 2026: no new channels; quotations live in the price chat
   const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
-  const soldUrls = new Set(sold.map((r) => r.url))
-  const total = waiting.length + sold.length + urgent.filter((u) => !u.url || !soldUrls.has(u.url)).length
-  const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s} ${waiting.filter((q) => q.store === s).length}`).join(" · ")
-  const soldByStore = Array.from(new Set(sold.map((r) => r.store))).map((s) => `${s} ${sold.filter((r) => r.store === s).length}`).join(" · ")
-  const text = [
-    `${mention}*${total} product${total === 1 ? "" : "s"} ready for quotation, please quote them in the sheet:* <${QUOTE_SHEET_URL}|KEANO & USAdrop quotation sheet>`,
-    ...(waiting.length ? [`First, new listings: ${byStore}`] : []),
-    ...(sold.length ? [`${waiting.length ? "Then, l" : "L"}ive products that sold in the last 30 days and have no price from you yet: ${soldByStore}`] : []),
-    ...(urgent.length ? ["Most urgent, sold 5+ times in 7 days and no price yet:", ...urgent.sort((a, b) => b.qty - a.qty).slice(0, 10).map((u) => `- ${u.title} · ${u.store} (${u.qty} sold)`)] : []),
-    ...(sheet.missing.length ? ["Not in the sheet yet, please add them (product link · country):", ...sheet.missing.slice(0, 40).map((m) => `- ${m.link} · ${m.country}`), ...(sheet.missing.length > 40 ? [`- and ${sheet.missing.length - 40} more`] : [])] : []),
-    "Per product: the price per item incl. shipping (USD) in the price($) column, and \"no stock\" in the note if you can't get it. Fill it in the sheet, not here.",
-  ].join("\n")
+  const liveUrls = new Set(list.live.map((x) => x.row.url))
+  const total = list.live.length + list.fresh.length + urgent.filter((u) => !u.url || !liveUrls.has(u.url)).length
+  const perStore = (l: { store: string }[]) => Array.from(new Set(l.map((x) => x.store))).map((s): [string, number] => [s, l.filter((x) => x.store === s).length])
+  const text = quotationText({
+    mention, total, page: `${origin}/quotations?tab=quote`, live: perStore(list.live.map((x) => x.row)), fresh: perStore(list.fresh),
+    urgent: urgent.sort((a, b) => b.qty - a.qty).slice(0, 10),
+  })
   // "Sent today" is saved first and only then posted: a save that failed after the post sent it again two hours later.
   // Not posted = the old value goes back, so the next run tries again (audit, 22 Dec 2026)
   const now = new Date().toISOString()
   const saveSent = (result: { date?: string; keys?: string[] }) => db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result }, { onConflict: "key" })
-  const { error: sentErr } = await saveSent({ date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) })
+  const { error: sentErr } = await saveSent({ date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...list.live.map((x) => liveKey(x.row))])).slice(-6000) })
   if (sentErr) return { posted: false, why: "could not save that it goes out today", sheet: sheetOut }
   try { await postText(channel, text) } catch (e) { await saveSent(st); throw e }
   for (const q of waiting) q.alerted_at = q.alerted_at || now

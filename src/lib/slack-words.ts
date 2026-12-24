@@ -240,3 +240,15 @@ export function holdAnswer(text: string): "hold" | "ok" | null {
   if (/\bship/.test(t)) return null
   return /^(?:ok(?:ay)?|got(?: it)?|noted|sure|well (?:noted|received)|received|thanks?|thank you|will do|copy|understood|yes|alright|no problem)\b/.test(t) && t.split(" ").length <= 8 ? "ok" : null
 }
+
+// The daily "ready for quotation" message to USAdrop (coach Kevin, 12 Dec 2026; live products first: owner, 24 Dec 2026)
+export function quotationText(p: { mention: string; total: number; page: string; live: [string, number][]; fresh: [string, number][]; urgent: { title: string; store: string; qty: number }[] }): string {
+  const per = (l: [string, number][]) => l.map(([s, n]) => `${s} ${n}`).join(" · ")
+  return [
+    `${p.mention}*${p.total} product${p.total === 1 ? "" : "s"} ready for quotation, please quote them from top to bottom:* <${p.page}|To quote list on our dashboard>`,
+    ...(p.live.length ? [`First, all our live products without a price from you (best sellers on top): ${per(p.live)}`] : []),
+    ...(p.fresh.length ? [`${p.live.length ? "Then, new" : "New"} listings: ${per(p.fresh)}`] : []),
+    ...(p.urgent.length ? ["Most urgent, sold 5+ times in 7 days and no price yet:", ...p.urgent.map((u) => `- ${u.title} · ${u.store} (${u.qty} sold)`)] : []),
+    "Click Download Excel there, fill in the price per item incl. shipping (USD), or No under In stock if you can't get it, and click Import filled-in Excel. The Excel has the same order. Please don't answer here.",
+  ].join("\n")
+}
