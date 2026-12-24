@@ -140,3 +140,15 @@ test("exact keys still count; old ticks without ids only match exactly; another 
   const cross = settleIssueTicks(items, [{ auto_key: "issue:refund-not-done:Susan & Allen:x", note: issueIdsNote(wf.ids) }])
   assert.equal(cross.find((t) => t.store === "Walsh & Farley").done, false)
 })
+
+// ---- Out of stock (24 Dec 2026) ----
+test("an unclear out-of-stock answer is a to-do; a new answer or the next weekly question is a new one", () => {
+  const ago = (h) => new Date(Date.now() - h * 3_600_000).toISOString()
+  const wait = (reply) => buildIssueTodos({ waitingOnUs: [{ kind: "case", id: 7, reply, supplier: "USAdrop", store: "Susan & Allen", ref: "Test Coat, Dark Green", status: "waiting_keano", since: reply }] }).find((t) => t.key.startsWith("issue:supplier-waits"))
+  assert.match(wait(ago(20)).why, /Test Coat, Dark Green/)
+  assert.notEqual(wait(ago(20)).key, wait(ago(30)).key)
+  const late = (kind, asked) => buildIssueTodos({ overdueCases: [{ id: 7, kind, supplier: "USAdrop", store: null, ref: "Test Coat, Dark Green", since: ago(100), asked }] })[0]
+  assert.match(late("stock", "a").title, /hasn't answered the stock question for Test Coat, Dark Green in 4 days/)
+  assert.notEqual(late("stock", "a").key, late("stock", "b").key)
+  assert.equal(late("qc", "a").key, late("qc", "b").key) // the other kinds keep their ticks
+})

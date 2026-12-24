@@ -10,6 +10,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { casesNow } from "@/lib/case-run"
 import { ISSUE_STORES, PROBLEMS, SETUP_HINT, autoFix, type FixState, type IssueMessage, type SupplierIssue, OOS_TEXT, isOrderOos, hasSimilar } from "@/lib/supplier-issues"
 import { applyFix, undoFix } from "@/lib/issue-fix-apply"
+import { offByIssue } from "@/lib/stock-memory"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60 // an approved fix is applied in Shopify (and a size chart read) in the same call
@@ -29,7 +30,10 @@ export async function GET(req: NextRequest) {
   }
   const { data, error } = await getServiceClient().from("supplier_issues").select("*").order("created_at", { ascending: false }).limit(500)
   if (error) return err(error)
-  return NextResponse.json({ issues: data as SupplierIssue[], role })
+  const issues = data as SupplierIssue[]
+  // Turned off by itself already: Keano doesn't have to decide that any more. Not readable = the page works as before
+  const off = role === "owner" ? await offByIssue(issues).catch(() => ({} as Record<number, string>)) : {}
+  return NextResponse.json({ issues: issues.map((i) => (off[i.id] ? { ...i, auto_off: off[i.id] } : i)), role })
 }
 
 export async function POST(req: NextRequest) {

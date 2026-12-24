@@ -112,7 +112,7 @@ export default function SupplierIssuesPage() {
     }
   }, [storesWithIssues]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const replace = (it: SupplierIssue) => setIssues((xs) => xs.map((x) => (x.id === it.id ? it : x)))
+  const replace = (it: SupplierIssue) => setIssues((xs) => xs.map((x) => (x.id === it.id ? { ...it, auto_off: x.auto_off } : x)))
   const patch = async (id: number, body: Record<string, unknown>) => {
     const r = await fetch("/api/supplier-issues", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) })
     const j = await r.json().catch(() => ({}))
@@ -575,7 +575,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
             <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (window.confirm(`Tell USAdrop to cancel order ${it.order_number} and not ship it?\n\nYou refund the customer in Shopify yourself, then send CS playbook T03-cancelled.`)) send({ oos: "refund" }) }}>Refund</Button>
           </div>
           {step === "refund" && <div className="mt-2 text-[11.5px]" style={{ color: "#ff9f0a" }}>Your part: refund the customer in Shopify and send T03-cancelled. If USAdrop already billed the order, the credit is asked on the weekly Supplier credits post once the order is cancelled in Shopify.</div>}
-          <More label="What USAdrop gets" className="mt-2">What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. Out of stock for longer? Use &ldquo;Take this product (or variant) offline&rdquo; below.</More>
+          <More label="What USAdrop gets" className="mt-2">What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. What USAdrop says is out of stock turns off in our store by itself.</More>
         </>
       )}
     </div>
@@ -589,6 +589,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
 function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; links: Links; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; open: (id: number) => void }) {
   const [tab, setTab] = useState<"todo" | "approved" | "rejected">("todo")
   const rows = issues.flatMap((it) => productFixes(it).map((f) => ({ it, f, st: it.product_fixes?.[f.key] })))
+    .filter((r) => r.st || r.f.key !== "pause" || !r.it.auto_off) // turned off by itself: nothing to decide
     .filter((r) => r.it.status !== "resolved" || (r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied))
   const pick = rows.filter((r) => (tab === "todo" ? !r.st : r.st?.status === tab))
   if (!rows.length) return null
@@ -786,6 +787,8 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
     ) : null
   )
 
+  // Out of stock: the automation did it already, and turns it on again when USAdrop says it's back
+  if (!st && f.key === "pause" && it.auto_off) return <Badge tone="green">Turned off by itself on {day(it.auto_off)}</Badge>
   if (!st) return (
     <div className="flex flex-wrap gap-1.5 items-center min-w-[260px]">
       {auto ? applyControls : <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>Approve (done by hand)</Button>}

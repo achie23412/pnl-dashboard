@@ -151,8 +151,8 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-supplier-discussions · #supplier-discussions",
         what: "Everything for the supplier that isn't about one order: stock, similar styles, colour differences, processes. Also announcements: holidays, delays, new rules (holidays pause the deadlines).",
-        bot: "",
-        steps: ["Order problems never go here: use the order chats above.", "A product question from a customer (real photo, measurements, stock): post the product link and the exact question."],
+        bot: "A colour or size the supplier doesn't have is turned off in our store by itself, with one message here. After 7 days the bot asks if it's back in stock (one reminder after 48 hours). Yes = on sale again by itself, no = asked again 7 days later.",
+        steps: ["Order problems never go here: use the order chats above.", "Out of stock: nothing to do. An answer the bot can't read is under Needs us on Supplier chats.", "A product question from a customer (real photo, measurements, stock): post the product link and the exact question."],
         done: "The supplier answered in the thread.",
         check: "Once a day",
       },

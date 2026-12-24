@@ -14,6 +14,7 @@ import { pushAll } from "@/lib/case-run"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
 import { syncPriceSlack } from "@/lib/price-slack"
 import { syncQcSlack } from "@/lib/qc-trigger"
+import { backPatch, ON_NOTE, stillOutPatch, type StockData } from "@/lib/stock-auto-rules"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 120
@@ -154,10 +155,26 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
       const c = await one(b.id)
       const t = String(b.text || "").trim()
       if (!t) throw new Error("Type a message")
+      // Out of stock keeps its own status (off until the day we ask again); a "yes" after this may answer this message
+      if (c.kind === "stock") return { case: await patchCase(c, { line: `${by}: ${t.slice(0, 1500)}`, data: { team_at: now() }, by }) }
       return { case: await patchCase(c, { line: `${by}: ${t.slice(0, 1500)}`, ...(CLOSED.includes(c.status) ? {} : { status: "waiting_supplier", note: null }), by }) }
+    }
+    // ---- Out of stock: Keano says it himself (or read an answer the word list couldn't). stock-auto.ts does the rest ----
+    case "stock_back":
+    case "stock_out": {
+      const c = await one(b.id)
+      if (c.kind !== "stock") throw new Error("Not an out-of-stock message")
+      const d = c.data as Partial<StockData>
+      const p = b.action === "stock_back" ? backPatch(now(), by) : stillOutPatch(now(), !!d.back_at || (d.offs || []).some((o) => o.on_at))
+      return { case: await patchCase(c, { ...p, needs_look: false, overdue: false, log: b.action === "stock_back" ? "back in stock, on sale again in the next run" : "still out of stock, asked again later", by }) }
     }
     case "resolve": {
       const c = await one(b.id)
+      if (c.kind === "stock") {
+        // A yes that wasn't done yet is dropped: closed = it stays as it is now
+        const offs = (c.data as Partial<StockData>).offs || []
+        return { case: await patchCase(c, { status: "resolved", note: b.note || (offs.length && offs.every((o) => o.on_at) && !c.data.off_again_at ? ON_NOTE : "closed, stays off in our store"), needs_look: false, data: { back_at: null, ask_at: null }, by }) }
+      }
       return { case: await patchCase(c, { status: "resolved", note: b.note || "closed on the dashboard", by }) }
     }
     // ---- W8: price offer ----

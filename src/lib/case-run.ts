@@ -2,7 +2,7 @@
 //   full  (every 2 h, the price-deductions cron): read every source (Shopify, 17TRACK, ShipGoods, CS log, invoices,
 //          USAdrop Issues) → open / update / close cases. Slack follows in the next quick run (at most 15 minutes).
 //   quick (every 15 min, Supabase scheduler; also right after a CS log / issue save): read the open threads,
-//          deadlines (Days waiting, 1 reminder, Overdue), then bring every Slack message in line with the table
+//          deadlines (Days waiting, 1 reminder, Overdue), out of stock off / asked / on again (stock-auto.ts), then bring every Slack message in line with the table
 // Slack events (/api/slack/events) read one thread the moment someone replies.
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
@@ -22,6 +22,7 @@ import { findAsks } from "./slack-asks"
 import { syncCostWeek, isWeeklyCost } from "./cost-week"
 import { aiReadUnclear } from "./ai-read"
 import { addProductIds } from "./case-product-id"
+import { autoStock } from "./stock-auto"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
@@ -29,6 +30,7 @@ const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; s
 // Time budget of one run (Vercel stops it at 300 s): the optional steps only start before 200 s, Slack stops at 270 s
 const OPTIONAL_BEFORE_MS = 200_000
 const PUSH_UNTIL_MS = 270_000
+const STOCK_UNTIL_MS = 170_000 // no new out-of-stock change is started after this, so the messages still go out
 
 // One quick run at a time (audit, 20 Dec 2026): the 15-minute run, the 2-hourly crons and "Run now" overlapped and
 // patched the same cases from old copies (an answer lost, a reminder twice). A run holds this row in sync_status; a lock
@@ -94,6 +96,8 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   // Refunded in full = the supplier is asked to cancel it, by itself (owner, 23 Dec 2026). Normally the live sync did it
   // within minutes; when that sync hasn't run for 10 minutes the refunds are read here first
   const refundCancels = await liveRefundsLate().then((late) => (late ? refreshRecentRefunds() : null)).catch(() => null).then(() => autoCancelRefunded()).catch(err)
+  // Out of stock at the supplier: off in our store by itself, asked again later, on again after their yes (owner, 24 Dec 2026)
+  const stock = await autoStock({ paused, until: startedAt + STOCK_UNTIL_MS }).catch(err)
   // 3) Pages that keep their own rows (Price Deductions, Quality Checks)
   const price = await syncPriceSlack().catch(err)
   const qc = await syncQcSlack().catch(err)
@@ -117,7 +121,7 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip
-  return { paused, read, ticked, refundCancels, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
+  return { paused, read, ticked, refundCancels, stock, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
 }
 
 const liveRefundsLate = async () => {

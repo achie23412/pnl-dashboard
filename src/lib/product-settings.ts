@@ -11,6 +11,7 @@
 import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { shopify, shopifyGql, feedRoom, logFeedChange } from "./gmc-health"
 import { getServiceClient } from "./supabase"
+import { offsOf, stockCases } from "./stock-memory"
 
 type Pub = { id: string; name: string }
 const gidOf = (id: string | number, type = "Product") => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/${type}/${id}`)
@@ -73,13 +74,15 @@ async function allRestProducts(store: string): Promise<RestProduct[]> {
   return out
 }
 
-// Variants the USAdrop issue fixes set to sold out (kept that way)
+// Variants set to sold out because the supplier has none: by a USAdrop issue fix, or by the out-of-stock automation until
+// the supplier says it's back (stock-auto.ts). Kept that way
 async function soldOutByIssue(): Promise<Set<string>> {
   const { data } = await getServiceClient().from("supplier_issues").select("product_fixes").not("product_fixes", "is", null)
   const ids = new Set<string>()
   for (const r of (data || []) as { product_fixes: Record<string, { applied?: { undo?: { variants?: { id: string }[] } } | null }> | null }[]) {
     for (const f of Object.values(r.product_fixes || {})) for (const v of f.applied?.undo?.variants || []) ids.add(num(String(v.id)))
   }
+  for (const o of (await stockCases()).flatMap(offsOf)) if (!o.on_at) for (const v of o.variants) ids.add(num(v.id))
   return ids
 }
 

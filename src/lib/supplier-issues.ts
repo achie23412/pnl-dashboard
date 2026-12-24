@@ -40,6 +40,7 @@ export interface SupplierIssue {
   // Keano's yes / no on the product fixes found in this issue (key from productFixes below). Owner only, never sent
   // to USAdrop or Slack. supabase/supplier-issues.sql adds the column.
   product_fixes?: Record<string, FixState> | null
+  auto_off?: string | null // not a column: the out-of-stock automation turned it off on this day (stock-memory.ts offByIssue)
 }
 
 // A fix's state. Since 17 Dec 2026 (owner: "are these pushed? do it automatic") an approved fix that can be done from

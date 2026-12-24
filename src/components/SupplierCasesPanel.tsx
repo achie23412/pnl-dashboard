@@ -23,7 +23,7 @@ type Holiday = { supplier: string; from: string; to: string; note: string }
 type Resp = { role?: string; paused: boolean; buttons?: { on: boolean; clicks: { at: string; side: string; action: string }[] } | null; open: Case[]; closed: Case[]; scorecard: Score[]; holidays: Holiday[]; labels: Record<string, string>; error?: string }
 
 const SUP: Record<string, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods", all: "Both" }
-const KIND: Record<string, string> = { not_shipped: "Not shipped", stuck: "Tracking / delivery", address: "Address", change: "Change / cancel", qc: "Quality check", bad_item: "Bad item", sizing: "Sizing", price: "Price", quote: "Quotes", credits: "Credits", cost: "Price list", question: "Question", announcement: "Announcement" }
+const KIND: Record<string, string> = { not_shipped: "Not shipped", stuck: "Tracking / delivery", address: "Address", change: "Change / cancel", qc: "Quality check", bad_item: "Bad item", sizing: "Sizing", price: "Price", quote: "Quotes", credits: "Credits", cost: "Price list", question: "Question", announcement: "Announcement", stock: "Out of stock" }
 const slackUrl = (c: Case) => (c.channel && c.ts ? `https://app.slack.com/client/T0CF6LFUYQH/${c.channel}/thread/${c.channel}-${c.ts}` : null)
 const ago = (iso: string) => { const d = (Date.now() - Date.parse(iso)) / 86400000; return d < 1 ? `${Math.round(d * 24)} h` : `${Math.floor(d)} d` }
 const FIELD = { border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "var(--text)" }
@@ -86,6 +86,8 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
       out.push(<span key="ctr" className="inline-flex gap-1"><input value={val(`p${c.id}`)} onChange={(e) => setVal(`p${c.id}`, e.target.value)} placeholder="Your price" className="rounded-full px-3 py-1 text-[12px] w-24" style={FIELD} />{b("Counter", { action: "counter_price", price: Number(val(`p${c.id}`).replace(",", ".")) })}</span>)
     }
     if (!cs && c.kind === "qc") { out.push(b("Scale", { action: "qc_decision", decision: "scale" }, "primary")); out.push(b("Hold", { action: "qc_decision", decision: "hold" })); out.push(b("Drop", { action: "qc_decision", decision: "drop" })) }
+    // Turned off by itself (stock-auto.ts): Keano can answer for the supplier; the next run does it in the store
+    if (!cs && c.kind === "stock" && (!c.data.back_at || c.needs_look)) { out.push(b("Back in stock", { action: "stock_back" }, "primary")); if (c.status === "waiting_supplier" || c.needs_look) out.push(b("Still out", { action: "stock_out" })) }
     if (!cs && c.kind === "credits") out.push(b("Credit received", { action: "credited" }, "primary"))
     if (!cs && c.kind === "cost") {
       if (c.data.offer?.next) out.push(b(`Accept $${c.data.offer.next}`, { action: "cost_decision", decision: "accept" }, "primary"))

@@ -75,6 +75,11 @@ export async function findAsks(): Promise<{ asks: number; read: number; errors: 
     const th = (c.data as { thread?: { channel?: string; ts?: string } } | null)?.thread
     return [`${c.channel}:${c.ts}`, ...(th?.channel && th.ts ? [`${th.channel}:${th.ts}`] : [])]
   }))
+  // Our out-of-stock messages: an answer the automation handled (the case closed after it) or that is on Supplier chats to
+  // be read isn't a question for the To-do. Any other question in those threads is.
+  const { data: stock } = await db().from("slack_cases").select("channel,ts,needs_look,closed_at").eq("kind", "stock").limit(1000)
+  const stockBy = new Map(((stock || []) as { channel: string | null; ts: string | null; needs_look: boolean | null; closed_at: string | null }[]).map((c) => [`${c.channel}:${c.ts}`, c]))
+  const handled = (key: string, last: string) => { const c = stockBy.get(key); return !!c && (!!c.needs_look || (!!c.closed_at && Date.parse(c.closed_at) >= Number(last) * 1000)) }
   const chats = [
     ...TOPICS.flatMap((t) => (["usadrop", "shipgoods"] as const).map((s) => ({ name: channelName(t, s), topic: t as string, supplier: s }))),
     ...TEAM_CHANNELS.map((name) => ({ name, topic: name, supplier: null })),
@@ -128,7 +133,7 @@ export async function findAsks(): Promise<{ asks: number; read: number; errors: 
       }
       await knowPeople(writers as Parameters<typeof knowPeople>[0]).catch(() => null)
       for (const { root, last } of found) {
-        if (last.ticked) continue
+        if (last.ticked || handled(`${id}:${root.ts}`, last.ts)) continue
         const hours = (Date.now() / 1000 - Number(last.ts)) / 3600
         const q = asksUs(last.text)
         if (!q) continue

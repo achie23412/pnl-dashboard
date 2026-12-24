@@ -20,7 +20,7 @@ const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
-import { isRecrawl, isTypeChange } from "@/lib/backcheck-rules"
+import { isRecrawl, isStockChange, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import type { SizeOutInput } from "@/lib/insights"
 import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
@@ -176,7 +176,8 @@ export function AlertsTab() {
   const stockChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && c.reason === `Supplier out of stock: ${a.apply?.stock?.value}`)
   // A product type is only done by its own change, and it never makes another fix of that product done (23 Dec 2026)
   const typeChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && isTypeChange(c))
-  const otherChange = (a: Alert) => (shared.changed[a.store] || []).find((c) => !isTypeChange(c) && (c.product_id === (a.product_ids[0] || "") || (!!a.product && !!c.title && c.title.toLowerCase() === a.product.toLowerCase())))
+  // Nor does a colour that went off or on by itself today (24 Dec 2026)
+  const otherChange = (a: Alert) => (shared.changed[a.store] || []).find((c) => !isTypeChange(c) && !isStockChange(c) && (c.product_id === (a.product_ids[0] || "") || (!!a.product && !!c.title && c.title.toLowerCase() === a.product.toLowerCase())))
   // The product is in today's count already: another fix on it takes no extra place
   const countedToday = (a: Alert) => !!changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (!!a.product && !!changedToday.get(`${a.store}|${a.product.toLowerCase()}`))
   // The price of a draft: that it was put to draft today doesn't make its price right (23 Dec 2026)

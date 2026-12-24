@@ -55,6 +55,9 @@ function query(db, table) {
       const page = hit.slice(q.from, q.from + Math.min(1000, q.max))
       return { data: structuredClone(q.one ? page[0] ?? null : page), error: null }
     }
+    // db.defaults = { slack_cases: () => ({ id: 1, … }) }: the columns the database fills in by itself on an insert
+    const fill = q.action === "insert" && db.defaults?.[table]
+    if (fill) q.values = Array.isArray(q.values) ? q.values.map((v) => ({ ...fill(), ...v })) : { ...fill(), ...q.values }
     db.log.push({ table, action: q.action, values: structuredClone(q.values), rows: structuredClone(hit), opts: q.opts })
     if (q.action === "delete") db.tables[table] = rows().filter((r) => !hit.includes(r))
     if (q.action === "update") for (const r of hit) Object.assign(r, structuredClone(q.values))
@@ -76,6 +79,11 @@ function query(db, table) {
     gt: (c, v) => { q.filters.push((r) => r[c] > v); return api }, gte: (c, v) => { q.filters.push((r) => r[c] >= v); return api },
     lt: (c, v) => { q.filters.push((r) => r[c] < v); return api }, lte: (c, v) => { q.filters.push((r) => r[c] <= v); return api },
     like: (c, v) => { q.filters.push((r) => String(r[c] ?? "").startsWith(v.replace(/%$/, ""))); return api }, // "abc%" only
+    or: (s) => { // "closed_at.is.null,closed_at.gte.2026-12-01T00:00:00Z"
+      const parts = s.split(",").map((x) => x.match(/^([^.]+)\.(is|eq|gte)\.(.*)$/)).map((x) => { if (!x) throw new Error(`fakeDb.or can't read: ${s}`); return x })
+      q.filters.push((r) => parts.some(([, c, op, v]) => (op === "is" ? (r[c] ?? null) === null : op === "eq" ? String(r[c]) === v : r[c] != null && r[c] >= v)))
+      return api
+    },
     not: (c, op, v) => { q.filters.push((r) => (op === "is" ? (r[c] ?? null) !== v : true)); return api },
     maybeSingle: () => { q.one = true; return api }, single: () => { q.one = true; return api },
     insert: (v) => { q.action = "insert"; q.values = v; return api }, update: (v) => { q.action = "update"; q.values = v; return api },

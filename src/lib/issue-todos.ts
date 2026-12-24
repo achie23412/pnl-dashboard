@@ -35,13 +35,13 @@ export type IssueInput = {
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
   // Supplier cases past their deadline after the one reminder (slack-cases.ts tickDeadlines, owner 20 Dec 2026)
-  overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string }[] | null
+  overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string; asked?: string }[] | null
   // Answers in the weekly HIGH COST thread without line numbers (cost-week.ts)
   costWeekLoose?: { supplier: string; ts: string; text: string; link: string }[] | null
   costWeekQuiet?: { supplier: string; week: number; lines: number; posted: string; link: string }[] | null
   // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
   slackAsks?: { key: string; chat: string; at: string; link: string; from: string; text: string; forWho: string }[] | null
-  waitingOnUs?: { kind: "case" | "issue"; id: number; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
+  waitingOnUs?: { kind: "case" | "issue"; id: number; reply?: string; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
   usadrop?: {
     sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
     // Orders USAdrop said in Slack it cancelled (supplier-cancels.ts) that Shopify still shows as not cancelled
@@ -628,7 +628,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     if (!xs.length) continue
     const issues = xs.filter((x) => x.kind === "issue")
     out.push({
-      key: keyOf("supplier-waits", sup, xs.map((x) => `${x.kind}${x.id}`)),
+      key: keyOf("supplier-waits", sup, xs.map((x) => `${x.kind}${x.id}${x.reply || ""}`)),
       title: `${sup} has waited 12+ hours for our answer on ${plural(xs.length, "item")}`,
       why: list(xs.map((x) => `${x.ref}${x.store ? ` (${x.store})` : ""}`), 6),
       source: issues.length ? "USAdrop Issues + Supplier chats" : "Supplier chats",
@@ -643,12 +643,14 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   const WHAT: Record<string, string> = {
     not_shipped: "not-shipped order", order_quote: "order quote", stuck: "stuck parcel", address: "address problem", change: "order change",
     qc: "best seller check", bad_item: "bad item", sizing: "sizing question", price: "price request", quote: "quote request", credits: "credit", question: "question",
+    stock: "stock question",
   }
   for (const c of input.overdueCases || []) {
     if (!WHAT[c.kind]) continue // HIGH COST lines come back in the weekly message instead
     const days = Math.max(1, Math.floor((Date.now() - Date.parse(c.since)) / 86_400_000))
     out.push({
-      key: `issue:overdue-${c.supplier.toLowerCase()}:${hash(`case${c.id}`)}`,
+      // Out of stock is asked again every week: each question is its own to-do
+      key: `issue:overdue-${c.supplier.toLowerCase()}:${hash(`case${c.id}${c.kind === "stock" ? c.asked || "" : ""}`)}`,
       title: `${c.supplier} hasn't answered the ${WHAT[c.kind]} for ${c.ref} in ${plural(days, "day")}`,
       why: `Past its deadline after the one reminder in Slack. The bot doesn't remind again.`,
       source: "Supplier chats: overdue",

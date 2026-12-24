@@ -3,7 +3,7 @@
 // → that colour in every size goes offline through Product Actions.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { scopeOf, lineFor, colourOf } from "../src/lib/supplier-stock-words.ts"
+import { scopeOf, lineFor, colourOf, backInStock } from "../src/lib/supplier-stock-words.ts"
 
 test("the supplier's own words decide colour or one variant", () => {
   for (const t of ["this color is out of stock. Please contact the customer to see if they would accept a different color", "This color needs to be taken down.",
@@ -30,4 +30,14 @@ test("colour comes from the variant's Color/Colour option only", () => {
   assert.deepEqual(colourOf([{ name: "Size", value: "M" }, { name: "Colour", value: "Teal" }]), { option: "Colour", value: "Teal" })
   assert.equal(colourOf([{ name: "Size", value: "M" }]), null)
   assert.equal(colourOf([{ name: "Title", value: "Default Title" }]), null)
+})
+
+test("the whole style, or every size of a colour (24 Dec 2026)", () => {
+  for (const t of ["The entire style is out of stock", "sorry, the whole product is sold out", "all colors and sizes are out of stock", "All colours are currently not available"]) assert.equal(scopeOf(t), "whole", t)
+  for (const t of ["all sizes are out of stock", "all sizes of this color are sold out"]) assert.equal(scopeOf(t), "colour", t)
+  for (const t of ["the whole size is out of stock", "all sizes are available except M", "the entire order is late"]) assert.equal(scopeOf(t), "variant", t)
+})
+test("back in stock is only what is so now", () => {
+  for (const t of ["It's back in stock", "in stock again, will ship tomorrow", "restocked", "not out of stock any more, back in stock now"]) assert.equal(backInStock(t), true, t)
+  for (const t of ["will be back in stock next week", "we ship once it's back in stock", "is it back in stock?", "blue is out of stock, green is back in stock", "not back in stock", "back in stock in 2 weeks", "It isn't restocked"]) assert.equal(backInStock(t), false, t)
 })

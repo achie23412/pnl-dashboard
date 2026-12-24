@@ -2,7 +2,8 @@
 // channels to see if we need to change products make a button for it. and that product actions updates".
 // The Refresh button on Product Actions reads every supplier chat (all 8 topics of both suppliers) of the last 30 days
 // and every thread with new replies, and keeps what the supplier's own people wrote about:
-//  - a colour, size or product that is out of stock → "Take … offline" (supplier-stock.ts)
+//  - a colour, size or product that is out of stock → turned off by itself (supplier-stock.ts, stock-auto.ts). The
+//    threads of those "out of stock" messages are read by the case system, not here
 //  - what a product costs → "Raise price", for a product without a USAdrop price (slack-costs.ts)
 // READING ONLY: nothing is posted and no case is changed (that stays with the 15-minute case run).
 // The product must be known exactly: one order number, our Product ID, a link to our store, or its full title. What
@@ -105,7 +106,7 @@ export async function readSlackProducts(budget = 40_000): Promise<SlackRound> {
   }
 
   // The product a message is about: its own order number or product first, then those of the thread's first message
-  type Hit = { store: string; product_id: string; title: string; variant: string; order: string }
+  type Hit = { store: string; product_id: string; title: string; variant: string; variant_id?: string; order: string }
   const find = async (text: string, root: string | null, supplier: Supplier): Promise<Hit | null> => {
     const both = `${text} ${root || ""}`
     for (const part of root ? [text, root] : [text]) {
@@ -113,7 +114,7 @@ export async function readSlackProducts(budget = 40_000): Promise<SlackRound> {
       if (nums.length === 1) {
         const hit = await orderIn(nums[0], both, supplier)
         const line = hit ? lineFor((hit.o.line_items || []).filter((l) => l.product_id), both) : null
-        if (hit && line) return { store: hit.store, product_id: String(line.product_id), title: line.title, variant: line.variant_title || "", order: digits(hit.o.name) }
+        if (hit && line) return { store: hit.store, product_id: String(line.product_id), title: line.title, variant: line.variant_title || "", ...(line.variant_id ? { variant_id: String(line.variant_id) } : {}), order: digits(hit.o.name) }
       }
       const by = named(part)
       const p = ownProductIn(part, own, ISSUE_DOMAINS, by.length === 1 ? by[0] : null)
@@ -124,28 +125,34 @@ export async function readSlackProducts(budget = 40_000): Promise<SlackRound> {
     return null
   }
 
+  const stockWaits = new Set<Supplier>() // suppliers with an open "out of stock" message of ours
   // One message of the supplier. Throws when Shopify didn't answer: the message is read again next round.
   const take = async (m: Msg, root: Msg | null, supplier: Supplier, chat: string, ch: string) => {
     const text = m.text || "", thread = `${ch}|${root?.ts || m.ts}`, key = `${ch}|${m.ts}`
     const at = new Date(Number(m.ts) * 1000).toISOString()
     const link = `https://slack.com/archives/${ch}/p${m.ts.replace(".", "")}${root ? `?thread_ts=${root.ts}&cid=${ch}` : ""}`
-    if (backInStock(text)) { said = said.filter((r) => r.thread !== thread || r.at > at); return }
+    const toCheck = (why: string, title = "") => {
+      const words = text.replace(/<[^>]*>|https?:\/\/\S+/g, " ").replace(/&amp;/g, "&").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim()
+      check = [...check.filter((c) => c.key !== key), { key, at, supplier, chat, link, why, text: `${title && !words.includes(title) ? `${title}: ` : ""}${words}`.slice(0, 240) }]
+    }
+    if (backInStock(text)) {
+      said = said.filter((r) => r.thread !== thread || r.at > at)
+      // In the chat instead of under our "out of stock" message: nobody knows which one it is about, so Keano looks
+      if (!root && stockWaits.has(supplier)) toCheck("says it's back in stock, not under our message: click Back in stock on Supplier chats")
+      return
+    }
     const words = parseWords(text)
     const gone = words.problem === "out of stock" || words.size_missing === "1"
     const usd = supplierCost(text)
     if (!gone && !usd) return
     const hit = await find(text, root?.text || null, supplier)
-    const toCheck = (why: string, title = "") => {
-      const words = text.replace(/<[^>]*>|https?:\/\/\S+/g, " ").replace(/&amp;/g, "&").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim()
-      check = [...check.filter((c) => c.key !== key), { key, at, supplier, chat, link, why, text: `${title && !words.includes(title) ? `${title}: ` : ""}${words}`.slice(0, 240) }]
-    }
     if (!hit) return toCheck("which product isn't clear")
     if (usd) costs.push({ store: hit.store, product_id: hit.product_id, title: hit.title, usd, order: hit.order, at, supplier, link })
     if (!gone) return
     const p = await product(hit.store, hit.product_id)
     if (!p || p.status !== "ACTIVE") return // off the store already: nothing to change
     const variant = hit.variant || variantIn(`${text} ${root?.text || ""}`, p.variants.nodes.map((v) => v.title)) || ""
-    const row: Row = { key, thread, store: hit.store, product_id: hit.product_id, variant, words: text, at, source: hit.order ? `order ${hit.order}` : `Slack #${chat}` }
+    const row: Row = { key, thread, store: hit.store, product_id: hit.product_id, variant, ...(hit.variant_id && hit.variant ? { variant_id: hit.variant_id } : {}), words: text, at, supplier, source: hit.order ? `order ${hit.order}` : `Slack #${chat}` }
     // Would it change something if every variant were still on sale? No = the colour or size isn't clear
     const all: P = { ...p, variants: { nodes: p.variants.nodes.map((v) => ({ ...v, availableForSale: true })) } }
     if (!itemFor(all, hit.store, row)) return toCheck("which colour or size isn't clear", hit.title)
@@ -168,6 +175,13 @@ export async function readSlackProducts(budget = 40_000): Promise<SlackRound> {
   }
   const limited = (e: unknown) => { if (!/ratelimited/.test(msg(e))) return false; wait = 30; return true }
 
+  // Threads of our own out-of-stock messages: "yes, back in stock" there is handled by the case (slack-cases.ts)
+  const { data: threadRows, error: threadError } = await getServiceClient().from("slack_cases").select("channel,ts,supplier,closed_at").eq("kind", "stock").limit(1000)
+  if (threadError) throw new Error(`Out-of-stock cases couldn't be read: ${threadError.message}`)
+  const stockRows = (threadRows || []) as { channel: string | null; ts: string | null; supplier: Supplier; closed_at: string | null }[]
+  const stockThreads = new Set(stockRows.filter((c) => c.ts).map((c) => `${c.channel}|${c.ts}`))
+  for (const c of stockRows) if (c.ts && !c.closed_at) stockWaits.add(c.supplier)
+
   // 1. The chats themselves, 4 at a time (30 days each time: an old post can have a new reply)
   const chats = (["usadrop", "shipgoods"] as Supplier[]).flatMap((s) => TOPICS.map((t) => ({ supplier: s, chat: channelName(t, s) })))
   const open: { ch: string; chat: string; supplier: Supplier; root: Msg }[] = []
@@ -185,7 +199,7 @@ export async function readSlackProducts(budget = 40_000): Promise<SlackRound> {
       // A reply that was also sent to the chat is read in its thread
       const fresh = hist.filter((m) => Number(m.ts) > Number(newest[ch] || 0) && (!m.thread_ts || m.thread_ts === m.ts))
       if (await takeAll(fresh, null, supplier, chat, ch) && fresh.length) newest[ch] = fresh.reduce((a, m) => (Number(m.ts) > Number(a) ? m.ts : a), newest[ch] || "0")
-      for (const m of hist) if (m.reply_count && m.latest_reply && Number(m.latest_reply) > Number(threads[`${ch}|${m.ts}`] || 0)) open.push({ ch, chat, supplier, root: m })
+      for (const m of hist) if (m.reply_count && m.latest_reply && !stockThreads.has(`${ch}|${m.ts}`) && Number(m.latest_reply) > Number(threads[`${ch}|${m.ts}`] || 0)) open.push({ ch, chat, supplier, root: m })
       read++
     } catch (e) { if (limited(e)) left++; else errors.push(`#${chat}: ${msg(e)}`) }
   }

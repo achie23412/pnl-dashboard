@@ -769,7 +769,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Out of stock", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -1162,13 +1162,16 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
 
 // The supplier says a colour (or one variant) is out of stock and Shopify still sells it (/api/supplier-stock,
 // supplier-stock.ts). Owner, 21 Dec 2026: "this color blue should then be drafted and be put in product actions".
+// Since 24 Dec 2026 they turn off by themselves (stock-auto.ts); one that is still here says when it goes or why it can't.
 export interface StockInput {
   store: string; product_id: string; title: string; scope: "colour" | "variant"; option: string | null; value: string
   variants: string[]; all: boolean; said: string; source: string; at: string; other_store?: string
+  auto?: string // "It turns off by itself within about 15 minutes…", or why it didn't
 }
 export function stockAlerts(list: StockInput[]): Alert[] {
   return list.map((s) => {
-    const what = s.value === "whole product" ? "it (one colour only)" : s.scope === "colour" ? `${s.value} (every size)` : s.value
+    const whole = s.value === "whole product"
+    const what = whole ? "it (every variant)" : s.scope === "colour" ? `${s.value} (every size)` : s.value
     return {
       id: `stock|${s.store}|${s.product_id}|${s.value}`,
       severity: "critical" as Severity,
@@ -1176,12 +1179,12 @@ export function stockAlerts(list: StockInput[]): Alert[] {
       product: s.title,
       product_ids: [s.product_id],
       rule: "Supplier: out of stock",
-      label: s.all ? "Draft: supplier out of stock" : `Take ${s.value} offline`,
+      label: whole ? "Turn off every variant" : `Turn off ${s.value}`,
       issue: `Supplier can't ship ${what}: still on sale here`,
       why: [`Supplier: "${s.said}" (${s.source}${s.other_store ? `, about the ${s.other_store} order: same product here` : ""})`, `Still on sale: ${s.variants.join(", ")}`],
-      fix: "Tick it and click the store's Approve and apply. Read back from Shopify. 1 feed change.",
-      caveat: s.all ? "Nothing else of this product is on sale, so the whole product goes to draft." : "To sell it again: in Shopify, turn off Track quantity on these variants.",
-      change: s.all ? `Draft the product: ${what} was all that was on sale` : `${what} shows sold out (${s.variants.length} variant${s.variants.length === 1 ? "" : "s"}), the rest stays on sale`,
+      fix: `${s.auto ? `${s.auto} ` : ""}To do it now: tick it and click the store's Approve and apply. Read back from Shopify. 1 feed change.`,
+      caveat: `The supplier hears it in Slack and is asked again after 7 days. A yes turns it on again by itself.${s.all ? " Nothing else of this product is on sale: it stays live and shows sold out." : ""}`,
+      change: `"Continue selling when out of stock" goes off for ${what}: ${s.variants.length === 1 ? "that variant shows" : `those ${s.variants.length} variants show`} sold out${s.all ? "" : ", the rest stays on sale"}`,
       apply: { kind: "stock_offline" as const, rule: "Supplier: out of stock", stock: { scope: s.scope, option: s.option, value: s.value, all: s.all } },
     } satisfies Alert
   })

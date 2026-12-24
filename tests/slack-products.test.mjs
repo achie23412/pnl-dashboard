@@ -19,7 +19,7 @@ fake("@/lib/slack-channels", { TOPICS: ["open-orders", "sizing"], channelId: asy
 fake("@/lib/slack-cases", { knowPeople: async () => ({ learned: 0 }), sideOf: (u) => (u === "SUP" ? "supplier" : "team"), SUPPLIER_NAME: { usadrop: "USAdrop", shipgoods: "ShipGoods" } })
 fake("@/lib/slack-channel-read", { isPersonMsg: (m) => !m.bot_id && !!m.user, STORE_WORDS: { [W]: /walsh/, [C]: /carter/, [S]: /susan/, "Helen Downey": /helen/, LUMEGLASSES: /lum/ } })
 fake("@/lib/case-sources", { shopOrder: async (store, n) => { if (shop.down) throw new Error("Shopify 503"); return shop.orders[`${store}|${n}`] || null } })
-fake("@/lib/usadrop-switch", { loadUsadropSwitch: async () => ({ [W]: { order: 1133 }, [C]: { order: 1064 }, [S]: { order: 51037 } }) })
+fake("@/lib/usadrop-switch", { loadUsadropSwitch: async () => ({ [W]: { order: 1133 }, [C]: { order: 1064 }, [S]: { order: 51037 } }), hasSwitched: (sw, s) => !!sw[s] })
 fake("@/lib/slack-costs", { saveSlackCosts: async (l) => { costs.push(...l); return l.length } })
 fake("@/lib/variant-images", { gql: async (_s, _q, v) => ({ product: shop.products[v.id.split("/").pop()] || null }) })
 const { readSlackProducts, slackChecks, hideCheck, saidInSlack } = await import("../src/lib/slack-products.ts")
@@ -143,4 +143,16 @@ test("Shopify or Slack doesn't answer: said, and read again next time; an unread
   db.fail = (t, a) => (t === "sync_status" && a === "select" ? "timeout" : null)
   await assert.rejects(readSlackProducts(), /timeout/)
   assert.deepEqual(db.tables.sync_status, before)
+})
+
+test("\"back in stock\" in the chat itself, while we wait for an answer on something out of stock: Keano looks", async () => {
+  const wait = (more) => ({ id: 1, kind: "stock", channel: "usadrop-open-orders", ts: "1.1", supplier: "usadrop", closed_at: null, ...more })
+  for (const [cases, why] of [[[wait()], 1], [[wait({ closed_at: "2026-12-20T08:00:00Z" })], 0], [[wait({ supplier: "shipgoods" })], 0], [[], 0]]) {
+    const db = setup()
+    db.tables.slack_cases = cases
+    slack.history["usadrop-open-orders"] = [m(500, "Hello friend, it's back in stock now")]
+    const r = await readSlackProducts()
+    assert.equal(r.check.length, why)
+    if (why) assert.match(r.check[0].why, /not under our message/)
+  }
 })

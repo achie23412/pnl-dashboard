@@ -79,7 +79,8 @@ function previewOf(c: Case, p: Patch | null): string | null {
 export async function aiReadUnclear(): Promise<{ read: number; errors: string[] }> {
   const errors: string[] = []
   if (!process.env.ANTHROPIC_API_KEY) return { read: 0, errors: ["ANTHROPIC_API_KEY is not set"] }
-  const { data, error } = await db().from("slack_cases").select("*").is("closed_at", null).eq("needs_look", true).order("updated_at", { ascending: false }).limit(100)
+  // Not the out-of-stock messages: those only need "Back in stock" or "Still out", which are buttons there already
+  const { data, error } = await db().from("slack_cases").select("*").is("closed_at", null).eq("needs_look", true).neq("kind", "stock").order("updated_at", { ascending: false }).limit(100)
   if (error) return { read: 0, errors: [error.message] }
   const todo = ((data || []) as Case[]).map((c) => {
     const S = SUPPLIER_NAME[c.supplier]

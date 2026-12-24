@@ -6,7 +6,7 @@ import { app, stub, load, fakeDb } from "./helpers/app.mjs"
 
 stub("@/lib/supabase", ["getServiceClient"])
 stub("@/lib/gmc-health", ["shopify", "requestChanges", "feedRoom", "logFeedChange", "isGoogleStore", "amsterdamDay"])
-stub("@/lib/issue-fix-apply", ["takeOffline"])
+stub("@/lib/issue-fix-apply", ["takeOffline", "switchOff"])
 stub("@/lib/product-apply", ["findProductIds", "setPriceLogged", "applyLadderStep"])
 stub("@/lib/product-match-server", ["copyMadeOn", "laddersOf", "priceMoves", "weekAgo"])
 stub("@/lib/product-duplicate", ["createBestsellerDuplicate"])

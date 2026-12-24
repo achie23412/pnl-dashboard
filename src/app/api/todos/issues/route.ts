@@ -122,6 +122,8 @@ export async function GET(req: NextRequest) {
   // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
   const addressCases = await db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000)
 
+  const stockToRead = await db.from("slack_cases").select("id,supplier,store,title,updated_at,supplier_replied_at,data").eq("kind", "stock").is("closed_at", null).eq("needs_look", true).limit(200)
+
   const toCancel = await toCancelRead
   const auto = buildIssueTodos({
     refundsToCancel: toCancel?.orders.filter((o) => needsYou(o.refunded_at)) || null, // the rest goes by itself, in minutes
@@ -147,11 +149,13 @@ export async function GET(req: NextRequest) {
     usadrop: usadrop?.missing ? usadrop : null,
     slackAsks: await loadAsks().catch(() => null),
     overdueCases: await db.from("slack_cases").select("id,kind,supplier,store,order_number,title,opened_at,supplier_replied_at,data").is("closed_at", null).eq("overdue", true).eq("status", "waiting_supplier").limit(500)
-      .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; supplier_replied_at: string | null; data: { posted_at?: string; base_at?: string; last_reply_at?: string } | null }[])
+      .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; supplier_replied_at: string | null; data: { posted_at?: string; base_at?: string; last_reply_at?: string; value?: string } | null }[])
         .map((c) => ({ id: c.id, kind: c.kind, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store,
-          ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}${c.store ? ` (${c.store === "LUMEGLASSES" ? "Lumé" : c.store})` : ""}` : c.title.replace(/\s+—.*$/, "").slice(0, 60),
-          // Days without a word = since their newest reply, as the overdue clock counts them (audit, 22 Dec 2026)
-          since: latest(c.data?.posted_at || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) })), () => null),
+          ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}${c.store ? ` (${c.store === "LUMEGLASSES" ? "Lumé" : c.store})` : ""}` : `${c.title.replace(/\s+—.*$/, "").slice(0, 60)}${c.kind === "stock" && c.data?.value ? `, ${c.data.value}` : ""}`,
+          asked: c.data?.base_at,
+          // Days without a word = since their newest reply, as the overdue clock counts them (audit, 22 Dec 2026).
+          // Out of stock: since the day we asked, not since the message a week earlier
+          since: latest((c.kind !== "stock" && c.data?.posted_at) || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) })), () => null),
     costWeekLoose: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const st = await loadCostWeek(s)
       return [st.current, st.previous].flatMap((x) => x?.loose || []).filter((l) => Number(l.ts) > Date.now() / 1000 - 7 * 86400).map((l) => ({ ...l, supplier: s === "usadrop" ? "USAdrop" : "ShipGoods" }))
@@ -162,6 +166,9 @@ export async function GET(req: NextRequest) {
       return [{ supplier: s === "usadrop" ? "USAdrop" : "ShipGoods", week: Number(c.week.split("-W")[1]), lines: c.items.length, posted: new Date(Number(c.ts) * 1000).toISOString(), link: `https://slack.com/archives/${c.channel}/p${c.ts.replace(".", "")}` }]
     })).then((x) => x.flat(), () => null),
     waitingOnUs: waitCases.error && waitIssues.error ? null : [
+      // Out of stock: an answer that isn't clear (or Shopify that won't turn it on) waits for Keano's click on Supplier chats
+      ...((stockToRead.data || []) as { id: number; supplier: string; store: string | null; title: string; updated_at: string; supplier_replied_at: string | null; data: { value?: string; last_reply_at?: string } | null }[])
+        .map((c) => { const since = c.data?.last_reply_at || c.supplier_replied_at || c.updated_at; return { kind: "case" as const, id: c.id, reply: since, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store, ref: `${c.title.slice(0, 40)}${c.data?.value ? `, ${c.data.value}` : ""}`, status: "waiting_keano", since } }),
       ...((waitCases.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; status: string; data: { status_at?: string; customer_late?: string } | null; history: { at: string; text: string }[] | null; opened_at: string }[])
         .map((c) => ({ kind: "case" as const, id: c.id, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store, ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}` : c.title, status: c.status, since: c.data?.status_at || [...(c.history || [])].reverse().find((h) => h.text.startsWith("status →"))?.at || c.opened_at, customer_late: !!c.data?.customer_late })),
       ...((waitIssues.data || []) as { id: number; store: string | null; product_name: string | null; order_number: string | null; status: string; updated_at: string }[])

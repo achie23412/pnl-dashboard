@@ -456,6 +456,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Then look at Overdue at supplier: they should have answered already.",
       "Use the buttons on a case. The supplier sees the change in the case's own Slack thread.",
       "Read the supplier's answer on the case itself. It comes in from Slack by itself.",
+      "Out of stock goes by itself: that colour or size is turned off in the store, the supplier is asked again after 7 days, and a yes turns it on again. Back in stock and Still out are only for when you know it yourself, or the bot couldn't read the answer. Close = it stays off and nobody is asked again.",
     ],
     when: "Every working day, after the Inbox Queue.",
     connects: [{ label: "USAdrop Issues", href: "/supplier-issues", why: "size, stock and quality questions from USAdrop" }],
@@ -666,7 +667,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "To do (opens first): start with Today's batch per store. It is built from the numbers by itself, in this order: 1 Fix listing (Google rejected it), 2 urgent drafts (spending with no sales, or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price raises and lowers, 6 small improvements (a price that doesn't end in 4.95 or 9.95, a missing or copied product type). Within each group the most euros per month at stake comes first. Every batch is filled until the store's 15% is full; what doesn't fit is in Next batch, best first. The store with the most euros at stake is first.",
       "Work each store's batch from the top. Each store is numbered 1, 2, 3… and its header shows how much of the feed that is (target 10–15% a day, never over 20%). One store at a time: tick its fixes (or Select all in that store) and click that store's Approve and apply: drafts, price changes and Price Ladder steps are made in Shopify in one go, after two checks. Prices change on every variant; the compare-at moves with the price so the % off stays the same (never over 70% off). Google rejections and listing fixes have no tick box: do those by hand, point at the row and click Mark done (on a phone: open the row first). A red cross = not applied; the reason is at the top of the store's card, with Tick N failed to try again. The rest is the Next batch and moves up by itself.",
       "Below the batches: All fixes, ranked. It starts with the first 12; Show all opens the rest. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Click a fix to read Why (the numbers) and How to fix; hover the #rank to see why it ranks there.",
-      "Read Slack and reprice (right above the list): reads every supplier chat and the newest USAdrop invoice, then updates this list: out of stock = Take offline, a cost over 32% = Raise price. It posts nothing and changes nothing in Shopify; you still approve. Messages it can't match to one product are under Supplier messages to check in Slack.",
+      "Read Slack and reprice (right above the list): reads every supplier chat and the newest USAdrop invoice, then updates this list: a cost over 32% = Raise price, out of stock = Turn off. It posts nothing and changes nothing in Shopify. Out of stock turns off by itself within about 15 minutes (only that colour or size, the product stays live), the supplier is told in Slack and asked again after 7 days, and a yes turns it on again. It only waits here for you when the reason says so. Messages it can't match to one product are under Supplier messages to check in Slack.",
       "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "For a fix you do by hand: do it in Shopify (click the product name) or on the Prices tab, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
@@ -1705,6 +1706,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "One issue per product and problem. The same problem on several orders goes in one issue (order numbers with a comma between them).",
       "Photos are private: only logged-in users can see them.",
       "Nothing on this page changes the Shopify order or refunds the customer: Keano handles the customer separately.",
+      "Out of stock: that colour or size turns off in our store by itself, within about 15 minutes. USAdrop is told in Slack and asked again after 7 days. When they say it's back, it goes on sale again by itself.",
     ],
     shots: [
       {

@@ -12,7 +12,9 @@
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
-import { takeOffline, type V as OfflineVariant } from "@/lib/issue-fix-apply"
+import { switchOff, takeOffline, type V as OfflineVariant } from "@/lib/issue-fix-apply"
+import { offReason } from "@/lib/stock-auto-rules"
+import { rememberOff } from "@/lib/stock-memory"
 import { findProductIds, setPriceLogged, applyLadderStep } from "@/lib/product-apply"
 import { copyAddsMargin, priceWait, WAIT_DAYS, type Who } from "@/lib/product-match"
 import { copyMadeOn, laddersOf, priceMoves, weekAgo } from "@/lib/product-match-server"
@@ -224,8 +226,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (it.kind === "product_type") return setProductType(it, ids[0], google)
   if (it.kind === "sizes") return renameSizes(it, ids[0], google)
   if (it.kind === "remove_sizes") return removeSizes(it, ids[0], google)
-  // Supplier out of stock (owner, 21 Dec 2026): the colour in every size, or the one variant, shows sold out; nothing
-  // else on sale = the product goes to draft. Read back from Shopify (issue-fix-apply.ts takeOffline).
+  // Supplier out of stock (owner, 21 and 24 Dec 2026): the colour in every size, or the one variant, stops selling and
+  // shows sold out; the product stays live. Normally stock-auto.ts did it already; approved here, its next run tells the
+  // supplier in Slack and asks again later. A size the Drafting SOP takes out (its own reason) can draft the product.
   if (it.kind === "stock_offline") {
     const st = it.stock
     if (!st) return { id: it.id, ok: false, status: "failed", msg: "No colour or variant given" }
@@ -236,7 +239,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       ? (v: OfflineVariant) => v.selectedOptions.some((o) => o.name === st.option && o.value === st.value)
       : st.scope === "colour" ? () => true // no colour option: one colour only, so the whole product
       : (v: OfflineVariant) => same(v.title, st.value)
-    const r = await takeOffline(it.store, ids[0], pick, st.reason || `Supplier out of stock: ${st.value}`, BY)
+    if (!st.reason) {
+      const r = await switchOff(it.store, ids[0], pick, offReason(st.value), BY, (x) => rememberOff({ store: it.store, product_id: ids[0], value: st.value, colour: st.scope === "colour", ...x, variants: x.changed, at: new Date().toISOString() }))
+      if (!r.ok) return { id: it.id, ok: false, status: "failed", msg: r.error }
+      const what = r.changed.map((v) => v.title).join(", ")
+      return { id: it.id, ok: true, status: "applied", msg: what ? `Sold out in Shopify (read back): ${what}. The supplier hears it in Slack and is asked again later.` : "Already sold out in Shopify" }
+    }
+    const r = await takeOffline(it.store, ids[0], pick, st.reason, BY)
     return r.ok ? { id: it.id, ok: true, status: "applied", msg: r.what } : { id: it.id, ok: false, status: "failed", msg: r.error }
   }
   if (it.kind === "chart") {

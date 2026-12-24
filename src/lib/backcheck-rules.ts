@@ -13,6 +13,8 @@ export const isRecrawl = (c: { kind: string; reason?: string | null }) => c.kind
 // A product type set from the title (owner, 23 Dec 2026: full batches) is kind "settings" too, told apart the same way
 export const TYPE_REASON = "Product type: "
 export const isTypeChange = (c: { kind: string; reason?: string | null }) => c.kind === "settings" && (c.reason || "").startsWith(TYPE_REASON)
+// A colour or size the out-of-stock automation turned off or on (stock-auto-rules.ts writes these reasons)
+export const isStockChange = (c: { kind: string; reason?: string | null }) => c.kind === "settings" && /^(?:Supplier out of stock|Back in stock at the supplier): /.test(c.reason || "")
 
 export type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
 export type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; productType?: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }

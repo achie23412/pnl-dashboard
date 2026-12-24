@@ -25,10 +25,11 @@ import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
+import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
-export type Kind = "not_shipped" | "order_quote" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost"
+export type Kind = "not_shipped" | "order_quote" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost" | "stock"
 export type CaseKind = Exclude<Kind, "overflow" | "list">
 export type Status = "waiting_supplier" | "waiting_customer" | "waiting_cs" | "waiting_keano" | "checking" | "resolved" | "refunded" | "cancelled" | "unverified"
 export type Field = { k: string; v: string }
@@ -105,6 +106,8 @@ export const KIND: Record<CaseKind, KindMeta> = {
   // W12 / W13
   question: { topic: "supplier-discussions", label: "Question", reminders: [] },
   announcement: { topic: "announcements", label: "Announcement", reminders: [] },
+  // Turned off by itself, asked again later (owner, 24 Dec 2026; stock-auto.ts). base_at = the day we asked
+  stock: { topic: "supplier-discussions", label: "Out of stock", reminders: [{ hours: 48, text: ASK_REMINDER }], overdueAfterHours: 96 },
 }
 // Owner 13 Dec 2026 (late): "always a loose thread so we know per order, get replies per order, and can check per order".
 // No daily lists any more: every case is its own message with its own thread (bot updates, supplier answers, customer
@@ -121,8 +124,9 @@ export const STATUS_LABEL: Record<Status, string> = {
   unverified: "no answer, not checked",
 }
 export const CLOSED: Status[] = ["resolved", "refunded", "cancelled", "unverified"]
+// Out of stock: the note is the whole status ("off in our store. We ask you again on 31 Dec. …"); it has "offs"
 export const statusText = (c: Pick<Case, "status" | "supplier" | "data">) =>
-  `${STATUS_LABEL[c.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${c.data?.note ? ` (${c.data.note})` : ""}`
+  c.data?.offs && c.data.note ? c.data.note : `${STATUS_LABEL[c.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${c.data?.note ? ` (${c.data.note})` : ""}`
 
 // The message as Slack shows it (product-level cases): "*PRICE REQUEST* · Wool Coat (Walsh & Farley)", the lines, Status
 export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "supplier" | "data"> & Partial<Pick<Case, "closed_at">>): string {
@@ -295,7 +299,7 @@ export async function unclaim(key: string) {
   await db().from("todos").delete().eq("auto_key", key.slice(0, 250))
 }
 
-export type Patch = { fields?: Field[]; set?: Record<string, string>; status?: Status; note?: string | null; line?: string; by?: string; log?: string; data?: Partial<CaseData>; overdue?: boolean; needs_look?: boolean; supplier_replied_at?: string; title?: string }
+export type Patch = { fields?: Field[]; set?: Record<string, string>; status?: Status; note?: string | null; line?: string; by?: string; log?: string; data?: Partial<CaseData>; overdue?: boolean; needs_look?: boolean; supplier_replied_at?: string; title?: string; reminders?: number }
 // Change a case: fields (whole list, or set single values), status (+ note), a thread line, data. Closing stamps closed_at.
 // Applied to the row as it is now (updateCase): a thread line is added to the lines waiting now, a whole field list only
 // changes the fields the caller changed (mergeFields).
@@ -323,6 +327,7 @@ export async function patchCase(c: Case, p: Patch): Promise<Case> {
     return {
       fields, status, data, history: hist.slice(-80),
       ...(p.title ? { title: p.title } : {}),
+      ...(p.reminders !== undefined ? { reminders: p.reminders, last_reminder_at: null } : {}), // asked again: its reminder starts over
       ...(closing ? { closed_at: now(), overdue: false } : {}),
       ...(reopening ? { closed_at: null } : {}),
       ...(p.overdue !== undefined ? { overdue: p.overdue } : {}),
@@ -508,6 +513,8 @@ export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
   }
   // Only while we wait for the supplier
   if (cur.status !== "waiting_supplier") return cur
+  // Out of stock: they answered, but not clearly. Keano reads it first, so no "please answer yes or no" meanwhile
+  if (cur.kind === "stock" && cur.needs_look) return cur
   const due = meta.reminders.filter((r) => h >= r.hours)
   if (!isListKind(cur.kind) && due.length > cur.reminders) {
     const r = due[due.length - 1] // the latest deadline passed (never two at once)
@@ -754,8 +761,12 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
 // ---- Replies: the supplier's own words (slack-words.ts, tested in tests/slack-words.test.mjs) ----
 
 // The supplier's own words first (whatsapp-findings.md): costs, proof, "not ours", resend, intercept; then per kind
-export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"]): Patch | null {
+export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"], at?: string): Patch | null {
   const by = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
+  if (c.kind === "stock") {
+    const p = stockReply({ status: c.status, data: c.data as Partial<StockData> }, String(r.raw || ""), fromSupplier, at || now())
+    return p ? { ...p, by } : null
+  }
   if (c.kind === "cost") {
     // "P57 – can do 15.90" / "P57 – 16.90" / "P57 – can't, factory price" (the supplier's own words, like the video)
     const raw = String(r.raw || r.new_price || r.price || "")
@@ -858,13 +869,20 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
       }
       continue
     }
-    const p = applyReplyTo(cur, { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || "") }, fromSupplier, m.files)
+    const stock = cur.kind === "stock"
+    // Out of stock reads the message itself: the word list turns ":white_check_mark:" into the word "check"
+    const p = applyReplyTo(cur, stock ? { raw: m.text || "" } : { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || "") }, fromSupplier, m.files, at)
+    // "only size M" and right after it "Yes": the first one still has to be read, so the yes doesn't take it off the list
+    const twoInOne = stock && cur.needs_look && !!cur.data.last_reply_at && Date.parse(at) - Date.parse(String(cur.data.last_reply_at)) < 3_600_000
     const who = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
     cur = await patchCase(cur, {
       ...(p || {}),
       by: who,
       log: `${who}: ${(m.text || (m.files?.length ? `${m.files.length} file(s)` : "")).slice(0, 400)}`,
-      ...(p ? { needs_look: false } : { needs_look: true }),
+      // Out of stock: "ok, thanks" after an answer nobody could read doesn't take that answer off Keano's list
+      ...(!p ? { needs_look: true } : stock && fromSupplier && (!p.status || (twoInOne && p.data?.back_at)) ? {} : { needs_look: false }),
+      // Not clear, on a message that was closed already: open again, or nobody sees it
+      ...(!p && stock ? { data: { on_error: null }, ...(cur.closed_at ? { status: "checking" as const } : {}) } : {}),
       ...(fromSupplier ? { supplier_replied_at: at, overdue: false } : {}),
     })
     changed = true
@@ -875,7 +893,8 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   const ticks = root ? (root.reactions || []).filter((r) => DONE.includes(r.name)).reduce((n, r) => n + (r.count ?? 1), 0) : null
   const used = ticksUsed(cur.data.tick_used, ticks, cur.history)
   const tick = tickStep(ticks, used, !!cur.closed_at)
-  if (tick.close) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
+  // Out of stock: a tick doesn't say if it's back or still out, so it never closes or changes that case
+  if (tick.close && cur.kind !== "stock") { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
   else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }
@@ -902,7 +921,7 @@ export async function onThreadEvent(channel: string, threadTs: string): Promise<
 // ---- Scorecard (improvement 7): reply time per supplier and kind, share answered within the first deadline ----
 export async function scorecard(days = 30): Promise<{ supplier: Supplier; kind: string; cases: number; answered: number; on_time: number; median_hours: number | null }[]> {
   const since = new Date(Date.now() - days * DAY).toISOString()
-  const { data } = await db().from(T).select("kind,supplier,opened_at,supplier_replied_at,data").gte("opened_at", since).neq("kind", "overflow").neq("kind", "list").neq("kind", "announcement").limit(5000)
+  const { data } = await db().from(T).select("kind,supplier,opened_at,supplier_replied_at,data").gte("opened_at", since).neq("kind", "overflow").neq("kind", "list").neq("kind", "announcement").neq("kind", "stock").limit(5000)
   const groups = new Map<string, { supplier: Supplier; kind: string; hours: number[]; cases: number; onTime: number }>()
   for (const r of (data || []) as { kind: CaseKind; supplier: Supplier; opened_at: string; supplier_replied_at: string | null; data: CaseData }[]) {
     const g = groups.get(`${r.supplier}|${r.kind}`) || { supplier: r.supplier, kind: r.kind, hours: [], cases: 0, onTime: 0 }

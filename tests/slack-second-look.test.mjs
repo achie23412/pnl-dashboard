@@ -9,9 +9,10 @@ const none = async () => null
 const slack = { root: null, history: {}, posts: [] }
 fake("@/lib/coach-report", {
   slackApi: async (method, p) => {
-    if (method === "conversations.replies") return { messages: slack.root ? [slack.root] : [] }
+    if (method === "conversations.replies") return { messages: slack.replies || (slack.root ? [slack.root] : []) }
     if (method === "conversations.history") { const h = slack.history[p.channel]; if (h instanceof Error) throw h; return { messages: h || [] } }
     if (method === "chat.postMessage") slack.posts.push(p.text)
+    if (method === "users.info") return { user: { name: "Test-USAdrop" } }
     return {}
   },
   slackPaused: async () => true, setSlackPaused: none, postText: none,
@@ -104,4 +105,21 @@ test("questions in Slack: nothing is saved over the last list when that list can
   slack.history.C1 = []
   await findAsks()
   assert.deepEqual(list().asks, [])
+})
+
+test("a question under an out-of-stock message: only on the To-do when nothing handled it yet (24 Dec 2026)", async () => {
+  const day = 86400, now = Math.floor(Date.now() / 1000), rootTs = `${now - 2 * day}.000100`, lastTs = `${now - day}.000100`
+  const root = { ts: rootTs, bot_id: "B", text: "*OUT OF STOCK*" }, reply = { ts: lastTs, thread_ts: rootTs, user: "USUPPLIER", text: "Dear, it is back in stock, can you check if we can ship it?" }
+  const asks = async (more) => {
+    const db = fakeDb({ slack_cases: more ? [{ id: 1, kind: "stock", status: "checking", channel: "C1", ts: rootTs, needs_look: false, closed_at: null, data: {}, ...more }] : [], sync_status: [] })
+    slack.history.C1 = [{ ...root, reply_count: 1, latest_reply: lastTs }]
+    slack.replies = [root, reply]
+    try { await findAsks() } finally { slack.replies = null; slack.history.C1 = [] }
+    return db.tables.sync_status.find((r) => r.key === "slack-asks").result.asks.length
+  }
+  assert.equal(await asks(null), 1)
+  assert.equal(await asks({}), 1)
+  assert.equal(await asks({ needs_look: true }), 0) // it is on Supplier chats, with its own to-do
+  assert.equal(await asks({ status: "resolved", closed_at: new Date((now - day + 600) * 1000).toISOString() }), 0) // done after that message
+  assert.equal(await asks({ status: "resolved", closed_at: new Date((now - 2 * day) * 1000).toISOString() }), 1) // asked after it was closed
 })

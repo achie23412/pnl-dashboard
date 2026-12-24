@@ -111,7 +111,7 @@ export async function applyFix(it: SupplierIssue, key: string, st: FixState): Pr
 }
 
 // Take variants offline (sold out) or, when nothing else of the product would be on sale, the product to draft; read
-// back. Product Actions "Take offline" (supplier out of stock, owner 21 Dec 2026), the same way as the fixes above.
+// back. The Drafting SOP's sizes and "Take offline" on Product Performance; out of stock at the supplier uses switchOff.
 export async function takeOffline(store: string, productId: string, pick: (v: V) => boolean, reason: string, by: string): Promise<{ ok: true; what: string } | { ok: false; error: string }> {
   const gid = `gid://shopify/Product/${productId}`
   try {
@@ -145,6 +145,90 @@ export async function takeOffline(store: string, productId: string, pick: (v: V)
     return { ok: false, error: msgOf(e) }
   }
 }
+
+// ---- Only "continue selling when out of stock" of the given variants (owner, 24 Dec 2026: "we dont put it offline but we
+// turn off continue when selling out of stock on that exact variation size or color") ----
+// Off: those variants show sold out; the product is never drafted, also when nothing else of it is on sale. On: they sell
+// again. Both are read back. On a live product it is one feed change (never over the 20% maximum); a draft only gets the
+// setting. changed = what was really switched (tracked = "Track quantity" as it was before).
+//   why: room = no feed room today, stuck = Shopify still shows it the old way (put back), gone = not in Shopify any more
+//   before: called right before Shopify changes, so what happens can't get lost when the answer doesn't come (stock-memory.ts)
+export type Switched = { ok: true; live: boolean; title: string; handle: string; changed: { id: string; title: string; tracked: boolean }[] }
+  | { ok: false; why: "room" | "stuck" | "gone" | "error"; error: string }
+const names = (vs: { title: string }[]) => vs.map((v) => v.title).join(", ")
+
+// Shopify's answer to a change. No answer (timeout) can still mean it was done: the read-back says so. Three reads; when
+// Shopify accepted the change but can't be read, it counts as done (null).
+async function changeAndRead(store: string, gid: string, vs: Parameters<typeof setVariants>[2]): Promise<Awaited<ReturnType<typeof readProduct>> | null> {
+  let failed: unknown = null
+  await setVariants(store, gid, vs).catch((e) => { failed = e })
+  for (let i = 0; i < 3; i++) {
+    try {
+      const p = await readProduct(store, gid)
+      const done = vs.every((v) => p.variants.nodes.some((x) => x.id === v.id && x.inventoryPolicy === v.policy && x.inventoryItem.tracked === v.tracked))
+      if (failed && !done) throw failed
+      return p
+    } catch (e) {
+      if (e === failed) throw e
+      await new Promise((r) => setTimeout(r, READ_AGAIN_MS))
+    }
+  }
+  if (failed) throw failed
+  return null
+}
+const READ_AGAIN_MS = process.env.NODE_ENV === "production" ? 1500 : 1
+
+export async function switchOff(store: string, productId: string, pick: (v: V) => boolean, reason: string, by: string, before?: (x: { title: string; handle: string; changed: { id: string; title: string; tracked: boolean }[] }) => Promise<void>): Promise<Switched> {
+  const gid = `gid://shopify/Product/${productId}`
+  try {
+    const p = await readProduct(store, gid)
+    const live = p.status === "ACTIVE"
+    const list = p.variants.nodes.filter(pick)
+    if (!list.length) return { ok: false, why: "gone", error: "those variants aren't on the product in Shopify any more" }
+    const todo = list.filter((v) => v.availableForSale)
+    const changed = todo.map((v) => ({ id: v.id, title: v.title, tracked: v.inventoryItem.tracked }))
+    if (!todo.length) return { ok: true, live, title: p.title, handle: p.handle, changed }
+    if (live) {
+      const room = await feedRoom(store, productId, "settings", "hard")
+      if (!room.ok) return { ok: false, why: "room", error: room.error }
+    }
+    await before?.({ title: p.title, handle: p.handle, changed })
+    const back = await changeAndRead(store, gid, todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true })))
+    const still = (back?.variants.nodes || []).filter((v) => todo.some((t) => t.id === v.id) && v.availableForSale)
+    if (still.length) {
+      await setVariants(store, gid, todo.map((v) => ({ id: v.id, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))).catch(() => null)
+      return { ok: false, why: "stuck", error: `Shopify still sells ${names(still)} after the change (stock at a location?), so it was put back as it was` }
+    }
+    if (live) await logFeedChange({ store, product_id: productId, title: p.title, kind: "settings", old_value: "on sale", new_value: `sold out: ${names(todo)}`, reason }, by)
+    return { ok: true, live, title: p.title, handle: p.handle, changed }
+  } catch (e) { return switchError(e) }
+}
+
+export async function switchOn(store: string, productId: string, variants: { id: string; tracked?: boolean }[], reason: string, by: string): Promise<Switched> {
+  const gid = `gid://shopify/Product/${productId}`
+  try {
+    const p = await readProduct(store, gid)
+    const live = p.status === "ACTIVE"
+    const list = p.variants.nodes.filter((v) => variants.some((x) => x.id === v.id))
+    if (!list.length) return { ok: false, why: "gone", error: "those variants aren't on the product in Shopify any more" }
+    const isOff = (v: V) => (live ? !v.availableForSale : v.inventoryPolicy !== "CONTINUE")
+    const todo = list.filter(isOff)
+    const changed = todo.map((v) => ({ id: v.id, title: v.title, tracked: v.inventoryItem.tracked }))
+    if (!todo.length) return { ok: true, live, title: p.title, handle: p.handle, changed }
+    if (live) {
+      const room = await feedRoom(store, productId, "settings", "hard")
+      if (!room.ok) return { ok: false, why: "room", error: room.error }
+    }
+    // "Track quantity" as it was; not known = like the product's other variants
+    const other = p.variants.nodes.find((v) => !variants.some((x) => x.id === v.id))?.inventoryItem.tracked ?? false
+    const back = await changeAndRead(store, gid, todo.map((v) => ({ id: v.id, policy: "CONTINUE", tracked: variants.find((x) => x.id === v.id)?.tracked ?? other })))
+    const off = (back?.variants.nodes || []).filter((v) => todo.some((t) => t.id === v.id) && isOff(v))
+    if (off.length) return { ok: false, why: "stuck", error: `Shopify still shows ${names(off)} as sold out` }
+    if (live) await logFeedChange({ store, product_id: productId, title: p.title, kind: "settings", old_value: "sold out", new_value: `on sale: ${names(todo)}`, reason }, by)
+    return { ok: true, live, title: p.title, handle: p.handle, changed }
+  } catch (e) { return switchError(e) }
+}
+const switchError = (e: unknown): Switched => ({ ok: false, why: /not found in Shopify/.test(msgOf(e)) ? "gone" : "error", error: msgOf(e) })
 
 // Undo in Shopify what applyFix changed. A product only goes back while it is still a draft (someone may have changed it
 // since); variants get their own policy and tracking back and are read back.

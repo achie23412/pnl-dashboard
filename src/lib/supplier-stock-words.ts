@@ -2,10 +2,16 @@
 
 // How much a supplier's "out of stock" takes offline. Their words decide, never a guess (owner, 21 Dec 2026: USAdrop
 // "this color is out of stock" / "This color needs to be taken down" → the colour goes, in every size):
-// - "colour" / "color" and no "size" → that colour in every size
+// - "the entire style is out of stock", "all colours are sold out" → the whole product
+// - "colour" / "color" and no "size", or "all sizes are out of stock" → that colour in every size
 // - anything else ("size not available", "out of stock") → only the variant that was ordered
-export function scopeOf(words: string): "colour" | "variant" {
-  return /colou?r/i.test(words) && !/\bsizes?\b/i.test(words) ? "colour" : "variant"
+const NO_STOCK = String.raw`(?:out\s*of\s*(?:stock|shock|stok)|sold\s*out|not\s*available|unavailable|not\s*in\s*stock|discontinued)`
+const WHOLE_OUT = new RegExp(String.raw`\b(?:(?:entire|whole|complete)\s+(?:style|product|item|model|design)|all\s+(?:the\s+|of\s+the\s+)?colou?rs?(?:\s*(?:and|&|\/|,)\s*(?:all\s+)?sizes?)?|all\s+sizes?\s*(?:and|&|\/|,)\s*(?:all\s+)?colou?rs?)\s+(?:(?:is|are|was|were|now|currently|also|all)\s+)*${NO_STOCK}`, "i")
+const SIZES_OUT = new RegExp(String.raw`\ball\s+(?:the\s+)?sizes?\s+(?:(?:of|in)\s+(?:this|that|the)\s+colou?r\s+)?(?:(?:is|are|was|were|now|currently|also|all)\s+)*${NO_STOCK}`, "i")
+export function scopeOf(words: string): "whole" | "colour" | "variant" {
+  const t = words.replace(/[*_`]/g, " ")
+  if (WHOLE_OUT.test(t)) return "whole"
+  return SIZES_OUT.test(t) || (/colou?r/i.test(t) && !/\bsizes?\b/i.test(t)) ? "colour" : "variant"
 }
 
 export const normTitle = (s: string) => s.toLowerCase().replace(/[‐-―]/g, "-").replace(/\s+/g, " ").trim()
@@ -53,8 +59,13 @@ export function namedGone(text: string, options: { name: string; values: string[
   return hits.length === 1 ? hits[0] : null
 }
 
-// It can be ordered again: an older "out of stock" in the same thread no longer counts
-export const backInStock = (text: string) => /\b(?:back|again|now)\s+in\s+stock\b|\bin\s+stock\s+(?:again|now)\b|\bre-?stocked\b/.test(plain(text)) && !/\bnot\s+(?:back|now)?\s*in\s+stock\b/.test(plain(text))
+// It can be ordered again: an older "out of stock" in the same thread no longer counts. Only what is so now: "will be back
+// in stock next week", "once it's back in stock", a question, or a message that also says something is out doesn't count.
+const NOT_NOW = /\?|(?:n't|\bnot)\s+(?:\w+\s+){0,2}?(?:in\s+stock|re-?stocked)|\b(?:will|won't|when|whenever|once|if|until|till|before|after|soon|next|expect\w*|tomorrow|later|should|might|maybe|coming|then)\b|\bin\s+\d+\s*(?:days?|weeks?|months?)\b/
+export const backInStock = (text: string) => {
+  const t = plain(text).replace(/(?:n't|\bnot|\bno\s+longer)\s+(?:\w+\s+)?out\s*of\s*stock\b/g, " ")
+  return !new RegExp(String.raw`\b${NO_STOCK}`).test(t) && (t.match(/[^.,;!?\n]+[?]?/g) || []).some((p) => /\b(?:back|again|now)\s+in\s+stock\b|\bin\s+stock\s+(?:again|now)\b|\bre-?stocked\b/.test(p) && !NOT_NOW.test(p))
+}
 
 // Our own product in a message: its Product ID, a link to our store, or its exact title (the longest one when a title is
 // part of another). store = the only store named in the text. Same title in more stores: the first (each store gets it).
