@@ -117,7 +117,7 @@ async function addNewRows(): Promise<{ added: number; total: number; errors: str
   return { added, total: products.length, errors }
 }
 
-// Open the "Needs QC" rows as cases: Google stores first, most sales first, max 3 new per supplier per day
+// Open the "Needs QC" rows as cases: Google stores first, most sales first, max 3 new per supplier per day and never more than 3 waiting
 export async function postOpenToSlack(max = QC_PER_DAY): Promise<{ posted: number; waiting: number; slack_errors: string[] }> {
   const db = getServiceClient()
   const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("status", "open")
@@ -140,6 +140,11 @@ export async function postOpenToSlack(max = QC_PER_DAY): Promise<{ posted: numbe
   const { data: today } = await db.from("slack_cases").select("supplier").eq("kind", "qc").gte("opened_at", since)
   const used: Record<CaseSupplier, number> = { usadrop: 0, shipgoods: 0 }
   for (const r of (today || []) as { supplier: CaseSupplier }[]) used[r.supplier]++
+  // Never more than 3 checks waiting at one supplier (owner, 24 Dec 2026: "don't spam"; 53 were sent in 12 days, 10
+  // answered). The next one goes out when one is answered, or closed after 72 hours without an answer.
+  const { data: waits, error: waitError } = await db.from("slack_cases").select("supplier").eq("kind", "qc").eq("status", "waiting_supplier").is("closed_at", null)
+  if (waitError) throw new Error(`the open checks couldn't be read: ${waitError.message}`)
+  for (const s of ["usadrop", "shipgoods"] as CaseSupplier[]) used[s] = Math.max(used[s], ((waits || []) as { supplier: CaseSupplier }[]).filter((r) => r.supplier === s).length)
   let posted = 0
   const slackErrors: string[] = []
   for (const r of open) {
@@ -253,7 +258,7 @@ export async function syncQcSlack(): Promise<{ checked: number; done: number; pr
   return { checked, done, problems, unverified }
 }
 
-// Cron (7 a day): new 5-in-7-days rows, open the next cases (max 3 per supplier per day), then copy case answers to the page
+// Cron (7 a day): new 5-in-7-days rows, open the next cases (max 3 per supplier per day, max 3 waiting), then copy case answers to the page
 export async function runQcTrigger(): Promise<Record<string, unknown>> {
   const added = await addNewRows()
   const slack = await postOpenToSlack()

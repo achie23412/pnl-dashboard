@@ -79,6 +79,10 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
   const byKey = new Map(orders.map((o) => [`${o.store}|${o.order}`, o]))
   // On hold for its address: no "NOT SHIPPED, send the ship date" next to "don't ship yet" (24 Dec 2026)
   const onHold = ordersOnHold(await openCases(["address"]))
+  // One message per order (owner, 24 Dec 2026: "clean and lean"; 14 orders had No quote AND Not shipped in 12 days). No
+  // quote yet = they can't ship: Not shipped stays on the dashboard, and is only posted when the order still hasn't
+  // shipped a day after its quote came in.
+  const waitsForQuote = await quoteWaits()
   let opened = 0, closed = 0
   for (const o of orders) {
     if (STOPPED_STORES[o.store]) continue
@@ -89,9 +93,13 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
         const r = await openCase({
           kind: "not_shipped", key, supplier: s, store: o.store, order_number: o.order, title: orderTitle(o.order, o.store, "Not shipped"),
           fields: [{ k: "Order date", v: day(o.created_at) }, { k: "Days waiting", v: String(Math.floor(o.hours / 24)) }, ...(o.product ? [{ k: "Product", v: o.product }] : []), ...(o.price ? [{ k: "Price", v: o.price }] : []), { k: "Action required", v: `${SUPPLIER_NAME[s]}, send the ship date or the tracking` }],
-          data: { base_at: o.created_at, links: { shopify: adminUrl(o.store, o.id) || "" } },
+          data: { base_at: o.created_at, links: { shopify: adminUrl(o.store, o.id) || "" }, ...(waitsForQuote.has(orderKey(o.store, o.order)) ? { dashboard_only: true, wait_quote: true } : {}) },
         })
         if (r.created) opened++
+        // Quoted a day ago and still not shipped: now it is posted, without the Day 5 reminder right behind it
+        if (!r.created && !r.case.closed_at && r.case.data.wait_quote && !waitsForQuote.has(orderKey(o.store, o.order))) {
+          r.case = await patchCase(r.case, { data: { wait_quote: undefined, dashboard_only: undefined }, reminders: 1, log: "quoted, but not shipped: posted in Slack" })
+        }
         // Day 7 (SA-SCM-01: never unfulfilled > 7 days): customer service decides, refund
         if (o.hours >= 168 && r.case.status === "waiting_supplier") await patchCase(r.case, { status: "waiting_cs", note: "day 7: refund the customer (7-day rule)" })
       }
@@ -145,6 +153,14 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
     }
   }
   return { opened, closed, errors }
+}
+
+// Orders whose quote is still asked for in Slack, or came in less than a day ago
+async function quoteWaits(): Promise<Set<string>> {
+  const { data, error } = await getServiceClient().from("slack_cases").select("store,order_number").eq("kind", "order_quote")
+    .or(`closed_at.is.null,closed_at.gte.${new Date(Date.now() - 86400000).toISOString()}`).limit(1000)
+  if (error) throw new Error(`the open quote requests couldn't be read: ${error.message}`)
+  return new Set(((data || []) as Pick<Case, "store" | "order_number">[]).map((c) => orderKey(c.store, c.order_number)))
 }
 
 // ======================= No quote after 3 days (owner, 14 Dec 2026) =======================

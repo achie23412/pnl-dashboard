@@ -223,7 +223,11 @@ test("an order on hold gets no NOT SHIPPED message and no \"Please ship today\";
   at("2026-12-27T13:00:00Z"); await quick()
   assert.ok(!threads().join().includes("ship today"))
   at("2026-12-30T13:00:00Z"); await quick()
-  assert.match(threads().join(), /Day 7\. Ship now/)
+  assert.equal(threads().join(), "") // 21:00 in China: tomorrow
+  at("2026-12-31T02:00:00Z"); await quick()
+  assert.match(threads().join(), /Day 8\. Please ship today\./) // one reminder, with the real day
+  at("2027-01-01T02:00:00Z"); await quick()
+  assert.equal(threads().join(), "")
 })
 
 test("Angel's answers: what counts as an address, as right, as emailed, and what never does", () => {

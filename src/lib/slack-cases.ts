@@ -20,13 +20,14 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, ANSWER_LINE } from "./slack-words"
+import { parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, ANSWER_LINE } from "./slack-words"
 import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
 import { ANGEL, addressEmailed, addressGo, addressLines, orderKey } from "./address-rules"
+import { answeredSince, chinaDayHours, inChinaDay, mayStillShip, askAgain, ONE_A_DAY } from "./slack-nudge"
 export { ANGEL }
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
@@ -77,13 +78,13 @@ type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAft
 // so their own reminder texts are never posted; the hours still decide the Overdue list.
 // The new Slack messages of 20 Dec 2026 wait for Keano's OK on their exact texts ("not yet", 20 Dec). Off = Slack works
 // as before: no "already has a thread" reply, no weekly HIGH COST list (and since 21 Dec no HIGH COST posts one by one),
-// the bot doesn't join a person's order thread, and Not shipped keeps its Day 7 reminder. On = all of it at once.
+// and the bot doesn't join a person's order thread. On = all of it at once.
 export const NEW_SLACK_MESSAGES = false
 
 export const KIND: Record<CaseKind, KindMeta> = {
   // W1 (SA-SCM-01: ship within 5 days, never unfulfilled > 7 days). base_at = order date. Calendar days: the customer waits.
   // Owner, 20 Dec 2026: one "still waiting" per case, never two (the Day 7 line went too); day 7 = on Keano's To-do
-  not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, ...(NEW_SLACK_MESSAGES ? [] : [{ hours: 168, text: "Day 7. Ship now or we refund the customer." }])], overdueAfterHours: 168, calendar: true },
+  not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }], overdueAfterHours: 168, calendar: true },
   // Owner, 14 Dec 2026: a USAdrop order still without a quote 3 days after it was placed (items without a USAdrop price,
   // no order quote, no invoice). USAdrop ships nothing until it's quoted and paid. base_at = order date.
   order_quote: { topic: "order-status", label: "No quote", reminders: [{ hours: 120, text: "Day 5. Please send the quote for this order today." }], overdueAfterHours: 168, calendar: true },
@@ -92,14 +93,15 @@ export const KIND: Record<CaseKind, KindMeta> = {
   // W3 (day 5 no answer = refund). base_at = when the error was found
   address: { topic: "address-errors", label: "Address problem", reminders: [], overdueAfterHours: 120, calendar: true },
   // W4 (urgent: the order may ship soon)
-  change: { topic: "order-changes", label: "Change", reminders: [{ hours: 2, text: "Please answer: the order may ship soon." }], overdueAfterHours: 12, calendar: true },
+  change: { topic: "order-changes", label: "Change", reminders: [{ hours: 2, text: "Can you still change this order?" }], overdueAfterHours: 12, calendar: true },
   // W5 / W6 / W7 (2 working days)
   qc: { topic: "quality-check", label: "Best seller check", reminders: [{ hours: 48, text: "Still waiting for the photos, the video and the 5 answers." }], overdueAfterHours: 72 },
   bad_item: { topic: "quality-check", label: "Bad item", reminders: [{ hours: 48, text: "Please answer: resend or not?" }], overdueAfterHours: 72 },
   // Owner 13 Dec 2026: sizing is its own chat again
   sizing: { topic: "sizing", label: "Sizing", reminders: [{ hours: 48, text: "Still waiting for the real measurements." }], overdueAfterHours: 72 },
   // W8 / W9 (2 working days)
-  price: { topic: "price-deductions", label: "Price request", reminders: [{ hours: 48, text: "Still waiting for your price." }], overdueAfterHours: 96 },
+  // No reminder (owner, 24 Dec 2026: "keep it clean and lean"): 10 were sent in 12 days, 0 answers. Then Keano's list
+  price: { topic: "price-deductions", label: "Price request", reminders: [], overdueAfterHours: 96 },
   // Daily PRICES list (case-costs.ts, Arthur & Bryan): cost share above the limit, or 5+ sold in 7 days without a quotation
   cost: { topic: "price-deductions", label: "Prices", reminders: [], overdueAfterHours: 96 },
   quote: { topic: "price-deductions", label: "New quotes", reminders: [{ hours: 48, text: "Still waiting for the quotes." }], overdueAfterHours: 96 },
@@ -141,8 +143,9 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   const head = c.kind === "announcement" || c.kind === "overflow" || c.kind === "credits" || c.kind === "quote" ? `*${c.title.toUpperCase()}*` : `*${name}* · ${what}`
   // the video's words on price lines (Price / Quotation / COGS); internal fields stay off Slack
   const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do", "ShipGoods quoted": "Our old supplier quoted" } : {}
-  const HIDE = new Set(["Mode"])
-  const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
+  // Nothing to read = no line: "Photos: 0" and "Video: 0" on a best-seller check, the sale price on an unshipped order
+  const HIDE = new Set(["Mode", ...(c.kind === "not_shipped" ? ["Price"] : [])])
+  const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !(c.kind === "qc" && f.v === "0") && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
   // Address problem: what the supplier and Angel do now (address-rules.ts); nothing once it is closed
   if (c.kind === "address" && !CLOSED.includes(c.status)) for (const [who, text] of addressLines(c)) lines.push(`${who}: ${text}`)
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
@@ -494,13 +497,22 @@ async function flushOutbox(c: Case): Promise<number> {
 }
 
 // ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, 1 reminder, then Overdue ----
-// onHold = orders whose address isn't checked yet (address-rules.ts ordersOnHold): never "please ship today" for those
-export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>): Promise<Case> {
+// onHold = orders whose address isn't checked yet (address-rules.ts ordersOnHold) or that wait for a quote: never "please
+// ship today" for those. nudged = supplier + topic that had a reminder today (nudgedToday); this adds to it.
+export const nudgedToday = (cases: Pick<Case, "kind" | "supplier" | "last_reminder_at">[]): Set<string> =>
+  new Set(cases.filter((c) => !isOrderKind(c.kind) && c.last_reminder_at && Date.now() - Date.parse(c.last_reminder_at) < ONE_A_DAY).map((c) => `${c.supplier}|${c.kind}`))
+const askedInSlack = (c: Case) => c.fields.find((f) => f.k === "Asked in Slack")?.v
+export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>, nudged?: Set<string>): Promise<Case> {
   if (snap.closed_at || snap.kind === "overflow" || snap.kind === "list") return snap
   // The row as it is now, not the run's list from minutes ago (audit, 20 Dec 2026): a supplier answer that came in through
   // a Slack event meanwhile must stop the reminder, and its status must not be written back to "waiting"
   const c = await getCaseById(snap.id)
   if (!c || c.closed_at || c.kind === "overflow" || c.kind === "list") return c || snap
+  // A line in a chat that was read as a request before the word list knew better: closed, nothing goes to Slack
+  const asked = askedInSlack(c)
+  if (asked && c.data.dashboard_only && !orderNumbersIn(asked).length && !requestKind(asked)) {
+    return patchCase(c, { status: "resolved", note: "a chat message, not a request", needs_look: false, overdue: false, data: { outbox: [] } })
+  }
   const meta = KIND[c.kind]
   const base = c.data.base_at || c.opened_at
   const h = workHours(base, c.supplier, hol, !!meta.calendar)
@@ -523,14 +535,27 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
   }
   // Only while we wait for the supplier
   if (cur.status !== "waiting_supplier") return cur
-  if (cur.kind === "not_shipped" && onHold?.has(orderKey(cur.store, cur.order_number))) return cur
+  if (cur.kind === "not_shipped" && (cur.data.wait_quote || onHold?.has(orderKey(cur.store, cur.order_number)))) return cur
   // Out of stock: they answered, but not clearly. Keano reads it first, so no "please answer yes or no" meanwhile
   if (cur.kind === "stock" && cur.needs_look) return cur
-  const due = meta.reminders.filter((r) => h >= r.hours)
-  if (!isListKind(cur.kind) && due.length > cur.reminders) {
+  // An assistant, not a second voice (owner, 24 Dec 2026): one reminder, in the supplier's day, and none once they wrote
+  // back after we asked (a person reads it) or in a teammate's thread about a parcel that already left. Those count as
+  // sent, so nothing follows later; still no real answer = the Overdue list, as before.
+  const waited = cur.kind === "change" ? chinaDayHours(Date.parse(base), Date.now()) : h
+  const due = meta.reminders.filter((r) => waited >= r.hours)
+  const topic = `${cur.supplier}|${cur.kind}`
+  const said = [cur.supplier_replied_at, cur.data.last_reply_at].some((t) => answeredSince(latest(base, cur.data.status_at, cur.data.released_at), t as string | null | undefined))
+  const theirs = askedInSlack(cur)
+  if (!isListKind(cur.kind) && due.length > cur.reminders && (said || (theirs && !mayStillShip(theirs)))) {
+    cur = await patchCase(cur, { log: said ? "no reminder: they answered" : "no reminder: this parcel already left" })
+    await db().from(T).update({ reminders: due.length }).eq("id", cur.id)
+    cur = { ...cur, reminders: due.length }
+  } else if (!isListKind(cur.kind) && due.length > cur.reminders && inChinaDay(Date.now()) && (isOrderKind(cur.kind) || !nudged?.has(topic))) {
+    nudged?.add(topic)
     const r = due[due.length - 1] // the latest deadline passed (never two at once)
     const tag = tagSupplier(cur.supplier)
-    const text = cur.kind === "change" && cur.data.on_the_way ? PARCEL_REMINDER : r.text
+    // "Day 5" is the real day: an order that was on hold gets its reminder later
+    const text = cur.kind !== "change" ? r.text.replace(/^Day \d+/, `Day ${Math.floor(h / 24)}`) : cur.data.on_the_way ? PARCEL_REMINDER : askAgain(cur.fields.find((f) => f.k === "Request")?.v || "", cur.order_number)
     cur = await patchCase(cur, { line: `${tag ? `${tag} ` : ""}${text}`, log: `reminder: ${text}` })
     await db().from(T).update({ reminders: due.length, last_reminder_at: now() }).eq("id", cur.id)
     cur = { ...cur, reminders: due.length, last_reminder_at: now() }

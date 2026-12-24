@@ -44,10 +44,8 @@ export function qcMissing(photos: number, videos: number, answered: boolean): st
   ].filter(Boolean)
 }
 
-// Reminder in the thread when the checklist isn't complete: first after QC_REPLY_HOURS, then every
-// QC_REMIND_EVERY_HOURS, at most QC_MAX_REMINDERS times
-export const QC_REMIND_EVERY_HOURS = 24
-export const QC_MAX_REMINDERS = 3
+// One reminder in the thread when the checklist isn't complete after QC_REPLY_HOURS (slack-cases.ts: one a day per supplier)
+export const QC_MAX_REMINDERS = 1
 
 export const QC_STATUSES = [
   { value: "open", label: "Needs QC", tone: "red" as const },

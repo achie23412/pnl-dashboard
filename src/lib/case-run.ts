@@ -6,7 +6,7 @@
 // Slack events (/api/slack/events) read one thread the moment someone replies.
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
-import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
+import { openCases, readThread, rereadStockAnswers, tickDeadlines, nudgedToday, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, quickAddressCheck, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { autoCancelRefunded, deliveredCancels } from "./refund-cancel"
 import { refreshRecentRefunds } from "./refund-pnl"
@@ -23,7 +23,7 @@ import { syncCostWeek, isWeeklyCost } from "./cost-week"
 import { aiReadUnclear } from "./ai-read"
 import { addProductIds } from "./case-product-id"
 import { autoStock } from "./stock-auto"
-import { ordersOnHold } from "./address-rules"
+import { ordersOnHold, orderKey } from "./address-rules"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
@@ -93,8 +93,10 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   let ticked = 0
   const open = await openCases()
   const onHold = ordersOnHold(open)
+  for (const c of open) if (c.kind === "order_quote") onHold.add(orderKey(c.store, c.order_number)) // not quoted yet: they can't ship it
+  const nudged = nudgedToday(open)
   for (const c of open) {
-    try { await tickDeadlines(c, hol, onHold); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+    try { await tickDeadlines(c, hol, onHold, nudged); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // A new USAdrop order with an address problem: on hold within 15 minutes, day and night (owner, 24 Dec 2026)
   const address = await quickAddressCheck().catch(err)
@@ -192,9 +194,9 @@ export async function pushAll(opts: { newPosts?: boolean; ids?: number[]; until?
 export async function runCasesFull(origin: string, auth: Record<string, string>): Promise<Record<string, unknown>> {
   // USAdrop's own order data first (quotes, paid status; owner 17 Dec 2026), so credits and costs below use it
   const usadrop = await syncUsadropOrders().catch(err)
+  const quotes = await syncOrderQuoteCases().catch(err) // before Not shipped: an order without a quote gets one message, not two
   const orders = await syncOrderCases().catch(err)
   const refundCancels = await deliveredCancels().catch(err)
-  const quotes = await syncOrderQuoteCases().catch(err)
   const address = await syncAddressCases(origin, auth).catch(err)
   const cslog = await syncCsLogCases().catch(err)
   const credits = await syncCreditCases(origin, auth).catch(err)

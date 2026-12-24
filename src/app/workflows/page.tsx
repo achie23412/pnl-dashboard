@@ -65,7 +65,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-open-orders · #open-orders",
         what: "Orders that are not shipped yet, and cancel or change before shipping (size, colour).",
-        bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. Reminder in its thread on day 5 and day 7. The message updates by itself when tracking appears.",
+        bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. One reminder in its thread on day 5. An order that still waits for its quote only gets the NO QUOTE message. The message updates by itself when tracking appears.",
         steps: [
           "Read the supplier's answer (ship date) in each thread and tell the customer. Never guess a ship date: only the date the supplier gave.",
           "7 days and still not shipped: offer a full refund or to wait.",
@@ -108,7 +108,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-quality-check · #quality-check",
         what: "Wrong, broken, damaged or missing items, and best-seller checks.",
-        bot: "BEST SELLER: a product that sells 5 times in 7 days gets a check (photos, video and 5 answers from the supplier), max 3 a day. Customer problems are not posted by the bot: Angel posts them.",
+        bot: "BEST SELLER: a product that sells 5 times in 7 days gets a check (photos, video and 5 answers from the supplier), max 3 waiting per supplier. Customer problems are not posted by the bot: Angel posts them.",
         format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
         steps: [
           "Get a photo from the customer first (circle the damage).",

@@ -43,13 +43,13 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
   if (st === "requested") {
     const since = d.requested_at || flag!.updated_at
     const r = d.reminders || 0
-    const reminderText = r ? ` Reminder ${r}/${QC_MAX_REMINDERS} sent ${ago(d.last_reminder_at)}${r >= QC_MAX_REMINDERS ? ": no more automatic reminders, chase the supplier yourself" : ""}.` : ""
+    const reminderText = r ? (d.last_reminder_at ? ` Reminder sent ${ago(d.last_reminder_at)}: no more automatic reminders, chase the supplier yourself.` : " No reminder sent: the supplier already answered something.") : ""
     if ((d.replies || 0) > 0) {
       const p = d.photos || 0, v = d.videos || 0
       const missing = qcMissing(p, v, !!d.answered)
       return { stage: "replied", label: "Reply incomplete", tone: "blue", detail: `${p} photos · ${v} video${missing.length ? ` · still missing: ${missing.join(", ")}` : ""}.${reminderText} Or ✅ the post to accept it.`, link }
     }
-    if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}.${reminderText || " A reminder goes into the thread on the next run."}`, link }
+    if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}.${reminderText || " One reminder goes into the thread, at most one a day per supplier."}`, link }
     return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
   }
   return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes out by itself within 2 hours (08:30–20:30)", link: null }
@@ -213,7 +213,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS} photos, plus a stitching photo or a fabric video, plus an answer to question 8), or a ✅ is put on the post, it moves to Done. Not complete after ${QC_REPLY_HOURS} hours: a reminder is posted in the thread automatically, then once a day (max ${QC_MAX_REMINDERS}). If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS} photos, plus a stitching photo or a fabric video, plus an answer to question 8), or a ✅ is put on the post, it moves to Done. Not complete after ${QC_REPLY_HOURS} hours: one reminder in the thread, and at most one a day per supplier. Never more than 3 checks wait at one supplier: the next one goes out when one is answered or closed. If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         // one place: "Needs QC" is the count on the QC list's first tab, so it has no tile of its own (owner, 17 Dec 2026)
         { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined, sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)` },

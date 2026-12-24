@@ -35,12 +35,16 @@ export function parseWords(text: string): Record<string, string> {
   const t = text.replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
   // Links are not words: a 1688 product link's number was read as a tracking code (#51037/#51066/#51071/#51097,
   // 14-17 Dec 2026: "out of stock, closest similar style <https://detail.1688.com/offer/1067773481076.html>")
-  const bare = t.replace(/<https?:[^>]*>/gi, " ").replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim()
+  // nor are the people tagged in front of an answer, and "，" is a comma ("@Angel Yes ，updated", #121016, 24 Dec 2026)
+  const bare = t.replace(/<https?:[^>]*>/gi, " ").replace(/https?:\/\/\S+/gi, " ").replace(/<@[^>]*>/g, " ").replace(/\s*，\s*/g, ", ").replace(/\s+/g, " ").trim()
   const low = bare.toLowerCase()
   const out: Record<string, string> = { raw: t }
   const tr = bare.match(TRACK)?.[0]
   if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
+  // "sorry,it shipped" (#51083, 24 Dec 2026)
+  else if (/(?:^|\bsorry[\s,.!]*|[.!]\s*)it(?:'s| is| has| was)?(?:\s+been)?\s+shipped\b/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
   else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
+  else if (/^(?:yes|ok|okay)[\s,.!]*(?:it'?s\s+|it is\s+)?(?:already\s+|been\s+)*(?:updated|changed|modified|done|cancel+ed)\b/.test(low)) out.supplier_confirmed = "Yes"
   else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)
     && (!IS_CANCELLED.test(low) || saysCancelled(bare))) out.supplier_confirmed = "Yes" // "if the order is cancelled, tell us" confirms nothing (audit, 22 Dec 2026)
   if (NOT_OURS.test(low)) out.not_ours = "1"
@@ -135,13 +139,18 @@ export function productKeys(store: string, title: string | null | undefined, pro
 
 // ---- What our team asks the supplier about an order (owner, 17 Dec 2026, Slack findings: Angel's own cancel, change and
 // address requests (#1197, #1215, #1194, #51096) had no case, so nobody saw when the supplier didn't answer) ----
+// A change names what changes (owner, 24 Dec 2026: "I WILL SWITCH AND DO BUSINESS WITH SOMEONE ELSE" in the #1265 thread
+// was read as a change of the order, and the bot asked Celine to answer it 2 hours later)
 export type RequestKind = "Cancel" | "Address" | "Change"
+const CHANGES = /\b(?:change|swap|switch|exchange|replace)\b[^.?!\n]{0,40}\b(?:sizes?|colou?rs?|items?|products?|orders?|variants?|models?|styles?|quantity|qty|name|phone)\b|\bupdate\s+(?:the\s+)?(?:size|colou?r|order)\b|\b(?:size|colou?r)\s+(?:to|from)\b|\b(?:change|swap|switch|exchange)\s+(?:it\s+|this\s+)?(?:to|for)\s+(?:an?\s+|the\s+)?(?:size\s*)?(?:[2-5]?x{0,3}[sml]\b|\d{1,2}\b|black|white|blue|red|green|grey|gray|beige|brown|pink|navy|khaki)/
+const NOT_A_CHANGE = /\b(?:do(?:ing)?\s+business|some(?:one|body)\s+else|(?:other|another|different|new)\s+(?:supplier|agent|company|partner)|margins?)\b/
 export function requestKind(text: string): RequestKind | null {
   const t = lowq(text)
   if (/\bcancel+ed\b/.test(t) && !/\bplease\s+cancel\b|\bcan you cancel\b/.test(t)) return null // a cancel that's done, not a request
   if (/\bcancel\b|\bdon'?t\s+ship\b|\bdo\s+not\s+ship\b|\bstop\s+(?:the\s+)?(?:order|shipment|shipping)\b|\bhold\s+(?:the\s+|this\s+)?order\b/.test(t)) return "Cancel"
   if (/\baddress\b|\bpost\s*code\b|\bzip\s*code\b|\beircode\b|\bstreet\b|\bapartment\b|\bapt\b|\bhouse\s*number\b/.test(t)) return "Address"
-  if (/\bchange\b|\bswap\b|\bswitch\b|\binstead\b|\bexchange\b|\bupdate\s+(?:the\s+)?(?:size|colou?r|order)\b|\bsize\s+(?:to|from)\b|\bcolou?r\s+(?:to|from)\b/.test(t)) return "Change"
+  if (NOT_A_CHANGE.test(t)) return null
+  if (CHANGES.test(t) || (/\binstead\b/.test(t) && !/\brefund\b/.test(t))) return "Change"
   return null
 }
 
