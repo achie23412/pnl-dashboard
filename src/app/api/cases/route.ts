@@ -14,6 +14,7 @@ import { pushAll } from "@/lib/case-run"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
 import { syncPriceSlack } from "@/lib/price-slack"
 import { syncQcSlack } from "@/lib/qc-trigger"
+import { addressEmailed, addressGo } from "@/lib/address-rules"
 import { backPatch, ON_NOTE, stillOutPatch, type StockData } from "@/lib/stock-auto-rules"
 
 export const dynamic = "force-dynamic"
@@ -23,7 +24,7 @@ export const maxDuration = 120
 // pause). POST { action, … }: the dashboard buttons. Customer service never types a Slack format (improvement 1): every
 // button changes the case and the case engine edits the Slack message / adds the thread line.
 const now = () => new Date().toISOString()
-const CS_ACTIONS = new Set(["emailed", "correct_address", "resend", "refund", "change", "cancel_refunded", "reply"])
+const CS_ACTIONS = new Set(["emailed", "correct_address", "address_ok", "resend", "refund", "change", "cancel_refunded", "reply"])
 
 export async function GET() {
   const role = await getRole()
@@ -104,7 +105,7 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
     // ---- address errors (W3) ----
     case "emailed": {
       const c = await one(b.id)
-      return { case: await patchCase(c, { set: { "Customer contacted": "Yes" }, log: "customer emailed", by }) }
+      return { case: await patchCase(c, { ...addressEmailed(c), log: "customer emailed", by }) }
     }
     case "correct_address": {
       const c = await one(b.id)
@@ -112,7 +113,13 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
       if (a.length < 8) throw new Error("Fill in the full address")
       const block = a.includes("\n") ? a : a.split(/\s*,\s*/).join("\n")
       if (c.kind === "stuck") return { case: await patchCase(c, { set: { "Correct address": block }, status: "waiting_supplier", note: null, line: `returned. New address:\n${block}\nWhat does the resend cost?`, by }) }
-      return { case: await patchCase(c, { set: { "Customer contacted": "Yes", "Correct address": block }, status: "waiting_supplier", note: null, line: `new address, ship now:\n${block}`, by }) }
+      const go = addressGo(c, block)
+      return { case: await patchCase(c, { ...go, set: { ...go.set, "Customer contacted": "Yes" }, by }) }
+    }
+    case "address_ok": {
+      const c = await one(b.id)
+      if (c.kind !== "address") throw new Error("This isn't an address case")
+      return { case: await patchCase(c, { ...addressGo(c, null), needs_look: false, by }) }
     }
     // ---- order problems: resend / refund (W1, W2, W6) ----
     case "resend": {

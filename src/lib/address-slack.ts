@@ -146,11 +146,12 @@ type AddrPage = { orders: { nodes: AddrNode[]; pageInfo: { hasNextPage: boolean;
 // worked). summary = Shopify's validationResultSummary; "none" = Shopify didn't check that address. open = not shipped yet.
 export type AddressCheckStore = { orders: number; open: number; error: number; warning: number; no_issues: number; none: number; error_open: string[]; warning_open: string[] }
 
-export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders: SCOrder[]; errors: string[]; stats: Record<string, AddressCheckStore> }> {
+// days = how far back: 14 for the 2-hourly check, 3 for the check in every 15-minute run (case-sources.ts)
+export async function shopifyAddressErrors(sw: UsadropSwitch, days = 14): Promise<{ orders: SCOrder[]; errors: string[]; stats: Record<string, AddressCheckStore> }> {
   const orders: SCOrder[] = []
   const errors: string[] = []
   const stats: Record<string, AddressCheckStore> = {}
-  const since = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)
+  const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
   for (const store of Object.keys(sw)) {
     const cfg = SHOPIFY_STORES[store]
     if (!cfg) continue

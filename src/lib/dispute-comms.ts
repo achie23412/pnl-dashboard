@@ -19,7 +19,9 @@ const clean = (html: string) =>
 // email the customer about the address, and did the customer answer? One pass for all open address cases: the recent
 // conversations once per CommsLayer token, then per case the contact by email and the messages of that contact's
 // conversations (about 40 calls for 10 cases, inside CommsLayer's 60 a minute). An email "about the address" = one of
-// ours, after the case opened (a day of slack), that names the order number or the address. Read-only.
+// ours, after the case opened (a day of slack), that is about the address. Only the order number isn't enough (24 Dec
+// 2026): the AI agent's answer to "where is my order" would count as "the customer is asked", and nobody asks. Read-only.
+const ABOUT_ADDRESS = /add?res|street|house\s*number|post\s*code|\bzip\b/i
 export type AddressComms = { emailed_at: string | null; replied_at: string | null; url: string | null }
 export async function addressCaseComms(cases: { id: number; email: string; order: string; since: string }[]): Promise<{ found: Map<number, AddressComms>; error: string | null }> {
   const found = new Map<number, AddressComms>()
@@ -41,7 +43,7 @@ export async function addressCaseComms(cases: { id: number; email: string; order
         for (const v of mine) {
           const msgs = ((await cl<{ data: ClMessage[] }>(token, `/conversations/${v.id}/messages`, { "page[limit]": 100 })).data || [])
             .filter((m) => !m.private && Date.parse(m.created_at) >= from).sort((a, b) => a.created_at.localeCompare(b.created_at))
-          const ours = msgs.find((m) => m.message_type === "outgoing" && (clean(m.content).includes(c.order) || String(v.subject || "").includes(c.order) || /address/i.test(clean(m.content))))
+          const ours = msgs.find((m) => m.message_type === "outgoing" && ABOUT_ADDRESS.test(clean(m.content)))
           if (!ours || (emailed && emailed <= ours.created_at)) continue
           emailed = ours.created_at
           replied = msgs.find((m) => m.message_type === "incoming" && m.created_at > ours.created_at)?.created_at || null

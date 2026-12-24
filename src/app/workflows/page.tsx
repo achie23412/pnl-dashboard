@@ -94,14 +94,15 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-address-errors · #address-errors",
         what: "Orders that can't ship because the address is wrong or incomplete.",
-        bot: "One message per order from Shopify's address check (USAdrop) or ShipGoods' address-error feed, with the customer's details and a ready-to-send email in the thread.",
+        bot: "One message per order from Shopify's address check (USAdrop: within 15 minutes, day and night) or ShipGoods' address-error feed. The supplier is asked to keep the order on hold and Angel is tagged to email the customer.",
         format: "New address = the labelled block: Full Name / Street Address / Apartment / City / State / ZIP Code / Country.",
         steps: [
-          "Send the ready-made email to the customer the same day, from the store's inbox.",
-          "Customer answers: put the new address in that order's thread (the labelled block).",
+          "Email the customer the same day, from the store's inbox. Not emailed after a day = one reminder in the thread.",
+          "Customer answers: put the new address in that order's thread (the labelled block). Was the address right? Write \"address is right\". The bot then tells the supplier to ship.",
+          "It shipped while it was on hold: the message stays open. Ask the customer if the address is right and answer in the thread.",
           "Customer wants a different address before it ships (no bot message): change it in Shopify, then post it here yourself: 51021 · Susan & Allen – change address, with the labelled block under it.",
         ],
-        done: "The supplier ships to the new address; the message says Status: done.",
+        done: "The supplier ships after your answer in the thread; the message says Status: done.",
         check: "Start of shift, then every 2 hours",
       },
       {

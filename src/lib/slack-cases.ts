@@ -20,12 +20,14 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { parseWords, replyWords, plainQuote, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
+import { parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, ANSWER_LINE } from "./slack-words"
 import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
+import { ANGEL, addressEmailed, addressGo, addressLines, orderKey } from "./address-rules"
+export { ANGEL }
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
@@ -141,6 +143,8 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do", "ShipGoods quoted": "Our old supplier quoted" } : {}
   const HIDE = new Set(["Mode"])
   const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
+  // Address problem: what the supplier and Angel do now (address-rules.ts); nothing once it is closed
+  if (c.kind === "address" && !CLOSED.includes(c.status)) for (const [who, text] of addressLines(c)) lines.push(`${who}: ${text}`)
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
   if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push(ANSWER)
   // Slack shows "#120684" (6 digits = a hex colour) with a colour swatch: order numbers go without "#" in Slack
@@ -151,7 +155,12 @@ const ANSWER = ANSWER_LINE
 // The supplier's people tagged in the message as Slack gets it (owner, 21 and 22 Dec 2026: "tag them in each message you
 // sent"). Only in what is sent: the saved text (data.rendered) stays without the tags, so this edits no message by itself.
 // A new post pings them; an edit keeps the tags visible without a second ping.
-export const slackText = (c: Pick<Case, "supplier">, text: string) => withTags(text, tagSupplier(c.supplier))
+// An address problem has a line for the supplier and one for Angel (owner, 24 Dec 2026: "these should tag angel"): their
+// names become the tags there, and nobody is tagged twice.
+export function slackText(c: Pick<Case, "supplier"> & Partial<Pick<Case, "kind">>, text: string): string {
+  const t = c.kind === "address" ? text.replace(/^(?:USAdrop|ShipGoods): /m, `${tagSupplier(c.supplier)} `).replace(/^Angel: /m, `<@${ANGEL}> `) : text
+  return withTags(t, SUPPLIER_CONTACTS[c.supplier].filter((u) => !t.includes(`<@${u}>`)).map((u) => `<@${u}>`).join(" "))
+}
 
 // ---- Supplier holidays (W13): days in a holiday don't count towards that supplier's deadlines ----
 export type Holiday = { supplier: Supplier | "all"; from: string; to: string; note: string; case_id?: number }
@@ -485,7 +494,8 @@ async function flushOutbox(c: Case): Promise<number> {
 }
 
 // ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, 1 reminder, then Overdue ----
-export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
+// onHold = orders whose address isn't checked yet (address-rules.ts ordersOnHold): never "please ship today" for those
+export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>): Promise<Case> {
   if (snap.closed_at || snap.kind === "overflow" || snap.kind === "list") return snap
   // The row as it is now, not the run's list from minutes ago (audit, 20 Dec 2026): a supplier answer that came in through
   // a Slack event meanwhile must stop the reminder, and its status must not be written back to "waiting"
@@ -513,6 +523,7 @@ export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
   }
   // Only while we wait for the supplier
   if (cur.status !== "waiting_supplier") return cur
+  if (cur.kind === "not_shipped" && onHold?.has(orderKey(cur.store, cur.order_number))) return cur
   // Out of stock: they answered, but not clearly. Keano reads it first, so no "please answer yes or no" meanwhile
   if (cur.kind === "stock" && cur.needs_look) return cur
   const due = meta.reminders.filter((r) => h >= r.hours)
@@ -526,7 +537,7 @@ export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
   }
   // Overdue = this long without a word from the supplier: from their newest reply, not from the opening date (audit,
   // 22 Dec 2026: an answered case was put back on "hasn't answered" in the same run). The reminders still use h.
-  const quiet = workHours(latest(base, cur.supplier_replied_at, cur.data.last_reply_at), c.supplier, hol, !!meta.calendar)
+  const quiet = workHours(latest(base, cur.supplier_replied_at, cur.data.last_reply_at, cur.data.released_at), c.supplier, hol, !!meta.calendar)
   if (meta.overdueAfterHours && quiet >= meta.overdueAfterHours && !cur.overdue) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
   return cur
 }
@@ -576,7 +587,6 @@ const yes = (v?: string) => /^(y|yes|ja|ok|true|done)/i.test(String(v || "").tri
 const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
 
 // Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
-export const ANGEL = "U0CQCVDPWTW" // customer service
 const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), ANGEL])
 // Record first, then switch on once the list in sync_status "slack-people" is checked
 const PEOPLE_ON = true // checked 17 Dec 2026: Celine-USAdrop (name) and Cici (other company) = supplier
@@ -678,10 +688,17 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
       return Object.keys(set).length ? { set, by } : null
     }
     case "address": {
-      if (r.customer_contacted && yes(r.customer_contacted)) set["Customer contacted"] = "Yes"
-      if (r.correct_address) return { set: { ...set, "Correct address": r.correct_address }, status: "waiting_supplier", note: null, line: `new address, ship now:\n${r.correct_address}`, by }
-      if (r.tracking) return { set: { ...set, Tracking: r.tracking }, status: "checking", note: "shipped, checking Shopify", by }
-      return Object.keys(set).length ? { set, by } : null
+      const said = String(r.full || r.raw || "")
+      // Only our team says that it can ship (Angel, after the customer answered); never the supplier
+      if (!fromSupplier) {
+        const a = addressAnswer(said, c.order_number)
+        if (a?.address || a?.ok) return { ...addressGo(c, a.address || null), by }
+        return a?.emailed || yes(r.customer_contacted) ? { ...addressEmailed(c), by } : null
+      }
+      if (r.tracking || /^No, shipped/.test(r.supplier_confirmed || "")) return { set: r.tracking ? { Tracking: r.tracking } : {}, status: "checking", note: "shipped, checking Shopify", by }
+      const h = holdAnswer(said)
+      if (c.data.released_at || (c.fields.find((f) => f.k === "Correct address")?.v || "-") !== "-") return h === "ok" || r.ship_date ? { by } : null // "ok, will ship today"
+      return h === "hold" ? { set: { "On hold": "yes" }, by } : h ? { by } : null
     }
     case "change": {
       if (!r.supplier_confirmed) return null
@@ -871,7 +888,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
     }
     const stock = cur.kind === "stock"
     // Out of stock reads the message itself: the word list turns ":white_check_mark:" into the word "check"
-    const p = applyReplyTo(cur, stock ? { raw: m.text || "" } : { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || "") }, fromSupplier, m.files, at)
+    const p = applyReplyTo(cur, stock ? { raw: m.text || "" } : { ...replyWords(m.text || "", fromSupplier), ...parseReply(m.text || ""), full: m.text || "" }, fromSupplier, m.files, at)
     // "only size M" and right after it "Yes": the first one still has to be read, so the yes doesn't take it off the list
     const twoInOne = stock && cur.needs_look && !!cur.data.last_reply_at && Date.parse(at) - Date.parse(String(cur.data.last_reply_at)) < 3_600_000
     const who = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"

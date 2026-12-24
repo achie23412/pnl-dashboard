@@ -190,3 +190,53 @@ export function tagPost(text: string, ids: string[], inThread: boolean): string 
   if (text.startsWith("<@")) return `${text} ${tag}`
   return /^[•-] /.test(text) ? `${tag}\n${text}` : `${tag} ${text}`
 }
+
+// ---- Answers in an ADDRESS PROBLEM thread (owner, 24 Dec 2026: nothing ships before the address is checked) ----
+// Our team's answer (Angel). A wrong "you can ship" sends a parcel to the wrong address, so only what is clear counts;
+// anything else = null and a person looks. Angel writes the address in one go with the supplier tagged ("@Cici Name: …
+// Adress: … Postal: …", "@Cici 120845 • Street number … • City …"), never with a fixed label, and before this none of
+// those were read (#120628, #120845, #121095: the message kept saying "don't ship yet").
+const ADDRESS_TALK = /\?|\b(?:e-?mail(?:ed|ing)?|wait(?:ing)?|ask(?:ed)?|repl(?:y|ied)|answer(?:ed)?|refund(?:ed)?|cancel+(?:ed)?|hold|wrong|incorrect|incomplete|missing|needs?|needed|not|never|dont|\w+n't|yet|still|until|unless|tracking|shipped|old|previous|moved|same)\b/
+const ADDRESS_SIGNS = [
+  /\b(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|close|place|boulevard|blvd|parkway|pkwy|highway|hwy|terrace|crescent|square|estate|strada|via|viale|rue|calle|weg|straat|laan|gade|vej|ulica)\b/,
+  /\b(?:apartment|apt|unit|suite|flat|house|floor|nr)\b/,
+  /\b(?:zip|post(?:al)?\s*code|postcode|postal|eircode)\b|\b\d{5}(?:-\d{4})?\b|\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b|\b[a-z]\d[\dw]\s?[a-z\d]{4}\b/,
+  /\b(?:city|town|state|province|county|country)\b/,
+  /\b(?:full\s*name|name|addres+|adres+)\s*:/,
+]
+const signs = (t: string) => ADDRESS_SIGNS.filter((r) => r.test(t)).length
+const words = (t: string) => t.split(/\s+/).filter((w) => /[a-z0-9\u00c0-\u024f]/i.test(w)).length
+const ADDRESS_IS = /\b(?:new|right|correct(?:ed)?|updated|full)\s+add?ress?(?:\s+is\b)?\s*([:\u2013-]|\n|\s)\s*/i
+const ADDRESS_OK = /\badd?ress?\s+(?:is|was|looks)\s+(?:right|correct|ok(?:ay)?|fine|good|valid|confirmed|complete)\b|\badd?ress?\s+(?:confirmed|ok|correct|right)\b|\bconfirmed\s+(?:the\s+|their\s+|his\s+|her\s+)?add?ress?\b|\b(?:you\s+can|ok(?:ay)?\s+to|good\s+to|can\s+be|please|pls)\s+ship(?:ped)?\b|^\s*ship\s+(?:it|this|now)\b/
+const NOT_OK = /\?|\b(?:not|no|never|new|old|wrong|incorrect|incomplete|missing|until|unless|if|when|once|after|before|wait(?:ing)?|hold|cancel\w*|refund\w*|resend|dont|cant|cannot|\w+n't)\b/
+const EMAILED = /\b(?:e-?mailed|messaged|contacted|wrote\s+to)\b|\bsent\s+(?:the\s+|an?\s+)?(?:customer\s+)?(?:an?\s+)?(?:e-?mail|message)\b/
+const NOT_EMAILED = /\?|\b(?:not|never|dont|\w+n't|should|must|please\s+(?:e-?mail|contact|message)|to\s+be\s+(?:e-?mailed|contacted))\b/
+export function addressAnswer(text: string, orderNo?: string | null): { address?: string; ok?: true; emailed?: true } | null {
+  const order = String(orderNo || "").replace(/\D/g, "")
+  // The customer's email stays out of the supplier's chat, so it isn't repeated either
+  let t = String(text || "").replace(/<mailto:[^>]*>|\S+@\S+\.\S+/gi, " ").replace(/\be-?mail\s*(?:address)?\s*:/gi, " ")
+    .replace(/<[@!#][^>]*>/g, " ").replace(/<[^>|]+\|([^>]*)>/g, "$1").replace(/&amp;/g, "&").replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'")
+  if (order) t = t.replace(new RegExp(`(^|[^0-9])#?${order}(?![0-9])`, "g"), "$1 ")
+  t = t.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n").replace(/^[\s\u2022\u00b7:,\u2013-]+/, "").trim()
+  const low = t.toLowerCase()
+  const m = t.match(ADDRESS_IS)
+  if (m) {
+    const rest = t.slice((m.index || 0) + m[0].length).trim()
+    const r = rest.toLowerCase()
+    if (!ADDRESS_TALK.test(r) && (/[:\n]/.test(m[1]) ? words(rest) >= 3 : /\d/.test(r) && words(rest) >= 3 && signs(r) >= 1)) return { address: rest }
+  }
+  if (!ADDRESS_TALK.test(low) && /\d/.test(low) && words(t) >= 4 && signs(low) >= 2) return { address: t }
+  if (ADDRESS_OK.test(low) && !NOT_OK.test(low)) return { ok: true }
+  if (EMAILED.test(low) && !NOT_EMAILED.test(low)) return { emailed: true }
+  return null
+}
+
+// The supplier's answer to "keep it on hold": "okay, will hold it" (#1186) was put on Keano's list as not understood.
+// hold = they say so in words; ok = read, nothing to do; null = a person looks ("ok, will ship tomorrow" is no hold).
+export function holdAnswer(text: string): "hold" | "ok" | null {
+  const t = lowq(String(text || "")).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+  if (/\?|\b(?:can't|cannot|can not|couldn't|unable|too late|already|shipped|sent)\b/.test(t)) return null
+  if (/\b(?:hold|holding|held|paus(?:e|ed|ing)|won't ship|will not ship|not ship|don't ship)\b/.test(t)) return "hold"
+  if (/\bship/.test(t)) return null
+  return /^(?:ok(?:ay)?|got(?: it)?|noted|sure|well (?:noted|received)|received|thanks?|thank you|will do|copy|understood|yes|alright|no problem)\b/.test(t) && t.split(" ").length <= 8 ? "ok" : null
+}

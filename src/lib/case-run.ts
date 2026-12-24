@@ -7,7 +7,7 @@
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
 import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
-import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
+import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, quickAddressCheck, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { autoCancelRefunded, deliveredCancels } from "./refund-cancel"
 import { refreshRecentRefunds } from "./refund-pnl"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
@@ -23,6 +23,7 @@ import { syncCostWeek, isWeeklyCost } from "./cost-week"
 import { aiReadUnclear } from "./ai-read"
 import { addProductIds } from "./case-product-id"
 import { autoStock } from "./stock-auto"
+import { ordersOnHold } from "./address-rules"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
@@ -90,9 +91,13 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   // 2) Deadlines (each case read again right before: tickDeadlines)
   const hol = await loadHolidays()
   let ticked = 0
-  for (const c of await openCases()) {
-    try { await tickDeadlines(c, hol); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  const open = await openCases()
+  const onHold = ordersOnHold(open)
+  for (const c of open) {
+    try { await tickDeadlines(c, hol, onHold); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
+  // A new USAdrop order with an address problem: on hold within 15 minutes, day and night (owner, 24 Dec 2026)
+  const address = await quickAddressCheck().catch(err)
   // Refunded in full = the supplier is asked to cancel it, by itself (owner, 23 Dec 2026). Normally the live sync did it
   // within minutes; when that sync hasn't run for 10 minutes the refunds are read here first
   const refundCancels = await liveRefundsLate().then((late) => (late ? refreshRecentRefunds() : null)).catch(() => null).then(() => autoCancelRefunded()).catch(err)
@@ -121,7 +126,7 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip
-  return { paused, read, ticked, refundCancels, stock, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
+  return { paused, read, ticked, address, refundCancels, stock, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
 }
 
 const liveRefundsLate = async () => {

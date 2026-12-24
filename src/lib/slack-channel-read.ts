@@ -17,7 +17,7 @@ import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { patchCase as patchCaseRaw, openCase, openCases, updateCase, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic, type Patch } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
-import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, supplierCost } from "./slack-words"
+import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, supplierCost, replyWords } from "./slack-words"
 import { shopOrder } from "./case-sources"
 import { lineFor } from "./supplier-stock-words"
 import { saveSlackCosts, loadSlackCosts, type SlackCost } from "./slack-costs"
@@ -323,6 +323,10 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
         else if (c.status === "waiting_supplier") await patchCase(c, { set: { "Cancel asked": day }, status: "checking", note: `cancel asked in Slack (${day}): waiting for ${S} to confirm`, log, by: "team" })
         else await patchCase(c, { set: { "Cancel asked": day }, log, by: "team" })
         n++
+      } else if (!fromSupplier && c.kind === "address" && nums.length === 1 && /add?res/i.test(text)) {
+        // Angel gave the new address (or said it is right) in a message of her own: the hold in the order's thread ends too
+        const p = applyReplyTo(c, { ...replyWords(text, false), full: text }, false, m.files)
+        if (p) { await patchCase(c, { ...p, log, by: "team" }); n++ }
       }
     }
   }

@@ -68,6 +68,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
     if (c.closed_at) return out
     if (c.kind === "address") {
       if ((c.fields.find((f) => f.k === "Customer contacted")?.v || "No") !== "Yes") out.push(b("Emailed the customer", { action: "emailed" }))
+      if (!c.data.released_at && (c.fields.find((f) => f.k === "Correct address")?.v || "-") === "-") out.push(b("Address is right", { action: "address_ok" }))
     }
     // New address: address problems, and parcels returned to sender (the supplier then answers with the resend cost)
     if (c.kind === "address" || (c.kind === "stuck" && /return/i.test(`${c.title} ${c.fields.find((f) => f.k === "Parcel status")?.v || ""}`)))
