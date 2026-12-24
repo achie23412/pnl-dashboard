@@ -37,7 +37,7 @@ export const lateReply = (note: unknown): { status: Status; note: null } | Recor
 // Weekly credits: the overpaid part is back on an invoice. Done only when no refund line (no amount known) is still open
 export function creditState(items: { key: string; amount: number | null }[], seen: number, owed: number): { covered: boolean; done: boolean } {
   const covered = seen >= owed - 0.5
-  return { covered, done: covered && !items.some((i) => i.key.startsWith("refund:") && i.amount == null) }
+  return { covered, done: covered && !items.some((i) => /^(refund|cogpart):/.test(i.key) && i.amount == null) }
 }
 
 // The latest of some times (any ISO form); the first one is always given
@@ -83,13 +83,15 @@ export function keepChat<T, A extends { key: string; channel: string }>(id: stri
 // One order = one time its whole cost asked back (23 Dec 2026: refunded orders are cancelled at the supplier by themselves,
 // so "never received" in the refund log and the cancel can be the same order). "refund:" = a refund that was the supplier's
 // fault, "cancel:" = cancelled; the cancel wins, it has the exact billed amount. already = orders on an earlier message.
-export function oneClaimPerOrder<I extends { key: string; order?: string }>(items: I[], already: Set<string>): I[] {
-  const whole = (i: I) => !!i.order && /^(refund|cancel):/.test(i.key)
-  const cancelled = new Set(items.filter((i) => i.key.startsWith("cancel:")).map((i) => i.order))
+// "cogpart:" = one product of the order was refunded, also with the exact billed amount: it wins from "refund:", and the rest
+// of the order can still be asked later (minus that amount). partly = orders with such a line on an earlier message.
+export function oneClaimPerOrder<I extends { key: string; order?: string }>(items: I[], already: Set<string>, partly = new Set<string>()): I[] {
+  const whole = (i: I) => !!i.order && /^(refund|cancel|cogpart):/.test(i.key)
+  const exact = new Set(items.filter((i) => /^(cancel|cogpart):/.test(i.key)).map((i) => i.order))
   const taken = new Set(already)
   return items.filter((i) => {
     if (!whole(i)) return true
-    if (taken.has(i.order!) || (i.key.startsWith("refund:") && cancelled.has(i.order))) return false
+    if (taken.has(i.order!) || (i.key.startsWith("refund:") && (exact.has(i.order) || partly.has(i.order!)))) return false
     taken.add(i.order!)
     return true
   })
@@ -119,11 +121,4 @@ export function refundedLines<L extends { title: string; variant_title?: string 
   const exact = lines.filter((l) => names.includes(full(l)))
   const byTitle = exact.length ? exact : lines.filter((l) => names.some((n) => n === l.title.toLowerCase() || n.startsWith(`${l.title.toLowerCase()} (`)))
   return byTitle.length ? byTitle : lines
-}
-
-// What the old supplier still has of an order: bills are negative amounts, refunds positive. Susan & Allen's #51021 is
-// 1021 there, so a shorter number is compared with the same number of last digits (as in slack-words.ts supplierByNumber)
-export function stillBilled(rows: { store: string; order: string; amount: number }[], store: string, order: string): number {
-  const n = order.replace(/\D/g, "")
-  return Math.round(-rows.filter((r) => { const o = r.order.replace(/\D/g, ""); return r.store === store && !!o && (o === n || (n.length === 5 && o.length === 4 && n.endsWith(o))) }).reduce((s, r) => s + (Number.isFinite(r.amount) ? r.amount : 0), 0) * 100) / 100 || 0
 }

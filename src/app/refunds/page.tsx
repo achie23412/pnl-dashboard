@@ -818,7 +818,7 @@ export default function RefundsPage() {
                 <th className={`${TH} text-left`}>Type</th>
                 <th className={`${TH} text-left`}>Reason</th>
                 <th className={`${TH} text-right`}>Amount</th>
-                <th className={`${TH} text-right`} title="Full refund: the refund + COGS we did not get back. Partial refund: just the refund.">Net loss</th>
+                <th className={`${TH} text-right`} title="The refund + the COG that still needs to be recovered from the supplier. Only part of the money back: just the refund.">Net loss</th>
                 <th className={`${TH} text-left`}>Status</th>
               </tr>
             </thead>
@@ -906,7 +906,8 @@ export default function RefundsPage() {
                               Net loss €{loss[r.id].net_loss_eur.toFixed(2)}
                               <span className="font-normal" style={{ color: "var(--text-dim)" }}>
                                 {" "}= refund €{loss[r.id].refund_eur.toFixed(2)}
-                                {loss[r.id].cogs_counted ? ` + COGS not recovered` : isFull(r.refund_type) ? " (COGS counted on another refund of this order)" : " (partial: customer keeps the item, COGS not counted)"}
+                                {loss[r.id].cogs_counted && <> + <b style={{ color: "var(--red)" }}>COG €{loss[r.id].cog_left_eur.toFixed(2)} needs to be recovered</b></>}
+                                {loss[r.id].cog_text && ` · ${loss[r.id].cog_text}`}
                               </span>
                             </span>
                           </div>

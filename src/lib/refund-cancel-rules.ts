@@ -7,7 +7,7 @@ import type { Case, Field, Patch } from "./slack-cases"
 
 type Money = { shopMoney: { amount: string; currencyCode?: string } } | null | undefined
 export type RefundedOrder = {
-  legacyResourceId: string; name: string; test: boolean; displayFulfillmentStatus: string | null
+  legacyResourceId: string; name: string; test: boolean; createdAt?: string; displayFulfillmentStatus: string | null
   totalPriceSet: Money; totalRefundedSet: Money
   transactions: { kind: string; status: string; createdAt: string; amountSet: Money }[]
   refunds?: { createdAt: string; note: string | null }[]
@@ -23,6 +23,7 @@ export type RefundState = {
   to_ship: boolean // (part of) the order hasn't left yet
   on_the_way: boolean // a parcel left and isn't delivered
   tracking: string[] // the numbers of those parcels
+  ordered_at?: string // when the order was placed: the supplier billed it after that
   dispute: boolean // the refund came from a dispute alert (its note in Shopify, or the app that made it); never assumed
 }
 // "Ethoca Alert", "RDR", "Disputifier: Smart Chargebacks"
@@ -32,17 +33,25 @@ const amount = (m: Money) => Number(m?.shopMoney.amount) || 0
 const NOT_A_PRODUCT = /insurance|protection|shipping|\btip\b/i
 const GONE = /^(CANCELLED|ERROR|FAILURE)$/ // a shipment that was undone
 
-// null = not refunded in full (nothing to cancel); "delivered" = refunded, but it's too late to stop anything. A refund that is still pending counts (the
-// customer gets the money), a failed one doesn't. delivered = what the carrier says about a number (17TRACK).
-export function refundState(o: RefundedOrder, delivered: (n: string) => boolean = () => false): RefundState | "delivered" | null {
+// What the customer got back so far, a refund that is still pending included
+function moneyBack(o: RefundedOrder) {
   const products = o.lineItems.nodes.filter((l) => !NOT_A_PRODUCT.test(l.title))
   if (o.test || !products.length) return null
   const back = o.transactions.filter((t) => t.kind === "REFUND" && /^(SUCCESS|PENDING)$/.test(t.status))
   const pending = back.filter((t) => t.status === "PENDING").reduce((a, t) => a + amount(t.amountSet), 0)
-  const done = amount(o.totalRefundedSet), total = amount(o.totalPriceSet)
-  const got = Math.round((done + pending) * 100) / 100
+  const total = amount(o.totalPriceSet)
+  const got = Math.round((amount(o.totalRefundedSet) + pending) * 100) / 100
+  if (!(got > 0)) return null
   // In full: all the money, or every product on it (only shipping or an extra was kept)
-  if (!(got > 0) || !((total > 0 && got >= total - 0.01) || products.every((l) => l.currentQuantity === 0))) return null
+  return { products, back, pending, got, full: (total > 0 && got >= total - 0.01) || products.every((l) => l.currentQuantity === 0) }
+}
+
+// null = not refunded in full (nothing to cancel); "delivered" = refunded, but it's too late to stop anything. A refund that is still pending counts (the
+// customer gets the money), a failed one doesn't. delivered = what the carrier says about a number (17TRACK).
+export function refundState(o: RefundedOrder, delivered: (n: string) => boolean = () => false): RefundState | "delivered" | null {
+  const m = moneyBack(o)
+  if (!m?.full) return null
+  const { products, back, pending, got } = m
   const live = o.fulfillments.filter((f) => !GONE.test(f.status))
   const nums = (f: RefundedOrder["fulfillments"][number]) => f.trackingInfo.map((t) => String(t.number || "").trim()).filter(Boolean)
   const moving = live.filter((f) => !f.deliveredAt && f.displayStatus !== "DELIVERED" && !(nums(f).length > 0 && nums(f).every(delivered)))
@@ -54,8 +63,85 @@ export function refundState(o: RefundedOrder, delivered: (n: string) => boolean 
     amount: got, currency: o.totalPriceSet?.shopMoney.currencyCode || "", pending: pending > 0,
     refunded_at: back.map((t) => t.createdAt).sort().pop() || null,
     to_ship, on_the_way: moving.length > 0, tracking: Array.from(new Set(moving.flatMap(nums))),
-    dispute: (o.refunds || []).some((r) => isDispute(r.note)),
+    dispute: (o.refunds || []).some((r) => isDispute(r.note)), ...(o.createdAt ? { ordered_at: o.createdAt } : {}),
   }
+}
+
+// ---- The COG of every refund (owner, 24 Dec 2026: "all refunds sent a message in slack about it that we need COG refunded
+// also") ----
+// A refund in full = the whole COG. Products taken off the order in Shopify = the COG of those products. Only money (a
+// discount afterwards, 30% back) = the customer keeps the goods, so there is no COG to ask back: null.
+export type RefundPart = { full: boolean; lines: { title: string; variant: string | null; qty: number }[] }
+export function refundPart(o: RefundedOrder): RefundPart | null {
+  const m = moneyBack(o)
+  if (!m) return null
+  const lines = m.products.map((l) => ({ title: l.title, variant: l.variantTitle, qty: m.full ? l.quantity : l.quantity - l.currentQuantity })).filter((l) => l.qty > 0)
+  return m.full || lines.length ? { full: m.full, lines } : null
+}
+// What the supplier billed for one order and gave back, from their own bills or invoice
+export type CogBill = { billed: number; back: number; lines: { title: string; qty: number; cost: number }[] }
+type BillRow = { amount: number; items?: { title?: string; quantity?: number; unit_cost?: number; product_cost?: number }[] | null }
+const num = (x: unknown) => (Number.isFinite(Number(x)) ? Number(x) : 0)
+const cents = (n: number) => Math.round(n * 100) / 100
+// ShipGoods: charges are negative rows, money back positive ones
+export function billOf(rows: BillRow[] | undefined): CogBill | null {
+  if (!rows?.length) return null
+  const charges = rows.filter((r) => num(r.amount) < 0)
+  return {
+    billed: cents(charges.reduce((s, r) => s - num(r.amount), 0)), back: cents(rows.reduce((s, r) => s + Math.max(0, num(r.amount)), 0)),
+    lines: charges.flatMap((r) => (r.items || []).map((i) => ({ title: i.title || "", qty: num(i.quantity) || 1, cost: num(i.product_cost) || num(i.unit_cost) * (num(i.quantity) || 1) }))),
+  }
+}
+export const paidBack = (b: CogBill | null) => !!b && b.billed > 0.005 && b.billed - b.back <= 0.5
+export type CogStep = { state: "not_billed" } | { state: "paid_back" } | { state: "claim"; amount: number | null } // null = billed, but not readable for how much per product
+export function cogClaim(part: RefundPart, bill: CogBill | null): CogStep {
+  if (!bill || !(bill.billed > 0.005)) return { state: bill && bill.back > 0.005 ? "paid_back" : "not_billed" } // paid back, but the bill itself isn't in our list
+  if (part.full) return paidBack(bill) ? { state: "paid_back" } : { state: "claim", amount: cents(bill.billed - bill.back) }
+  // One product: they pay it back as one amount (#1031: 23.23 of 48.46), so any money back on the order is that product
+  if (bill.back > 0.005) return { state: "paid_back" }
+  const same = (t: string) => t.trim().toLowerCase()
+  // An order with more items is billed with a discount per extra item ($2 at ShipGoods). Without this product the bill would
+  // have been that much less discounted, and that is what they pay back (#1031: 25.23 - 2.00)
+  const priced = bill.lines.filter((l) => l.cost > 0), pieces = priced.reduce((n, l) => n + l.qty, 0)
+  const off = pieces > 1 ? Math.max(0, priced.reduce((n, l) => n + l.cost, 0) - bill.billed) / (pieces - 1) : 0
+  let cost = 0
+  for (const l of part.lines) {
+    const b = bill.lines.find((x) => same(x.title) === same(l.title))
+    if (!b || !(b.qty > 0)) return { state: "claim", amount: null }
+    if (b.cost > 0) cost += (b.cost / b.qty - off) * l.qty
+  }
+  return cost > 0.5 ? { state: "claim", amount: cents(Math.min(cost, bill.billed)) } : { state: "not_billed" } // $0 for it (#1071)
+}
+// The line on the week's "Supplier credits" message. what = the products as the supplier knows them, on = where they billed it
+export function cogLine(x: { order: string; store: string; what: string; full: boolean; amount: number | null; on: string }): string {
+  const head = `${x.order} (${x.store})${x.what && `, ${x.what}`}`
+  return `${head}: the customer is already refunded${x.full ? "" : " for this"}, we need the COG refunded: ${x.amount == null ? "what you billed for it" : `$${x.amount.toFixed(2)}`}${x.on && ` (${x.on})`}`
+}
+// Their answer on the order's own message. "waiting" = asked there and no answer yet: not asked twice
+type OwnCase = Pick<Case, "kind" | "status" | "fields" | "data"> & { closed_at?: string | null }
+export const cogAnswer = (c: OwnCase | undefined): "waiting" | "refused" | "open" =>
+  !c?.data.cog ? "open" : /^no cog/i.test(confirmed(c)) ? "refused" : !c.closed_at && c.status !== "waiting_keano" ? "waiting" : "open"
+// The old supplier's bills show money back a day or more after they say yes: not asked again in those days
+export const justAgreed = (c: OwnCase | undefined, now = Date.now()) => !!c?.closed_at && cogAgreed(c) && now - Date.parse(c.closed_at) < AUTO_DAYS * 86400_000
+
+// What the last check found. kept = only money back, the customer keeps the goods · back = the supplier paid it back ·
+// unbilled = nothing billed (yet) · asked = on its own message, no answer yet · refused = they said no · claim = asked on the
+// credits message. billed/back/left = from their own bills, in USD
+export type CogState = { sig: string; order: string; s: "kept" | "back" | "unbilled" | "asked" | "refused" | "claim"; full?: boolean; billed?: number; back?: number; left?: number | null; at: string }
+// The words on the Refunds page, behind "COG €… needs to be recovered". recover = false: there is nothing (left) to get back
+export type CogInfo = { recover: boolean; text: string }
+const d = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }) : "")
+export function cogInfo(st: CogState | undefined, own: (OwnCase & { opened_at?: string }) | undefined, credits: { week: string; closed: boolean } | undefined): CogInfo {
+  if (st?.s === "kept") return { recover: false, text: credits ? `the customer keeps the item, credit asked in Slack (Supplier credits week ${credits.week})` : "the customer keeps the item, no COG to recover" }
+  if (st?.s === "back") return { recover: false, text: `COG paid back${st.back ? ` ($${st.back.toFixed(2)})` : ""}` }
+  if (credits) return credits.closed ? { recover: false, text: `COG credited, Supplier credits week ${credits.week}` } : { recover: true, text: `asked in Slack, Supplier credits week ${credits.week}` }
+  const said = cogAnswer(own)
+  if (said === "refused") return { recover: true, text: "the supplier said no: your decision, on Supplier chats" }
+  if (said === "waiting") return { recover: true, text: `asked in Slack${own?.opened_at ? ` on ${d(own.opened_at)}` : ""}, no answer yet` }
+  if (st?.s === "unbilled" && st.billed) return { recover: false, text: "they billed $0 for it, no COG to recover" }
+  if (st?.s === "unbilled") return own?.closed_at && cogAgreed(own) ? { recover: false, text: "cancelled, never billed" } : { recover: true, text: "not billed yet, asked in Slack as soon as it is" }
+  if (own?.closed_at && cogAgreed(own)) return { recover: true, text: "the supplier agreed, not on their bill yet" }
+  return { recover: true, text: "asked in Slack by itself at the next check" }
 }
 
 // ---- By itself (owner, 23 Dec 2026: "it should be done automatically direct when you see it's refunded or refunded via

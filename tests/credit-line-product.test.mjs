@@ -11,7 +11,8 @@ const WF = "Walsh & Farley"
 fake("@/lib/coach-report", { slackApi: async () => ({}), slackPaused: async () => true, setSlackPaused: none, postText: none })
 fake("@/lib/slack-channels", { channelId: async () => "C1", channelName: () => "c", supplierForOrder: () => "usadrop" })
 const shop = { order: null, down: false, reads: 0 }
-fake("@/lib/gmc-health", { shopify: async (_s, path) => { shop.reads++; if (shop.down) throw new Error("Shopify 503"); return { orders: path.includes("name=") && shop.order ? [shop.order] : shop.cancelled && path.includes("status=cancelled") ? [shop.cancelled] : [] } }, shopifyGql: none })
+const gql = {}
+fake("@/lib/gmc-health", { shopifyGql: async (_s, q, v) => ({ nodes: v.ids.map((id) => (/events\(/.test(q) ? null : gql[id.split("/").pop()] || null)) }), shopify: async (_s, path) => { shop.reads++; if (shop.down) throw new Error("Shopify 503"); return { orders: path.includes("name=") && shop.order ? [shop.order] : shop.cancelled && path.includes("status=cancelled") ? [shop.cancelled] : [] } } })
 fake("@/lib/usadrop-switch", { loadUsadropSwitch: async () => ({}), isUsadropOrderNo: () => true, isUsadropOrder: () => true, hasSwitched: () => true, clearUsadropSwitchCache: none })
 const from = { over: [], billed: [], invoices: [] }
 fake("@/lib/usadrop-agreed", { findAboveAgreed: async () => from.over, titleKey: (t) => t })
@@ -22,7 +23,7 @@ fake("@/lib/usadrop-prices", { loadUsadropPrices: async () => ({ rows: [], map: 
 fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_ID: "x" })
 fake("@/lib/address-slack", { shopifyAddressErrors: none })
 fake("@/lib/dispute-comms", { addressCaseComms: none })
-fake("@/lib/supplier-cancels", { markSupplierCancelled: none })
+fake("@/lib/supplier-cancels", { markSupplierCancelled: none, cancelKey: (s, o) => `${s}|${String(o).replace(/\D/g, "")}`, loadSupplierCancels: async () => ({ rows: [], set: new Set() }) })
 for (const [name, names] of Object.entries({ "seventeen-track": ["carrierTracks", "has17track"], "usadrop-cogs": ["usadropOrderCosts", "fetchUsadropQuotes", "usadropQuoteForHandle"] })) fake(`@/lib/${name}`, Object.fromEntries(names.map((n) => [n, none])))
 const sg = { bills: [], down: false }
 fake("@/lib/shipgoods", { fetchOrderCostItems: async () => { if (sg.down) throw new Error("HTTP 429"); return sg.bills }, mapStoreName: (s) => s })
@@ -33,8 +34,8 @@ const { syncCreditCases } = await import("../src/lib/case-sources.ts")
 const NOW = new Date().toISOString()
 const refund = (item, x = {}) => ({ id: 7, kind: "bad_item", key: "LUMEGLASSES|120510", supplier: "shipgoods", store: "LUMEGLASSES", order_number: "120510", product: null, title: "Order #120510 (Lumé) — Not as described", fields: [{ k: "Item", v: item }], status: "resolved", channel: null, ts: null, data: { credit: true }, history: [], reminders: 0, opened_at: NOW, updated_at: NOW, closed_at: NOW, ...x })
 const pair = { title: "Chromen", variant_title: "black/silver - LOW STOCK", quantity: 1 }
-const run = async (cases = []) => {
-  const db = fakeDb({ slack_cases: cases, sync_status: [], cs_product_flags: [], todos: [] })
+const run = async (cases = [], refunds = []) => {
+  const db = fakeDb({ refunds, cs_refunds: [], slack_cases: cases, sync_status: [], cs_product_flags: [], todos: [] })
   const { errors } = await syncCreditCases("http://x", {})
   const lines = db.tables.slack_cases.filter((c) => c.kind === "credits").flatMap((c) => c.data.items.map((i) => i.text))
   return { errors, lines, db }
@@ -91,29 +92,29 @@ test("the product text: the same item counted once, no shop words, at most five"
   assert.deepEqual(refundedLines([{ title: "Coat" }, { title: "Hat" }], "Scarf (Red)").length, 2) // not on the order: the whole order
 })
 
+// An order as Shopify's GraphQL gives it, refunded in full while it was on its way, five days ago
+const back5 = new Date(Date.now() - 5 * 86400_000).toISOString()
+const eur = (n) => ({ shopMoney: { amount: String(n), currencyCode: "EUR" } })
+const refunded = (id, title) => ({
+  legacyResourceId: String(id), name: `#${id}`, test: false, createdAt: "2026-12-08T10:00:00Z", displayFulfillmentStatus: "FULFILLED", totalPriceSet: eur(80), totalRefundedSet: eur(80),
+  transactions: [{ kind: "REFUND", status: "SUCCESS", createdAt: back5, amountSet: eur(80) }], refunds: [], fulfillments: [{ status: "SUCCESS", displayStatus: "IN_TRANSIT", deliveredAt: null, trackingInfo: [{ number: "T1" }] }],
+  lineItems: { nodes: [{ title, variantTitle: "M", quantity: 1, currentQuantity: 1 }] },
+})
+const refundRow = (id, store = WF) => ({ id, source: "shopify", store, order_id: String(id), amount: 80, date: back5.slice(0, 10) })
+
 test("a refunded order the supplier cancelled, also when it had shipped: asked back once, for exactly what was billed", async () => {
   Object.assign(from, { over: [], billed: [], invoices: [] }); shop.cancelled = null; shop.order = null
-  const c = (n, x = {}) => ({ id: n, kind: "change", key: `${WF}|${n}|stop`, supplier: "usadrop", store: WF, order_number: String(n), title: `Order #${n} (${WF}) — Cancel`, fields: [], status: "resolved", history: [], opened_at: NOW, updated_at: NOW, closed_at: NOW, data: { refunded: true, cog: true, credit: true }, ...x })
+  const c = (n, x = {}) => ({ id: n, kind: "change", key: `${WF}|${n}|stop`, supplier: "usadrop", store: WF, order_number: String(n), title: `Order #${n} (${WF}) — Cancel`, fields: [{ k: "Supplier confirmed", v: "Yes" }], status: "resolved", history: [], opened_at: NOW, updated_at: NOW, closed_at: NOW, data: { refunded: true, cog: true, credit: true }, ...x })
   const bill = (n) => ({ store: WF, order_key: String(n), order_name: `#${n}`, billed_usd: 21.4, file: "usadrop.xlsx", order_date: "2026-12-14", uploaded_at: NOW, lines: [{ title: "Test Trousers", qty: 1, unit_usd: 21.4 }] })
   from.invoices = [bill(1195), bill(1197)]
-  // 1196 isn't on an invoice yet, 1197 wasn't agreed
-  const cases = [c(1195), c(1196), c(1197, { status: "waiting_keano", closed_at: null, data: { refunded: true, cog: true } })]
-  const { lines, errors, db } = await run([...cases])
+  // 1196 isn't on an invoice yet, 1197 waits for their answer on its own message
+  const cases = [c(1195), c(1196), c(1197, { status: "waiting_supplier", closed_at: null, fields: [{ k: "Supplier confirmed", v: "-" }], data: { refunded: true, cog: true } })]
+  for (const n of [1195, 1196, 1197]) gql[n] = refunded(n, "Test Trousers")
+  const { lines, errors, db } = await run([...cases], [1195, 1196, 1197].map((n) => refundRow(n)))
   assert.deepEqual(errors, [])
-  assert.deepEqual(lines, ["#1195 (Walsh & Farley), Test Trousers: cancelled, customer refunded, but billed $21.40 on usadrop.xlsx. Please credit the full $21.40"])
-  const again = await run([...cases, ...db.tables.slack_cases.filter((x) => x.kind === "credits")])
+  assert.deepEqual(lines, ["#1195 (Walsh & Farley), Test Trousers M: the customer is already refunded, we need the COG refunded: $21.40 (usadrop.xlsx)"])
+  const again = await run([...cases, ...db.tables.slack_cases.filter((x) => x.kind === "credits")], [1195, 1196, 1197].map((n) => refundRow(n)))
   assert.equal(again.lines.length, 1)
-  // ShipGoods: their own bill for the order, like every refund line
-  shop.order = { id: 1, name: "#120510", line_items: [pair] }
-  const lume = () => run([c(120510, { supplier: "shipgoods", store: "LUMEGLASSES", title: "Order #120510 (Lumé) — Cancel" })])
-  const row = (amount) => ({ store_name: "LUMEGLASSES", order_id_in_shop: "120510", amount })
-  sg.bills = [row(-14.2), { ...row(-9), order_id_in_shop: "120511" }]
-  assert.deepEqual((await lume()).lines, ["#120510 (Lumé), Chromen black/silver: cancelled, customer refunded. Credit what you billed for this order"])
-  // Never billed, or already given back ("we did not charge for it", 24 Dec 2026): nothing to ask. Bills not readable: said, and asked again next run
-  sg.bills = []; assert.deepEqual((await lume()).lines, [])
-  sg.bills = [row(-14.2), row(14.2)]; assert.deepEqual((await lume()).lines, [])
-  sg.down = true; const down = await lume(); sg.down = false
-  assert.deepEqual([down.lines, down.errors], [[], ["ShipGoods bills of cancelled orders: HTTP 429"]])
 })
 
 test("one order = its whole cost asked back once: the cancel wins, and an earlier message counts", () => {
@@ -129,9 +130,10 @@ test("a refund line that already went out blocks the cancel line of the same ord
   const old = { id: 99, kind: "credits", key: "usadrop|2026-W50", supplier: "usadrop", title: "x", fields: [], history: [], status: "waiting_supplier", closed_at: null, updated_at: NOW, opened_at: NOW, data: { items: [{ key: "refund:7", text: "earlier", amount: null, paid: true }] } }
   from.invoices = [{ store: WF, order_key: "1195", order_name: "#1195", billed_usd: 21.4, paid_date: "2026-12-20", order_date: "2026-12-18", lines: [], file: "inv.xlsx" }]
   shop.order = { name: "#1195", line_items: [] }
-  assert.deepEqual((await run([cog, fault, old])).lines, ["earlier"])
-  const both = await run([cog, fault])
+  gql[1195] = refunded(1195, "Test Trousers")
+  assert.deepEqual((await run([cog, fault, old], [refundRow(1195)])).lines, ["earlier"])
+  const both = await run([cog, fault], [refundRow(1195)])
   assert.equal(both.lines.length, 1)
-  assert.match(both.lines[0], /billed \$21\.40/)
+  assert.match(both.lines[0], /COG refunded: \$21\.40/)
   from.invoices = []; shop.order = null
 })

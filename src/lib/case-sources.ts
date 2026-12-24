@@ -27,7 +27,10 @@ import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
 import { addressEmailed, addressShipped, askedSince, earlyPatch, oldAddressPatch, orderKey, ordersOnHold, remindAngel, withAngel, ANSWERED_LINE, REMIND_LINE } from "./address-rules"
-import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines, stillBilled } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines } from "./case-rules"
+import { cogClaims } from "./refund-cog"
+import { shipgoodsBills } from "./refund-cancel"
+import { billOf, cogLine } from "./refund-cancel-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -450,7 +453,10 @@ export const isoWeek = (d = new Date()) => {
   const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
   return `${t.getUTCFullYear()}-W${String(Math.ceil(((t.getTime() - y.getTime()) / 86400000 + 1) / 7)).padStart(2, "0")}`
 }
-type CreditItem = { key: string; text: string; amount: number | null; paid: boolean; order?: string } // order "store|number": a line for the whole order
+// order "store|number": a line for the whole order. The rest is on a refunded order's COG at ShipGoods: shopify_id + from find
+// its bills again, back = what was paid back already when we asked, own = the order's own message
+type CreditItem = { key: string; text: string; amount: number | null; paid: boolean; order?: string; shopify_id?: string; from?: string; back?: number; own?: number }
+const COG_LINE = /^(cancel|cogpart):/ // the COG of a refunded order (cogpart = of one product), with the exact billed amount
 const FROM = "2026-12-01" // invoices from this date on (USAdrop started early Dec; older ShipGoods differences were handled by hand)
 
 type SgLine = { title: string; quantity: number; unit_cost: number; quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null }
@@ -481,6 +487,8 @@ type SgInv = Inv & { discount?: number; items?: { quantity?: number }[] }
 export async function syncCreditCases(origin: string, headers: Record<string, string>): Promise<{ items: number; errors: string[] }> {
   const errors: string[] = []
   const items: Record<Supplier, CreditItem[]> = { usadrop: [], shipgoods: [] }
+  const billOrder = new Map<string, string>() // ShipGoods bill id → its order, of the orders asked back in full
+  let cogErr = false, unreadStores = new Set<string>(), settledCog = new Set<string>() // refunded orders with nothing to ask here: paid back, not billed, or asked on their own message
   // Every line names its product (owner, 22 Dec 2026)
   const named = (lines: Parameters<typeof productList>[0]) => { const p = productList(lines); return p && `, ${p}` }
   const withProduct = new Map<string, () => Promise<string>>()
@@ -594,8 +602,8 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   // Cancelled after USAdrop billed it (owner, 16 Dec 2026: "when an order is cancelled we should get COGS back and
   // confirm in Slack"). An order on a USAdrop invoice that is cancelled in Shopify and never shipped: we paid for goods
   // that didn't go out, so the whole billed amount is asked back on this week's credits message. checkCredits() below
-  // confirms it in the thread once a later invoice shows it taken off. Shipped orders are not asked back (the goods went
-  // out). Real numbers only: the amount is the invoice's billed_usd, never an estimate.
+  // confirms it in the thread once a later invoice shows it taken off. A refunded order that did ship comes from
+  // refund-cog.ts below. Real numbers only: the amount is the invoice's billed_usd, never an estimate.
   try {
     const { orders: billed } = await readInvoiceOrders()
     const byStore = new Map<string, Map<string, (typeof billed)[number]>>()
@@ -622,32 +630,52 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       }
     }
   } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
-  // Cancelled because the customer was refunded (a dispute alert), also when it had shipped, and the supplier agreed (owner,
-  // 23 Dec 2026: "it needs to be cancelled and we need COG refunded"): asked back once it's on an invoice, for exactly what
-  // was billed. Same key as the block above, so an order is asked once.
-  const cog = [...(await openCases(["change"])), ...(await recentClosed(["change"]))].filter((c) => c.data.cog && c.data.credit && c.order_number && c.store)
-  if (cog.some((c) => c.supplier === "usadrop")) try {
-    const { orders: billed } = await readInvoiceOrders()
-    for (const c of cog.filter((x) => x.supplier === "usadrop")) {
-      const o = billed.find((x) => x.store === c.store && digits(x.order_key) === digits(c.order_number) && x.billed_usd > 0)
-      const key = `cancel:${c.store}:${digits(c.order_number)}`
-      if (!o || items.usadrop.some((i) => i.key === key)) continue
-      items.usadrop.push({ key, order: `${c.store}|${digits(c.order_number)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(o.store)})${named(o.lines)}: cancelled, customer refunded, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+  // What is on a credits message already
+  const db = getServiceClient()
+  // Not readable = we don't know what was asked before: nothing is added this run, or every order would be asked back a
+  // second time (audit, 22 Dec 2026)
+  const { data: all, error: allErr } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
+  if (allErr) errors.push(`earlier credits messages: ${allErr.message}`)
+  // Orders whose whole cost was already asked back. Lines from before 23 Dec 2026 don't name their order: a cancel line has
+  // it in its key, a refund line has its case
+  const wholeOrder = new Set<string>(), partOrder = new Set<string>()
+  const posted = ((all || []) as { data: { items?: CreditItem[] } }[]).flatMap((r) => r.data?.items || [])
+  for (const i of posted) { const k = i.order || (i.key.startsWith("cancel:") ? orderOfKey(i.key) : null); if (k) (i.key.startsWith("cogpart:") ? partOrder : wholeOrder).add(k) }
+  const ids = posted.filter((i) => !i.order && /^refund:\d+$/.test(i.key)).map((i) => Number(i.key.slice(7)))
+  let ordersErr = false
+  for (let i = 0; i < ids.length && !allErr && !ordersErr; i += 200) {
+    const { data: rows, error } = await db.from("slack_cases").select("id,store,order_number").in("id", ids.slice(i, i + 200))
+    if (error) { ordersErr = true; errors.push(`orders on earlier credits messages: ${error.message}`) }
+    for (const r of (rows || []) as { store: string; order_number: string }[]) wholeOrder.add(`${r.store}|${digits(r.order_number)}`)
+  }
+  // The COG of every refunded order (refund-cog.ts; owner, 24 Dec 2026: "all refunds sent a message in slack about it that we
+  // need COG refunded also"), also when it was delivered or can't be stopped: exactly what they billed for it and didn't pay
+  // back. One that waits for an answer on its own message isn't asked here too.
+  if (!allErr && !ordersErr) try {
+    const { claims, asked, none, unread, errors: cogErrors } = await cogClaims(new Set([...Array.from(wholeOrder), ...Array.from(partOrder)]))
+    errors.push(...cogErrors)
+    items.usadrop = items.usadrop.filter((i) => !(i.key.startsWith("cancel:") && (asked.has(i.order || "") || none.has(i.order || ""))))
+    unreadStores = unread
+    settledCog = new Set([...Array.from(asked), ...Array.from(none)])
+    for (const c of claims) {
+      const order = `${c.store}|${digits(c.order)}`
+      const key = c.part.full ? `cancel:${c.store}:${digits(c.order)}` : `cogpart:${c.store}:${digits(c.order)}:${c.part.lines.reduce((n, l) => n + l.qty, 0)}`
+      if (items[c.supplier].some((i) => i.key === key)) continue
+      if (c.part.full) for (const id of c.bill_ids) billOrder.set(id, order)
+      // Only what they billed for: no "Skip the line" or a free gift
+      const paidFor = c.part.lines.filter((l) => c.bill.lines.some((b) => b.cost > 0 && b.title.trim().toLowerCase() === l.title.trim().toLowerCase()))
+      items[c.supplier].push({ key, order, paid: true, amount: c.amount, text: cogLine({ order: c.order, store: brand(c.store), what: productList(paidFor.length ? paidFor : c.part.lines), full: c.part.full, amount: c.amount, on: c.on || (c.from ? `billed ${day(c.from)}` : "") }),
+        ...(c.supplier === "shipgoods" ? { shopify_id: c.shopify_id, from: c.from, back: c.bill.back } : {}), ...(c.own ? { own: c.own.id } : {}) })
     }
-  } catch (e) { errors.push(`USAdrop refunded orders: ${e instanceof Error ? e.message : String(e)}`) }
-  // Cancelled at the old supplier: what they billed minus what they gave back, from their own data. Nothing left = no line
-  // ("we did not charge for it", 24 Dec 2026: true for 4 orders, and the 5th was refunded on 21 Dec). Their data not
-  // readable = no line this run, and the next run asks again.
-  const sgCog = cog.filter((x) => x.supplier === "shipgoods")
-  const sgOpen = new Set<number>()
-  if (sgCog.length) try {
-    const bills = await fetchOrderCostItems(new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10))
-    for (const c of sgCog) if (stillBilled(bills.map((b) => ({ store: mapStoreName(b.store_name || ""), order: String(b.order_id_in_shop || ""), amount: Number(b.amount) })), c.store!, c.order_number!) > 0.5) sgOpen.add(c.id)
-  } catch (e) { errors.push(`ShipGoods bills of cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
+  } catch (e) {
+    // Not known what was asked on an order's own message: no cancelled or refunded order goes out this run
+    items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("cancel:")); cogErr = true
+    errors.push(`COG of refunded orders: ${e instanceof Error ? e.message : String(e)}`)
+  }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
-  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"])), ...sgCog.filter((x) => sgOpen.has(x.id))]) {
-    if (!c.data.credit || !c.order_number || !c.store) continue
-    const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.kind === "change" ? "cancelled" : c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
+  for (const c of cogErr ? [] : [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
+    if (!c.data.credit || !c.order_number || !c.store || unreadStores.has(c.store) || settledCog.has(`${c.store}|${digits(c.order_number)}`)) continue
+    const text = (products: string) => `#${c.order_number} (${brand(c.store!)})${products && `, ${products}`}: ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order`
     const key = `refund:${c.id}`
     items[c.supplier].push({ key, order: `${c.store}|${digits(c.order_number)}`, paid: true, amount: null, text: text("") })
     // The product, read from the Shopify order only when the line goes out (not for every old refund, every run)
@@ -660,44 +688,30 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   // Add what isn't on any credits message yet to this week's message. Owner (14 Dec 2026: "we only need to send it
   // once"): one order line is posted once, however it was found (invoice, pasted order quote, saved quote), and a
   // product's quote without an order is skipped once that product is already listed for an order.
-  const db = getServiceClient()
-  // Not readable = we don't know what was asked before: nothing is added this run, or every order would be asked back a
-  // second time (audit, 22 Dec 2026)
-  const { data: all, error: allErr } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
-  if (allErr) errors.push(`earlier credits messages: ${allErr.message}`)
   const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => creditId(i.key))))
   const listedProducts = new Set(Array.from(listed).map(productOf).filter(Boolean) as string[])
   // An order already asked back another way (agreed price, order quote) is not asked twice
   const rawKeys = ((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => i.key))
   const listedOrders = new Set(rawKeys.map(orderOfKey).filter(Boolean) as string[])
   for (const i of items.usadrop) if (!i.key.startsWith("usd-over:")) { const k = orderOfKey(i.key); if (k) listedOrders.add(k) }
-  // Cancelled + billed: ask the full amount minus what was already asked back for that order another way
+  // A refunded order: ask what they billed minus what was already asked back for that order another way (billed too much).
+  // A ShipGoods line names their bill, not the order
+  const orderFor = (key: string) => orderOfKey(key) || billOrder.get(/^(?:over|sg-agreed):([^:]+)/.exec(key)?.[1] || "") || null
   const askedBefore = new Map<string, number>()
   for (const r of (all || []) as { data: { items?: CreditItem[] } }[]) for (const i of r.data?.items || []) {
-    const k = orderOfKey(i.key)
+    const k = orderFor(i.key)
     if (k && !i.key.startsWith("cancel:") && i.paid && i.amount) askedBefore.set(k, r2((askedBefore.get(k) || 0) + i.amount))
   }
-  const cancelled = new Set(items.usadrop.filter((i) => i.key.startsWith("cancel:")).map((i) => orderOfKey(i.key)!))
-  items.usadrop = items.usadrop.filter((i) => i.key.startsWith("cancel:") || !cancelled.has(orderOfKey(i.key) || "")).map((i) => {
-    if (!i.key.startsWith("cancel:") || listed.has(creditId(i.key))) return i
-    const before = askedBefore.get(orderOfKey(i.key)!) || 0
-    if (!before) return i
-    const rest = r2((i.amount || 0) - before)
-    return { ...i, amount: rest, text: `${i.text.replace(/\. Please credit the full .*$/, "")}. ${usd(before)} of it was already asked back on an earlier message, so please credit the other ${usd(rest)}` }
-  }).filter((i) => !i.key.startsWith("cancel:") || (i.amount || 0) > 0.5)
-  items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
-  // Orders whose whole cost was already asked back. Lines from before 23 Dec 2026 don't name their order: a cancel line has
-  // it in its key, a refund line has its case
-  const wholeOrder = new Set<string>()
-  const posted = ((all || []) as { data: { items?: CreditItem[] } }[]).flatMap((r) => r.data?.items || [])
-  for (const i of posted) { const k = i.order || (i.key.startsWith("cancel:") ? orderOfKey(i.key) : null); if (k) wholeOrder.add(k) }
-  const ids = posted.filter((i) => !i.order && /^refund:\d+$/.test(i.key)).map((i) => Number(i.key.slice(7)))
-  let ordersErr = false
-  for (let i = 0; i < ids.length && !allErr && !ordersErr; i += 200) {
-    const { data: rows, error } = await db.from("slack_cases").select("id,store,order_number").in("id", ids.slice(i, i + 200))
-    if (error) { ordersErr = true; errors.push(`orders on earlier credits messages: ${error.message}`) }
-    for (const r of (rows || []) as { store: string; order_number: string }[]) wholeOrder.add(`${r.store}|${digits(r.order_number)}`)
+  for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
+    const cancelled = new Set(items[s].filter((i) => i.key.startsWith("cancel:")).map((i) => orderFor(i.key)!))
+    items[s] = items[s].filter((i) => i.key.startsWith("cancel:") || !cancelled.has(orderFor(i.key) || "")).map((i) => {
+      const before = COG_LINE.test(i.key) && i.amount != null && !listed.has(creditId(i.key)) ? askedBefore.get(orderFor(i.key)!) || 0 : 0
+      if (!before) return i
+      const rest = r2((i.amount || 0) - before)
+      return { ...i, amount: rest, text: `${i.text.replace(/\. Please credit the full .*$/, "")}. ${usd(before)} of it was already asked back on an earlier message, so please credit the other ${usd(rest)}` }
+    }).filter((i) => !COG_LINE.test(i.key) || (i.amount == null ? !partOrder.has(i.order || "") : i.amount > 0.5))
   }
+  items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
   let added = 0
   for (const s of (ordersErr || allErr ? [] : ["usadrop", "shipgoods"]) as Supplier[]) {
     const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
@@ -706,7 +720,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       if (listed.has(id)) return false // two lines of one product in one order (other colours) both stay: only earlier posts block
       if (id.startsWith("product|")) { const pr = productOf(id)!; if (listedProducts.has(pr) || nowProducts.has(pr)) return false }
       return true
-    }), wholeOrder)
+    }), wholeOrder, partOrder)
     // The product on a refund line: the order can't be read now = the line waits for the next run instead of going out
     // without it (it's posted only once)
     const ready: CreditItem[] = []
@@ -720,12 +734,15 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     const key = `${s}|${week}`
     const prev = await getCase("credits", key)
     const list = [...((prev?.data.items as CreditItem[] | undefined) || []), ...fresh]
-    const money = r2(list.filter((i) => i.paid && i.amount != null).reduce((t, i) => t + (i.amount || 0), 0))
+    const sum = (l: CreditItem[]) => r2(l.filter((i) => i.paid && i.amount != null).reduce((t, i) => t + (i.amount || 0), 0))
+    const cogs = list.filter((i) => COG_LINE.test(i.key))
+    const money = sum(list.filter((i) => !COG_LINE.test(i.key)))
     const refunds = list.filter((i) => i.key.startsWith("refund:")).length
     const quotes = list.filter((i) => !i.paid).length
     const fields: Field[] = [
       { k: "Paid too much", v: money ? usd(money) : "-" },
       { k: "Refunds to credit", v: refunds ? `${refunds} order${refunds === 1 ? "" : "s"} (what you billed for them)` : "-" },
+      ...(cogs.length ? [{ k: "COG to refund", v: `${usd(sum(cogs))} for ${cogs.length} order${cogs.length === 1 ? "" : "s"}, the customer${cogs.length === 1 ? " is" : "s are"} already refunded` }] : []),
       ...(quotes ? [{ k: "Quotes too high", v: String(quotes) }] : []),
       { k: "Orders", v: `${list.filter((i) => i.paid).length} (list in the thread)` },
       { k: "Quotes from", v: `each line says where. ${SHEET_LINK[s]}` },
@@ -736,6 +753,11 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       if (prev) await patchCase(prev, { fields, data: { items: list }, line: linesOut, ...(CLOSED.includes(prev.status) ? { status: "waiting_supplier", note: null } : {}) })
       else await openCase({ kind: "credits", key, supplier: s, title: `Supplier credits, week ${week.split("-W")[1]}`, fields, data: { items: list }, firstLines: [linesOut] })
       added += fresh.length
+      // The order's own message ("can't be stopped, COG refund still open") is answered by this line: only its status changes
+      for (const i of fresh.filter((x) => x.own)) {
+        const c = await getCaseById(i.own!)
+        if (c && !c.closed_at) await patchCase(c, { status: "resolved", note: `COG asked back on Supplier credits, week ${week.split("-W")[1]}` })
+      }
     } catch (e) { errors.push(`credits ${s}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   await checkCredits(sgInvoices).catch((e) => errors.push(`credit check: ${e instanceof Error ? e.message : String(e)}`))
@@ -745,10 +767,10 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   return { items: added, errors }
 }
 
-// store|order of a credit line's key (usd-over / slack:quote:billed / slack:agreed:billed|qorder)
+// store|order of a credit line's key (usd-over / cancel / cogpart / slack:quote:billed / slack:agreed:billed|qorder)
 function orderOfKey(key: string): string | null {
   const p = key.split(":")
-  if ((p[0] === "usd-over" || p[0] === "cancel") && p.length >= 3) return `${p[1]}|${digits(p[2])}`
+  if ((p[0] === "usd-over" || p[0] === "cancel" || p[0] === "cogpart") && p.length >= 3) return `${p[1]}|${digits(p[2])}`
   if (p[0] === "slack" && (p[1] === "quote" || p[1] === "agreed") && (p[2] === "billed" || p[2] === "qorder") && p.length >= 5) return `${p[3]}|${digits(p[4])}`
   return null
 }
@@ -786,6 +808,13 @@ async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
     {
       // Credits on invoices after this message, oldest first; what one message used is not counted again
       if (c.supplier === "shipgoods" && !sgInvoices) continue // ShipGoods didn't answer this run: check next run
+      // The COG of a refunded order comes back on that order's own bill (a positive row), not as a discount on a later one
+      const onBill = CLOSED.includes(c.status) ? [] : ((c.data.items as CreditItem[] | undefined) || []).filter((i) => i.shopify_id && i.amount)
+      if (onBill.length) {
+        const bills = await shipgoodsBills(onBill.map((i) => i.from || c.opened_at).sort()[0])
+        const paid = onBill.map((i) => Math.min(i.amount!, Math.max(0, (billOf(bills.get(i.shopify_id!))?.back || 0) - (i.back || 0)))).filter((n) => n > 0.005)
+        if (paid.length) { seen = paid.reduce((t, n) => t + n, 0); files.add(`refund on ${paid.length} order${paid.length === 1 ? "" : "s"}`) }
+      }
       for (const cr of pools[c.supplier]) {
         if (cr.at < c.opened_at || cr.left <= 0.005 || seen >= owed - 0.005) continue
         const take = Math.min(cr.left, owed - seen)

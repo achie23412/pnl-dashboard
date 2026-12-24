@@ -1,6 +1,6 @@
 "use client"
 // Risky Products → refund rate per product: refunded orders ÷ orders (last 30 days and all-time),
-// reasons and net refund loss (refund + COGS not recovered), sorted by net loss.
+// reasons and net refund loss (refund + COG that needs to be recovered), sorted by net loss.
 import { PickLine } from "@/components/motion"
 import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
@@ -98,7 +98,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
       )}
       <More className="px-4 py-3" label="How it's worked out">
         Orders = ShipGoods orders with the product since {tidyDay(data.since)}, plus USAdrop orders of the Google stores from their switch order (from Shopify), plus refunded orders that never shipped. Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
-        Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. USAdrop orders: COGS = USAdrop price × quantity (no price yet = $0); there is no data on money USAdrop pays back, so none is subtracted. All in EUR.
+        Net loss = refund + the COG that still needs to be recovered from the supplier; only part of the money back counts the refund only. USAdrop orders: COG = what USAdrop billed, or its price × quantity until then (no price yet = $0). All in EUR.
       </More>
     </Panel>
   )

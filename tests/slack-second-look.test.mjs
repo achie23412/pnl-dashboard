@@ -30,7 +30,7 @@ fake("@/lib/usadrop-invoices", { readInvoiceCredits: async () => [], readInvoice
 fake("@/lib/usadrop-order-quotes", { loadOrderQuotes: async () => new Map() })
 fake("@/lib/usadrop-prices", { loadUsadropPrices: async () => ({ rows: [], map: new Map() }) })
 fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_ID: "x" })
-fake("@/lib/supplier-cancels", { markSupplierCancelled: none })
+fake("@/lib/supplier-cancels", { markSupplierCancelled: none, cancelKey: (s, o) => `${s}|${String(o).replace(/\D/g, "")}`, loadSupplierCancels: async () => ({ rows: [], set: new Set() }) })
 for (const [name, names] of Object.entries({ shipgoods: ["fetchOrderCostItems", "mapStoreName"], "seventeen-track": ["carrierTracks", "has17track"], "usadrop-cogs": ["usadropOrderCosts", "fetchUsadropQuotes", "usadropQuoteForHandle"], "tracking-slack": ["openOrderIssues"] })) fake(`@/lib/${name}`, Object.fromEntries(names.map((n) => [n, none])))
 globalThis.fetch = async () => Response.json({ orders: [], invoices: [] })
 

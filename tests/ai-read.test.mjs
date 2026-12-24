@@ -19,7 +19,6 @@ const { aiReadUnclear } = await import("../src/lib/ai-read.ts")
 const { decide, factsInMessage, otherOrder } = await import("../src/lib/ai-read-rules.ts")
 const { parseWords, wrongAddress } = await import("../src/lib/slack-words.ts")
 const { applyReplyTo } = await import("../src/lib/slack-cases.ts")
-const { stillBilled } = await import("../src/lib/case-rules.ts")
 
 let db, id
 beforeEach(() => { posted = 0; Object.assign(claude, { answers: [], asked: [], meanwhile: null }); process.env.ANTHROPIC_API_KEY = "test-only"; id = 0; db = fakeDb({ slack_cases: [], sync_status: [] }) })
@@ -57,12 +56,6 @@ test("the old supplier's cancels: done, with what they said about the money, nev
   assert.equal((await aiReadUnclear()).applied, 4)
   assert.deepEqual([a, b, c, d].map((x) => now(x).slice(0, 2)), [["resolved", "cancelled, never charged, says the supplier"], ["resolved", "cancelled, COG refunded, says the supplier"], ["resolved", "cancelled, the customer is already refunded"], ["resolved", "cancelled, COG to be taken off the next invoice"]])
   assert.equal(row(a).data.credit, true) // still checked against their bills
-})
-
-test("what they really billed decides about a credit line", () => {
-  const S = "Susan & Allen", C = "Carter & Collins"
-  const rows = [{ store: C, order: "1021", amount: -20.86 }, { store: C, order: "1021", amount: 20.86 }, { store: S, order: "1014", amount: -19.6 }, { store: "LUMEGLASSES", order: "1169", amount: -9 }]
-  assert.deepEqual([stillBilled(rows, C, "1021"), stillBilled(rows, S, "51010"), stillBilled(rows, S, "#51014"), stillBilled(rows, C, "1014"), stillBilled(rows, "LUMEGLASSES", "121169")], [0, 0, 19.6, 0, 0])
 })
 
 test("the word list goes first, Claude only gets the rest, with the messages before it", async () => {

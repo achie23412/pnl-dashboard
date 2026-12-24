@@ -5,8 +5,10 @@
 //   COGS paid      = what ShipGoods charged for the order (product cost + shipping)
 //   shipping       = that charge minus the product costs ShipGoods lists per item
 //   recovered      = money ShipGoods paid back on the order (positive rows)
-//   net loss (EUR) = refund + COGS not recovered, for a FULL refund (the sale is gone, the goods
-//                    were paid for). A PARTIAL refund keeps the sale: its loss is the refund itself.
+//   net loss (EUR) = refund + the COG that needs to be recovered, for a FULL refund (the sale is gone, the
+//                    goods were paid for) and for a refunded product. Only money back keeps the sale: just the refund.
+// What happens with that COG (asked in Slack, paid back, nothing to recover) comes from refund-cog.ts, which also has
+// the supplier's own bill as it is now; the saved copy keeps a bill ShipGoods replaced.
 // An order with several refunds counts its COGS once, on the first full refund.
 //
 // USAdrop orders (Google stores from their switch order, Store Settings): USAdrop has no API, so the
@@ -23,6 +25,7 @@ import { fetchLatestEurRates } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
 import { usadropOnlyOrders, type UsadropOrderCost } from "@/lib/usadrop-cogs"
 import { orderKey } from "@/lib/usadrop-switch"
+import { cogLookup } from "@/lib/refund-cog"
 
 export const RISK_RATE = 5 // % refunded orders
 export const RISK_MIN_ORDERS = 10
@@ -57,7 +60,9 @@ export interface RefundLoss {
   cogs_eur: number
   shipping_eur: number
   refund_eur: number
-  cogs_counted: boolean // false: partial refund, or COGS already counted on another refund of this order
+  cogs_counted: boolean // false: nothing to recover, or already counted on another refund of this order
+  cog_left_eur: number // the COG that still needs to be recovered
+  cog_text: string // what happens with it: "asked in Slack on 24 Dec, no answer yet"
   net_loss_eur: number
 }
 
@@ -137,7 +142,8 @@ async function loadUsadrop(since: string): Promise<UdIndex> {
   return udIndex(orders)
 }
 
-function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string) => number, ud: UdIndex): Map<number, RefundLoss> {
+type CogOf = Awaited<ReturnType<typeof cogLookup>>
+function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string) => number, ud: UdIndex, cogOf: CogOf): Map<number, RefundLoss> {
   const byOrder = new Map<string, SgRow[]>()
   for (const r of sg) if (r.order_id) byOrder.set(String(r.order_id), [...(byOrder.get(String(r.order_id)) || []), r])
   const cogsTaken = new Set<string>()
@@ -148,17 +154,21 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
     // Not billed by ShipGoods: a USAdrop order? (quote includes shipping, nothing known as recovered)
     const udo = rows.length ? null : udFor(ud, r)
     const charges = rows.filter((x) => (Number(x.amount) || 0) < 0)
-    const cogs = udo ? udo.cogs_usd : charges.reduce((a, x) => a - (Number(x.amount) || 0), 0)
-    const recovered = rows.filter((x) => (Number(x.amount) || 0) > 0).reduce((a, x) => a + (Number(x.amount) || 0), 0)
+    const { state, info } = cogOf(r.store, r.shopify_order_id && String(r.shopify_order_id), r.order_number)
+    const cogs = state?.billed ?? (udo ? udo.cogs_usd : charges.reduce((a, x) => a - (Number(x.amount) || 0), 0))
+    const recovered = state?.back ?? rows.filter((x) => (Number(x.amount) || 0) > 0).reduce((a, x) => a + (Number(x.amount) || 0), 0)
     const items = (udo ? udItems(udo) : charges.flatMap((x) => x.items || [])).map((i) => ({ title: i.title, qty: Number(i.quantity) || 1, cost_usd: r2(itemCost(i)) }))
     const productCost = items.reduce((a, i) => a + i.cost_usd, 0)
     const shipping = udo ? 0 : Math.max(0, cogs - productCost)
-    const found = rows.length > 0 || !!udo
+    const found = rows.length > 0 || !!udo || !!state?.billed
     const refundEur = r.amount_eur != null ? Number(r.amount_eur) : toEur(Number(r.amount) || 0, r.currency || STORE_CURRENCY[r.store] || "EUR")
     const key = `${r.store}::${r.shopify_order_id}`
-    const counted = isFull(r.refund_type) && found && !cogsTaken.has(key)
+    // Checked in Shopify: the whole order, or only the refunded product. Not checked yet: what the refund log says
+    const left = state?.full === false ? state.left || 0 : state || isFull(r.refund_type) ? Math.max(0, cogs - recovered) : 0
+    const other = info.recover && left > 0 && cogsTaken.has(key) // counted on another refund of this order
+    const counted = info.recover && left > 0 && found && !other
     if (counted) cogsTaken.add(key)
-    const lostUsd = counted ? Math.max(0, cogs - recovered) : 0
+    const lostUsd = counted ? left : 0
     out.set(r.id, {
       matched: found,
       source: rows.length ? "shipgoods" : udo ? "usadrop" : null,
@@ -171,6 +181,8 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
       shipping_eur: r2(toEur(shipping, "USD")),
       refund_eur: r2(refundEur),
       cogs_counted: counted,
+      cog_left_eur: r2(toEur(lostUsd, "USD")),
+      cog_text: other ? "COG counted on another refund of this order" : !found ? "" : !state && !isFull(r.refund_type) ? "only part of the money back, no COG to recover" : info.text,
       net_loss_eur: r2(refundEur + toEur(lostUsd, "USD")),
     })
   }
@@ -179,9 +191,9 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
 
 // Refund id → what it cost, for the refunds of the last `days` days.
 export async function refundLosses(days = 120): Promise<Record<number, RefundLoss>> {
-  const [refunds, toEur, ud] = await Promise.all([loadRefunds(dayAgo(days)), eurConverter(), loadUsadrop(dayAgo(days + 60))])
+  const [refunds, toEur, ud, cogOf] = await Promise.all([loadRefunds(dayAgo(days)), eurConverter(), loadUsadrop(dayAgo(days + 60)), cogLookup()])
   const sg = await loadShipgoods({ orderIds: refunds.map((r) => String(r.shopify_order_id || "")) })
-  return Object.fromEntries(Array.from(lossFor(refunds, sg, toEur, ud).entries()))
+  return Object.fromEntries(Array.from(lossFor(refunds, sg, toEur, ud, cogOf).entries()))
 }
 
 export interface ProductRisk {
@@ -210,8 +222,8 @@ export async function productRefundRisk(): Promise<{ products: ProductRisk[]; si
   const db = getServiceClient()
   const { data: state } = await db.from("shipgoods_sync").select("covered_from").eq("id", 1).maybeSingle()
   const since = (state?.covered_from as string | undefined) || dayAgo(180)
-  const [refunds, sg, toEur, ud] = await Promise.all([loadRefunds(since), loadShipgoods({ since }), eurConverter(), loadUsadrop(since)])
-  const losses = lossFor(refunds, sg, toEur, ud)
+  const [refunds, sg, toEur, ud, cogOf] = await Promise.all([loadRefunds(since), loadShipgoods({ since }), eurConverter(), loadUsadrop(since), cogLookup()])
+  const losses = lossFor(refunds, sg, toEur, ud, cogOf)
   const d30 = dayAgo(30)
 
   type Acc = { store: string; product_id: string | null; title: string; orders: Map<string, string>; refunded: Map<string, string>; loss: number; loss30: number; reasons: Record<string, number> }
