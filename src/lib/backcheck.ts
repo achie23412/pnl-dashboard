@@ -6,10 +6,10 @@ import { snapshotProduct, type ShopProduct } from "./feed-watch"
 import { checkChange, listingProblem, READ_BACK, type Change, type Live, type Verdict } from "./backcheck-rules"
 export { checkChange, listingProblem, money, READ_BACK, type Change, type Live, type Verdict } from "./backcheck-rules"
 
-type RestProduct = Omit<ShopProduct, "variants"> & { options?: { name: string; values?: string[] }[]; published_at?: string | null; body_html?: string | null; variants?: { price: string; compare_at_price?: string | null }[] }
+type RestProduct = Omit<ShopProduct, "variants"> & { options?: { name: string; values?: string[] }[]; published_at?: string | null; body_html?: string | null; product_type?: string | null; variants?: { price: string; compare_at_price?: string | null }[] }
 const toLive = (p: RestProduct): Live => ({
   id: String(p.id), title: p.title || "", status: String(p.status || "").toUpperCase(),
-  onlineStoreUrl: p.published_at ? "online store" : null, descriptionHtml: p.body_html ?? null,
+  onlineStoreUrl: p.published_at ? "online store" : null, descriptionHtml: p.body_html ?? null, productType: p.product_type ?? null,
   options: (p.options || []).map((o) => ({ name: o.name, values: o.values || [] })),
   variants: { nodes: (p.variants || []).map((v) => ({ price: v.price, compareAtPrice: v.compare_at_price ?? null })) },
 })
@@ -23,7 +23,7 @@ export async function readBackChange(rowId: number | null, c: Change): Promise<V
   if (!/^\d+$/.test(String(c.product_id))) return null
   let raw: RestProduct | null = null
   try {
-    const j = await shopify<{ product?: RestProduct }>(c.store, `products/${c.product_id}.json?fields=id,status,title,updated_at,variants,image,options,published_at,body_html`)
+    const j = await shopify<{ product?: RestProduct }>(c.store, `products/${c.product_id}.json?fields=id,status,title,updated_at,variants,image,options,published_at,body_html,product_type`)
     raw = j.product || null
   } catch (e) {
     if (!/Shopify 404/.test(e instanceof Error ? e.message : String(e))) return null

@@ -10,16 +10,16 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
 import type { AppliedChange } from "@/app/api/product-actions/changes/route"
-import { isRecrawl } from "@/lib/backcheck-rules"
+import { isRecrawl, isTypeChange } from "@/lib/backcheck-rules"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const KIND: Record<string, { label: string; tone: "red" | "green" | "amber" | "blue" | "grey" | "accent" }> = {
   draft: { label: "Drafted", tone: "red" }, publish: { label: "Published", tone: "green" }, price: { label: "Price", tone: "blue" },
   title: { label: "Title", tone: "accent" }, image: { label: "Image", tone: "amber" }, settings: { label: "Size settings", tone: "grey" },
-  recrawl: { label: "Fix listing", tone: "amber" },
+  recrawl: { label: "Fix listing", tone: "amber" }, ptype: { label: "Product type", tone: "accent" },
 }
-// A "Fix listing" re-crawl is logged as kind settings (lib/backcheck-rules.ts)
-const kindKey = (r: AppliedChange) => (isRecrawl(r) ? "recrawl" : r.kind)
+// A "Fix listing" re-crawl and a product type are logged as kind settings (lib/backcheck-rules.ts)
+const kindKey = (r: AppliedChange) => (isRecrawl(r) ? "recrawl" : isTypeChange(r) ? "ptype" : r.kind)
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }).format(new Date(iso))
 const time = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }).format(new Date(iso))
 
@@ -69,7 +69,7 @@ export function ChangesTab() {
         { label: "Changes", value: rows ? String(shown.length) : "—", sub: `Last ${days} days` },
         { label: "Products changed", value: rows ? String(products) : "—", sub: "Different products" },
         { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
-        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image") + count("recrawl")} listing fixes · ${count("settings")} size settings` },
+        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image") + count("recrawl") + count("ptype")} listing fixes · ${count("settings")} size settings` },
       ]}
     >
       {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}

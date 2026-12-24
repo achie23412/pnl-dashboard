@@ -10,8 +10,12 @@ export const READ_BACK = "Read back from Shopify: "
 export const RECRAWL_REASON = "Fix listing: "
 export const isRecrawl = (c: { kind: string; reason?: string | null }) => c.kind === "settings" && (c.reason || "").startsWith(RECRAWL_REASON)
 
+// A product type set from the title (owner, 23 Dec 2026: full batches) is kind "settings" too, told apart the same way
+export const TYPE_REASON = "Product type: "
+export const isTypeChange = (c: { kind: string; reason?: string | null }) => c.kind === "settings" && (c.reason || "").startsWith(TYPE_REASON)
+
 export type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
-export type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
+export type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; productType?: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
 // notThere: Shopify doesn't show the change at all, so the Google feed didn't change
 export type Verdict = { ok: boolean; problem: string | null; live: string; notThere?: boolean }
 
@@ -38,6 +42,11 @@ export function checkChange(c: Change, p: Live | null): Verdict {
     if (c0 > 0 && c0 <= num(want) + 0.005) return { ok: false, problem: `compare-at ${money(c0)} is not above the price ${want}`, live }
     if (c0 > 0 && 1 - num(want) / c0 > MAX_OFF + 0.005) return { ok: false, problem: `${Math.round((1 - num(want) / c0) * 100)}% off, more than 70%`, live }
     return { ok: true, problem: null, live }
+  }
+  if (isTypeChange(c)) {
+    const type = (p.productType || "").trim()
+    if (type === (c.new_value || "").trim()) return { ok: true, problem: null, live: type }
+    return { ok: false, problem: `product type is "${type || "empty"}", expected "${c.new_value}"`, live: type || "-", notThere: true }
   }
   if (c.kind === "title" && isSizeLabels(c)) {
     const o = p.options.find((x) => SIZE_OPTION.test(x.name))

@@ -23,6 +23,7 @@ import { MAX_OFF } from "@/lib/sale-cap"
 import { relabelChart } from "@/lib/size-chart"
 import { fixDraftSizes } from "@/lib/apply-items"
 import { checkChange, listingProblem, money, READ_BACK, type Change, type Live } from "@/lib/backcheck"
+import { isTypeChange } from "@/lib/backcheck-rules"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -39,13 +40,14 @@ export async function GET(_req: NextRequest) {
       .select("store,product_id,title,kind,new_value,reason,applied_at,created_by")
       .eq("status", "applied").eq("planned_for", amsterdamDay()).order("applied_at", { ascending: true }).limit(2000),
     // Changes the read-back right after them found missing in Shopify (not counted in the feed bar)
-    getServiceClient().from("feed_changes").select("store,product_id,title,kind,new_value,error,applied_at,created_at")
+    getServiceClient().from("feed_changes").select("store,product_id,title,kind,new_value,reason,error,applied_at,created_at")
       .eq("status", "failed").eq("planned_for", amsterdamDay()).like("error", `${READ_BACK}%`).limit(500),
   ])
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // The last change of each kind per product is the one that must be live now. Draft and publish are one kind (the
   // status): a product drafted in the morning and put back live later must be live (owner, 18 Dec 2026: Back live)
-  const slot = (kind: string) => (kind === "draft" || kind === "publish" ? "status" : kind)
+  // A product type is its own thing: another setting changed on the same product later doesn't replace it (23 Dec 2026)
+  const slot = (c: { kind: string; reason?: string | null }) => (c.kind === "draft" || c.kind === "publish" ? "status" : isTypeChange(c) ? "type" : c.kind)
   const last = new Map<string, Change>()
   // Changes made in Shopify itself (found by the hourly check) aren't dashboard fixes: nothing to check
   const rows: BackcheckRow[] = []
@@ -55,11 +57,11 @@ export async function GET(_req: NextRequest) {
       rows.push({ store: c.store, product_id: String(c.product_id || "-"), title: c.title || "-", kind: c.kind, want: c.new_value || c.kind, ok: false, problem: "no Shopify product id saved, so it can't be checked: check it by hand", live: "-" })
       continue
     }
-    last.set(`${c.store}|${c.product_id}|${slot(c.kind)}`, c)
+    last.set(`${c.store}|${c.product_id}|${slot(c)}`, c)
   }
   // A missing change shows until the same change is made again and goes through
-  for (const f of (notThere || []) as { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; error: string; applied_at: string | null; created_at: string }[]) {
-    const again = last.get(`${f.store}|${f.product_id}|${slot(f.kind)}`)
+  for (const f of (notThere || []) as { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; error: string; applied_at: string | null; created_at: string }[]) {
+    const again = last.get(`${f.store}|${f.product_id}|${slot(f)}`)
     if (again && String(again.applied_at || "") > String(f.applied_at || f.created_at)) continue
     rows.push({ store: f.store, product_id: f.product_id, title: f.title || f.product_id, kind: f.kind, want: f.kind === "price" ? money(num(f.new_value)) : f.new_value || f.kind, ok: false, problem: `${f.error.slice(READ_BACK.length)}: not in Shopify, so not counted in the feed bar`, live: "-" })
   }
@@ -72,7 +74,7 @@ export async function GET(_req: NextRequest) {
     for (let i = 0; i < ids.length; i += 50) {
       try {
         const d = await shopifyGql<{ nodes: (Live | null)[] }>(store,
-          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
+          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml productType options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
           { ids: ids.slice(i, i + 50).map((x) => `gid://shopify/Product/${x}`) })
         for (const n of d.nodes || []) if (n?.id) live.set(n.id.split("/").pop()!, n)
       } catch (e) {
@@ -181,7 +183,7 @@ export async function POST(req: NextRequest) {
   try {
     for (let i = 0; i < list.length; i += 50) {
       const d = await shopifyGql<{ nodes: (Live | null)[] }>(store,
-        `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
+        `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml productType options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
         { ids: list.slice(i, i + 50).map((x) => `gid://shopify/Product/${x.id}`) })
       for (const n of d.nodes || []) if (n?.id) live.set(n.id.split("/").pop()!, n)
     }

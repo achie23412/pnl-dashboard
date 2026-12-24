@@ -20,10 +20,10 @@ const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
-import { isRecrawl } from "@/lib/backcheck-rules"
+import { isRecrawl, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import type { SizeOutInput } from "@/lib/insights"
-import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -51,6 +51,7 @@ function shopifyLink(a: Alert) {
 // itself once Shopify shows the product as draft / archived (hourly feed check).
 const doneKey = alertDoneKey
 const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null)
 
 export function AlertsTab() {
@@ -94,8 +95,8 @@ export function AlertsTab() {
   // it keeps going; several stores run side by side. Progress counts only what Shopify confirmed.
   type SharedRun = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }>; stale?: boolean; finished?: boolean; updated_at?: string }
   type ChangedRow = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; applied_at: string | null }
-  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]>; drafts: Record<string, ChangedRow[]> }>({ runs: [], changed: {}, drafts: {} })
-  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {}, drafts: j.drafts || {} }) }).catch(() => {})
+  const [shared, setShared] = useState<{ read?: boolean; runs: SharedRun[]; changed: Record<string, ChangedRow[]>; drafts: Record<string, ChangedRow[]> }>({ runs: [], changed: {}, drafts: {} })
+  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ read: true, runs: j.runs || [], changed: j.changed || {}, drafts: j.drafts || {} }) }).catch(() => {})
   const running = shared.runs.filter((r) => !r.stale && !r.finished)
   const anyRunning = running.length > 0
   useEffect(() => {
@@ -110,6 +111,35 @@ export function AlertsTab() {
     if (prevRunning.current && prevRunning.current !== runningKey) { loadAlerts(true); loadFacts() }
     prevRunning.current = runningKey
   }, [runningKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // New products that can still go live today, per store: each one is 1 feed change, so the small improvements that fill
+  // the batch leave those places free. Not read = no places kept (a launch may use the room up to the 20% maximum).
+  const [toLaunch, setToLaunch] = useState<Record<string, number>>({})
+  const loadLaunches = () => fetch("/api/launch-reminder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+    .then((j) => { if (j?.stores) setToLaunch(Object.fromEntries((j.stores as { store: string; toGo?: number }[]).map((x) => [x.store, x.toGo || 0]))) }).catch(() => {})
+  // Any feed change, wherever it was made (here, Product Launch, another device, the morning run, Shopify itself): the feed
+  // bar sees it within 3 seconds and says so ("feed-stamp"); the room and today's changes are read again at once, so the
+  // batch fills up again (owner, 23 Dec 2026: "it refreshes whenever we do changes to the feed % change")
+  useEffect(() => {
+    loadLaunches()
+    let t: ReturnType<typeof setTimeout> | undefined
+    const on = () => { clearTimeout(t); t = setTimeout(() => { loadShared(); loadFactsNow(); loadLaunches() }, 400) }
+    window.addEventListener("feed-stamp", on)
+    return () => { clearTimeout(t); window.removeEventListener("feed-stamp", on) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // The list of fixes itself only when a change was really added or taken back (the stamp also moves when Shopify was only
+  // checked), once, 4 seconds after the last one. While a job runs its end does it.
+  const changedSig = shared.read ? Object.entries(shared.changed).map(([s, l]) => `${s}:${l.length}:${l[0]?.applied_at || ""}`).sort().join("|") : null
+  const seenSig = useRef<string | null>(null)
+  const listAt = useRef(0) // when the list was last asked for
+  useEffect(() => {
+    if (changedSig === null) return
+    const first = seenSig.current === null, same = seenSig.current === changedSig
+    seenSig.current = changedSig
+    if (first || same || anyRunning) return
+    const at = Date.now()
+    const t = setTimeout(() => { if (listAt.current < at) loadAlerts(true) }, 4000)
+    return () => clearTimeout(t)
+  }, [changedSig]) // eslint-disable-line react-hooks/exhaustive-deps
   // The job for one store while it runs (on the server; same on every tab and device)
   const runFor = (store: string) => {
     const r = running.find((x) => x.store === store)
@@ -144,8 +174,13 @@ export function AlertsTab() {
   const sizesChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && /^Size labels/.test(c.reason || ""))
   // A colour taken offline is done by that colour's change only: another colour of the same product stays open (21 Dec 2026)
   const stockChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && c.reason === `Supplier out of stock: ${a.apply?.stock?.value}`)
+  // A product type is only done by its own change, and it never makes another fix of that product done (23 Dec 2026)
+  const typeChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && isTypeChange(c))
+  const otherChange = (a: Alert) => (shared.changed[a.store] || []).find((c) => !isTypeChange(c) && (c.product_id === (a.product_ids[0] || "") || (!!a.product && !!c.title && c.title.toLowerCase() === a.product.toLowerCase())))
+  // The product is in today's count already: another fix on it takes no extra place
+  const countedToday = (a: Alert) => !!changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (!!a.product && !!changedToday.get(`${a.store}|${a.product.toLowerCase()}`))
   // The price of a draft: that it was put to draft today doesn't make its price right (23 Dec 2026)
-  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" ? undefined : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" ? undefined : actionOf(a) === "ptype" ? typeChangedToday(a) : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : otherChange(a)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
@@ -179,13 +214,14 @@ export function AlertsTab() {
       .then((r) => r.json())
       .then(applyFacts)
       .catch(() => setFactsReady(true))
-  // First open: the last Shopify check straight from the database (seconds), then the re-check of Shopify itself
-  const loadFactsFirst = () =>
+  // The last Shopify check straight from the database (seconds)
+  const loadFactsNow = () =>
     fetch("/api/feed-watch", { cache: "no-store" })
       .then((r) => r.json())
       .then(applyFacts)
       .catch(() => {})
-      .then(loadFacts)
+  // First open: that one, then the re-check of Shopify itself
+  const loadFactsFirst = () => loadFactsNow().then(loadFacts)
 
   // Done marks live in the same store as the calendar to-dos (todos table).
   const loadDone = () =>
@@ -275,6 +311,7 @@ export function AlertsTab() {
 
   const lastParts = useRef<Parts["last"]>(new Map()) // the last good answer per list, for a reload that fails
   const loadAlerts = (silent = false) => {
+    listAt.current = Date.now()
     const parts: Parts = { failed: [], last: lastParts.current }
     const get = (url: string) => () => fetch(url, { cache: "no-store" })
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
@@ -349,13 +386,18 @@ export function AlertsTab() {
           const at = li.readAt.get(l.store)
           return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "title" && c.at > at)
         }
+        // And for a product type set after the store data was read
+        const typedSince = (l: ListingInput) => {
+          const at = li.readAt.get(l.store)
+          return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "settings" && c.at > at && isTypeChange(c))
+        }
         // Half the sales = no advice: a store Shopify didn't answer fully for waits (owner, 19 Dec 2026)
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
         const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead })
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store)))])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store)))])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
@@ -409,7 +451,7 @@ export function AlertsTab() {
       // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
       // Size format fixes the same way: best sellers first (owner, 15 Dec 2026)
       // A colour the supplier can't ship ranks the same way: the more it sells, the more refunds it makes (21 Dec 2026)
-      : kind === "variants" || kind === "sizes" || kind === "chart" || kind === "stock" ? (() => {
+      : kind === "variants" || kind === "sizes" || kind === "chart" || kind === "stock" || kind === "ptype" ? (() => {
           const rev = f ? f.revenue_30d : a.numbers?.revenue30 ?? 0, spend = f ? f.spend_30d : a.numbers?.spend30 ?? 0
           const at = Math.round(rev || spend)
           return { eur: at, score: at, reasons: [a.why[0] || "variant prices differ", rev ? `€${Math.round(rev)} sales in 30 days on this product` : spend ? `€${Math.round(spend)} ad spend in 30 days, no sales yet` : "no sales or ad spend in 30 days"], trend: null }
@@ -433,7 +475,10 @@ export function AlertsTab() {
   // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
   // Only needed fixes get a place; optional ones never use the store's room
   // Size chart labels are no feed change: always today, without a place in the 15%
-  const plan = planToday(open.filter(batchNeeded), room, appliedOk)
+  // Always filled up to the max (owner, 23 Dec 2026): what the needed fixes leave over goes to small improvements, the
+  // rest is the next batch. A product that changed today already takes no extra place
+  const roomToday = roomNow(room, shared.changed)
+  const plan = planToday(open.filter(batchNeeded), roomToday, appliedOk, { changed: countedToday, keep: toLaunch })
   const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
   const batchStores = Array.from(new Set([...open, ...waitingRows].map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
@@ -457,6 +502,7 @@ export function AlertsTab() {
     const doneA = today.filter((a) => resOf(a)?.ok)
     const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
     const handA = today.filter((a) => !resOf(a)?.ok && !applyOf(a))
+    const next = open.filter((a) => a.store === store && batchNeeded(a) && !inBatch(a)) // in rank order: the next batch
     // Changed today but no longer in the batch (its alert closed by itself): still listed as done
     // Only products whose batch row is already green: a product with an open price fix still lists its other change (e.g. a size rename) here
     const listed = new Set(doneA.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
@@ -466,7 +512,7 @@ export function AlertsTab() {
       seen.add(c.product_id); return true
     })
     const waitingHere = waitingRows.filter((w) => w.store === store)
-    return { store, today, doneA, autoA, handA, extra, waitingHere, nDone: doneA.length + extra.length, nLeft: autoA.length + handA.length }
+    return { store, today, doneA, autoA, handA, next, extra, waitingHere, nDone: doneA.length + extra.length, nLeft: autoA.length + handA.length }
   })
   const batchDone = batches.reduce((n, b) => n + b.nDone, 0)
   const batchLeft = batches.reduce((n, b) => n + b.nLeft, 0)
@@ -487,13 +533,13 @@ export function AlertsTab() {
       description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
     >
       <HeroCard ring={batchDone + batchLeft ? batchDone / (batchDone + batchLeft) : 0} done={!loading && batchLeft === 0 && batchDone > 0}
-        title="Today's batch = the fixes that fit in today's 15% feed room, all stores. The ring fills as they are applied in Shopify."
+        title="Today's batch = the fixes that fit in today's 15% feed room, all stores, always filled up to the max. What doesn't fit is the next batch. The ring fills as they are applied in Shopify."
         kicker="Today's batch · all stores" value={loading ? "…" : String(batchLeft)} label={`fix${batchLeft === 1 ? "" : "es"} left to do`}
         note={loading ? undefined : `${batchDone} applied in Shopify today · fits in today's 15%`}
         tiles={[
           // Numbers only (owner, 17 Dec 2026): severity and store are filtered in the filter row, Done opens at the
           // bottom of the list, the Numbers tab is in the tab bar
-          { label: "Fixes to do", value: loading ? "…" : String(open.length), sub: "today, tomorrow and later" },
+          { label: "Fixes to do", value: loading ? "…" : String(open.length), sub: "today and next batches" },
           { label: "Critical (act now)", value: loading ? "…" : String(count("critical")), tone: !loading && count("critical") > 0 ? "red" : undefined, sub: "rejected or losing money" },
           { label: "Done", value: loading ? "…" : String(done.length), sub: autoDone ? `${autoDone} closed by ${autoDone === 1 ? "itself" : "themselves"}` : "marked done" },
           { label: "Products with metrics", value: loading ? "…" : String(monitored), sub: liveTotal ? `of ${liveTotal.toLocaleString("en-GB")} live, last 30 days` : "sales or ad spend, 30 days" },
@@ -527,13 +573,13 @@ export function AlertsTab() {
           {/* The ticked fixes of every store: one selection bar (owner, 17 Dec 2026). Each store card keeps its own
               Select all and Approve and apply for that store only. */}
           {(() => {
-            const ticked = open.filter((a) => picked.has(a.id) && applyOf(a) && !runFor(a.store))
+            const ticked = open.filter((a) => picked.has(a.id) && applyOf(a) && !runFor(a.store) && (inBatch(a) || a.optional))
             const nStores = new Set(ticked.map((a) => a.store)).size
             return (
               <SelectionBar count={ticked.length} className="mb-4 !px-5 !py-3 !rounded-[18px]"
                 left={(
                   <span className="min-w-0">
-                    <span className="block text-[15px] font-medium" style={{ color: "var(--text)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), as many as each store's 15% feed room allows. The rest moves up tomorrow.">Today&apos;s batch per store</span>
+                    <span className="block text-[15px] font-medium" style={{ color: "var(--text)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), then small improvements until each store's 15% feed room is full. The rest is the next batch and moves up by itself.">Today&apos;s batch per store</span>
                     <span className="block text-[12px] mt-0.5" style={{ color: running.length > 0 ? "#64b5ff" : "var(--text-dim)" }}>
                       {running.length > 0 ? `Applying now: ${running.map((r) => `${storeLabel(r.store)} ${r.ok + r.failed}/${r.total}`).join(" · ")}` : "Tick fixes, then Approve and apply. It runs on the server: safe to refresh or close the page."}
                     </span>
@@ -545,18 +591,23 @@ export function AlertsTab() {
           })()}
           <div className="flex flex-col gap-std lg:grid lg:grid-cols-2">
             {cols.map((col, c) => <div key={c} className="contents lg:flex lg:flex-col lg:gap-[var(--space-gap)] lg:[&>:last-child]:flex-1">{col.map(({ i: at, b }) => {
-              const { store, today, doneA, autoA, handA, extra, waitingHere, nDone } = b
+              const { store, today, doneA, autoA, handA, next, extra, waitingHere, nDone, nLeft } = b
               // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026); size charts
               // aren't feed changes and use none of it (owner, 19 Dec 2026)
-              const chartsToday = today.filter((a) => actionOf(a) === "chart").length
-              const draftsToday = today.filter((a) => actionOf(a) === "draft_price").length
-              const feedToday = today.length - chartsToday - draftsToday
-              const dupToday = today.filter((a) => actionOf(a) === "duplicate").length
-              const later = open.filter((a) => a.store === store && batchNeeded(a) && plan.get(a.id) === "tomorrow").length
+              const todo = [...autoA, ...handA]
+              const chartsToday = todo.filter((a) => actionOf(a) === "chart").length
+              const draftsToday = todo.filter((a) => actionOf(a) === "draft_price").length
+              const dupToday = todo.filter((a) => actionOf(a) === "duplicate").length
               // Can be ticked, never selected by itself (owner, 19 Dec 2026: sizes only one competitor store was checked for)
               const optional = open.filter((a) => a.store === store && a.optional && applyOf(a))
-              const r = room[store]
-              const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
+              const r = roomToday[store]
+              // Places of today's 15%: taken by these fixes, kept for new products that can still go live today, free
+              const places = r?.limit ? batchPlaces(todo, r.left, toLaunch[store] || 0, countedToday) : null
+              const feedToday = places ? places.fixes : todo.length - chartsToday - draftsToday
+              const noPlace = todo.length - feedToday - chartsToday - draftsToday // on products that changed today already
+              const eur = todo.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
+              const nextDay = waitingHere[0] ? dayOf(waitingHere[0].ready) : null
+              const nextN = waitingHere.filter((w) => dayOf(w.ready) === nextDay).length
               return (
                 <section key={store} className="glass rounded-2xl spot card-pad" style={{ order: at }} {...spotlight} aria-label={`${storeLabel(store)}: today's batch`}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-1">
@@ -571,12 +622,14 @@ export function AlertsTab() {
                           r?.limit && feedToday > r.left ? `${feedToday - r.left} over the 15% room: variant price fixes, competitor price raises and bestseller duplicates may use the room up to the 20% maximum (owner, 11/15/16 Dec 2026)` : "",
                           dupToday ? `incl. ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"}` : "",
                           eur > 0 ? `~€${eur}/month at stake` : "",
-                          later ? `${later} tomorrow or later` : "",
+                          noPlace > 0 ? `${noPlace} on products that changed today already: no extra place` : "",
+                          places?.launches ? `${places.launches} place${places.launches === 1 ? "" : "s"} kept for new products that can still go live today (1 product = 1 change)` : "",
+                          next.length ? `${next.length} in the next batch` : "",
                           r?.limit ? `drafts left ${r.draftsLeft}` : "",
                           ladderDaily[store] ? `${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} go by themselves in the 07:45 run` : "",
                         ].filter(Boolean).join("\n")
                       })()}>
-                      {today.length} today{chartsToday || draftsToday ? ` (${[`${feedToday} feed`, chartsToday && `${chartsToday} size chart${chartsToday === 1 ? "" : "s"}`, draftsToday && `${draftsToday} draft price${draftsToday === 1 ? "" : "s"}`].filter(Boolean).join(" + ")})` : ""}{r?.limit ? ` · ${r.left} room left` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
+                      {nLeft} to do{chartsToday || draftsToday || noPlace > 0 ? ` (${[`${feedToday} feed`, noPlace > 0 && `${noPlace} without a place`, chartsToday && `${chartsToday} size chart${chartsToday === 1 ? "" : "s"}`, draftsToday && `${draftsToday} draft price${draftsToday === 1 ? "" : "s"}`].filter(Boolean).join(" + ")})` : ""}{places ? ` · ${!r!.left ? "today's 15% is used" : places.free ? `${places.free} of ${r!.left} places free` : `all ${r!.left} places filled`}${places.launches ? `, ${places.launches} for new products` : ""}` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                       </div>
                     </div>
                     {[...today, ...optional].some((a) => applyOf(a)) && (() => {
@@ -641,7 +694,8 @@ export function AlertsTab() {
                     )
                   })()}
                   {(() => {
-                    const renderRow = (a: Alert, i: number) => {
+                    // later = a row of the next batch: it can be read, not ticked (there is no place for it today)
+                    const renderRow = (a: Alert, i: number, later = false) => {
                         const kind = actionOf(a)
                         const sr = runFor(a.store)
                         const res = resOf(a)
@@ -653,9 +707,9 @@ export function AlertsTab() {
                           <div className="flex items-center gap-2.5 min-h-[38px] text-[13px]" style={{ background: sr?.busy.has(a.id) ? "rgba(255,255,255,0.05)" : undefined }}>
                             {res?.ok
                               ? <Mark ok title="Changed in Shopify" />
-                              : applyOf(a)
+                              : applyOf(a) && !later
                               ? <PickBox on={picked.has(a.id)} onChange={(on) => togglePick([a.id], on)} label={`Select "${a.product || a.issue}"`} title="Select to apply in Shopify" />
-                              : <span className="w-[18px] shrink-0" title="Do this one by hand" />}
+                              : <span className="w-[18px] shrink-0" title={later ? "Next batch: today's places are taken" : "Do this one by hand"} />}
                             <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}</span>
                             <button type="button" aria-expanded={isOpen} className="min-w-0 flex-1 text-left self-stretch max-sm:py-1.5" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
                               <span className="block truncate">{a.product || a.issue}</span>
@@ -708,7 +762,7 @@ export function AlertsTab() {
                                 <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}</span>
                                 <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
                                 <span className="shrink-0 text-[11.5px]" style={{ color: "var(--green)" }}>{["price", "draft_price"].includes(c.kind) && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
-                                <span className="shrink-0 text-[12px]" style={{ color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft_price" ? "Draft price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : c.kind}</span>
+                                <span className="shrink-0 text-[12px]" style={{ color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft_price" ? "Draft price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : isTypeChange(c) ? "Product type" : c.kind}</span>
                               </li>
                             ))}
                           </BatchSection>
@@ -721,6 +775,16 @@ export function AlertsTab() {
                         {handA.length > 0 && (
                           <BatchSection tone="var(--text)" title="Fix by hand" sub="click a row for what to do" n={handA.length}>
                             {handA.map((a, i) => renderRow(a, i))}
+                          </BatchSection>
+                        )}
+                        {places && places.free > 0 && (
+                          <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+                            {places.free} place{places.free === 1 ? "" : "s"} free: {warnings.length ? "not every list could be read, see above." : "no more fixes found for this store."}{nextDay ? ` ${nextN} price fix${nextN === 1 ? "" : "es"} open${nextN === 1 ? "s" : ""} on ${nextDay}.` : ""}
+                          </div>
+                        )}
+                        {next.length > 0 && (
+                          <BatchSection tone="var(--text-muted)" title="Next batch" sub="best first; moves up by itself as soon as there is a place" n={next.length} closed>
+                            {next.map((a, i) => renderRow(a, i, true))}
                           </BatchSection>
                         )}
                         {optional.length > 0 && (
@@ -744,7 +808,7 @@ export function AlertsTab() {
                             ))}
                           </BatchSection>
                         )}
-                        {today.length === 0 && nDone === 0 && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
+                        {today.length === 0 && nDone === 0 && !places?.free && !next.length && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
                       </>
                     )
                   })()}
@@ -778,7 +842,7 @@ export function AlertsTab() {
             const link = shopifyLink(a)
             const rowId = `all|${a.id}`
             const isOpen = openRow.has(rowId)
-            const when = !batchNeeded(a) ? "Optional" : plan.get(a.id) === "today" ? "Today's batch" : plan.get(a.id) === "tomorrow" ? "Tomorrow" : ""
+            const when = !batchNeeded(a) ? "Optional" : plan.get(a.id) === "today" ? "Today's batch" : plan.get(a.id) === "tomorrow" ? "Next batch" : ""
             return (
               <div key={a.id} className="py-2.5" style={{ borderTop: "1px solid var(--border)", paddingInline: "var(--space-card)" }}>
                 <div className="flex items-center gap-3 text-[13px]">
@@ -790,7 +854,7 @@ export function AlertsTab() {
                   </button>
                   <span className="shrink-0 hidden sm:block text-[12px]" style={{ color: "var(--text-muted)" }}>{a.label || ACTION_LABEL[actionOf(a)]}</span>
                   <span className="shrink-0 hidden lg:block w-[92px] text-right text-[12px]" style={{ color: "var(--text-dim)" }}
-                    title={when === "Optional" ? (a.apply && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.") : when === "Tomorrow" ? "Today's 15% is used, do it tomorrow" : undefined}>{when}</span>
+                    title={when === "Optional" ? (a.apply && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.") : when === "Next batch" ? "Today's places are taken: it moves up by itself as soon as there is one" : undefined}>{when}</span>
                   <Button size="sm" variant="ghost" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">Mark done</Button>
                 </div>
                 {isOpen && (

@@ -83,6 +83,10 @@ test("LAUNCH-1 + 8: the reminder leaves those out and counts past 1,000 rows; a 
   db = fakeDb({ listing_jobs: list })
   const s = (await launchStatus()).find((x) => x.store === WF)
   assert.deepEqual([s.drafts, s.approved], [1, 1200])
+  // Places Product Actions keeps for them: at most what can still go live today (owner, 23 Dec 2026)
+  assert.equal(s.toGo, 10)
+  db = fakeDb({ listing_jobs: [...list.slice(0, 5), ...Array.from({ length: 8 }, (_, i) => job(5000 + i, { status: "published", published_at: new Date().toISOString() }))] })
+  assert.equal((await launchStatus()).find((x) => x.store === WF).toGo, 2)
   let n = 0
   db.fail = () => (n++ ? "busy" : null) // the first read works, the others don't
   await assert.rejects(launchStatus())

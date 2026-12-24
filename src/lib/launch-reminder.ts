@@ -13,7 +13,7 @@ import { wasLive } from "@/lib/launch-step"
 export const PUT_LIVE_PER_DAY = 10
 export const REMIND_FROM_HOUR = 12
 
-export type LaunchStatus = { store: string; liveToday: number; drafts: number; approved: number; feedLeft: number | null; due: boolean }
+export type LaunchStatus = { store: string; liveToday: number; drafts: number; approved: number; feedLeft: number | null; toGo: number; due: boolean }
 
 const amsDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
 const amsHour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", hourCycle: "h23" }).format(new Date()))
@@ -45,6 +45,8 @@ export async function launchStatus(): Promise<LaunchStatus[]> {
     const a = count(approved)
     const liveToday = live.filter((j) => j.store === store).length
     const feedLeft = isGoogleStore(store) ? rooms?.[store]?.hardLeft ?? null : null
-    return { store, liveToday, drafts: n, approved: a, feedLeft, due: after && n + a > 0 && liveToday < PUT_LIVE_PER_DAY && (feedLeft === null || feedLeft > 0) }
+    // Still to go live today: each one is 1 feed change, so Product Actions keeps places for them (owner, 23 Dec 2026)
+    const toGo = Math.max(0, Math.min(n + a, PUT_LIVE_PER_DAY - liveToday))
+    return { store, liveToday, drafts: n, approved: a, feedLeft, toGo, due: after && n + a > 0 && liveToday < PUT_LIVE_PER_DAY && (feedLeft === null || feedLeft > 0) }
   })
 }

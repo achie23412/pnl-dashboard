@@ -10,6 +10,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { publishEverywhere } from "@/lib/product-settings"
 import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
+import { draftType } from "@/lib/product-type"
 import { sourceSizePlan } from "@/lib/source-sizes"
 import { onePerKind, GENDER_TAG, CATEGORY_TAG } from "@/lib/collection-pick"
 import { lostDraft, MARGIN_MS, type ShopDraft } from "@/lib/draft-mark"
@@ -347,7 +348,7 @@ export async function createDraftInShopify(job: {
     input: {
       title: after.title,
       descriptionHtml,
-      productType: before.productType || undefined,
+      productType: draftType(after.title, before.productType || "", job.store) || undefined,
       tags: before.tags,
       status: "DRAFT", // owner rule: every upload goes in as a draft; only the Publish click makes it live
       productOptions: options.map((o, i) => ({ name: o.name, position: i + 1, values: o.values.map((v) => ({ name: v })) })),

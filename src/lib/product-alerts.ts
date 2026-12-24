@@ -122,7 +122,8 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline" | "draft_price"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline" | "draft_price" | "product_type"
+  product_type?: string; old_type?: string // "product_type": the new type (from the title) and the one it replaces ("" = none)
   job_id?: number // "draft_price": the listing on Product Launch behind the draft
   // "stock_offline": what the supplier says is out of stock (supplier-stock.ts): a colour in every size, or one variant.
   // all = nothing else is on sale, so the product goes to draft
@@ -197,6 +198,7 @@ export interface ListingInput {
   issues: { level: string; field: string; message: string; fix: string }[]
   sizeFix?: SizeFix | null
   sizeTodo?: SizeTodo | null
+  typeFix?: { from: string; to: string } | null // product type missing or copied from the competitor (lib/product-type.ts)
   priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null; compares?: (number | null)[]; compareTarget?: number | null } | null
 }
 
@@ -323,6 +325,31 @@ export function chartLabelAlerts(list: ChartInput[]): Alert[] {
     caveat: "Closes by itself once the chart shows the new labels.",
     apply: { kind: "chart" as const, rule: "One size format" },
   } satisfies Alert))
+}
+// Product type missing or copied from the competitor ("Home", "AW - Womens - Sweaters"): the type the product's own title
+// says (owner, 23 Dec 2026: "if we have room leftover it still shows things we can improve till we hit max"). Google gets
+// the type in the feed. It fills the places the bigger fixes leave (fillsRoom).
+export function productTypeAlerts(list: ListingInput[]): Alert[] {
+  return list.filter((l) => l.typeFix).map((l) => {
+    const f = l.typeFix!
+    return {
+      id: `ptype|${l.store}|${l.id}`,
+      severity: "info" as Severity,
+      store: l.store, product: l.title, product_ids: [String(l.id)],
+      rule: "Product type",
+      issue: `Product type ${f.from || "missing"} → ${f.to}`,
+      label: `Product type → ${f.to}`,
+      change: `Product type ${f.from ? `"${f.from}"` : "(none)"} → "${f.to}" in Shopify. Title, price and photos stay the same.`,
+      why: [
+        f.from ? `"${f.from}" came along from the store it was copied from; the title says ${f.to}.` : `It has no product type; the title says ${f.to}.`,
+        "Google gets the product type in the feed and uses it to group products in Google Ads and its reports.",
+      ],
+      fix: "Tick it, then click Approve and apply. Uses 1 of today's 15%.",
+      caveat: null,
+      action: { href: l.adminUrl, label: "Open in Shopify →" },
+      apply: { kind: "product_type" as const, product_type: f.to, old_type: f.from, rule: "Product type" },
+    } satisfies Alert
+  })
 }
 export function listingAlerts(list: ListingInput[]): Alert[] {
   return list.flatMap((l) => {
@@ -676,9 +703,15 @@ const DRAFT_RULES = /\|(r1|r2|r3|r5|r12|r13)$/ // r8 (sells, ROAS under 1.9) = p
 // high-priority exact price changes (COGS 70%+, review raise, losing margin). Not needed: "watch", bestseller
 // duplicates, plain raise/lower without an exact price, and normal-priority market nudges (under/over market band):
 // they stay in the list as optional and never take a place in a batch.
+// Small improvements that fill the places the needed fixes leave over (owner, 23 Dec 2026: "if we have room leftover it
+// still shows things we can improve till we hit max ... so always full batches till max"): a price that doesn't end in
+// …4.95/…9.95 yet, and a missing or copied product type. Always after every needed fix, never past the 15%, and never in
+// the places today's new products still need. Unproven sizes (a.optional) stay out: those are ticked by hand.
+export const fillsRoom = (a: Alert): boolean => !a.optional && (actionOf(a) === "ptype" || (actionOf(a) === "lower" && a.apply?.rule_id === "price_ending"))
 export const batchNeeded = (a: Alert): boolean => {
   const k = actionOf(a)
   if (k === "watch" || a.optional) return false
+  if (fillsRoom(a)) return true
   // Owner, 14 Dec 2026 ("fill the room"): bestseller duplicates go in too, but last (tier 8), so they only use the
   // room the needed fixes leave over
   if (k === "duplicate") return true
@@ -692,13 +725,15 @@ export const batchNeeded = (a: Alert): boolean => {
 // Batch order, most critical first (owner, 11 Dec 2026). Within a tier: euros per month at stake.
 // 0 Google rejected it (no traffic at all)
 // · 2 loses money on every sale · 3 urgent drafts (spend, no sales) · 4 Price Ladder step due · 5 other drafts
-// · 6 needed price changes · 7 variant price fixes · 8 bestseller duplicates (leftover room) · 9 optional (not in a batch)
+// · 6 needed price changes · 7 variant price fixes · 8 bestseller duplicates (leftover room) · 8.6 and 8.7 small
+// improvements that fill what is left (price endings, then product types) · 9 optional (not in a batch)
 // Owner, 12 Dec 2026 ("fix our product prices via product actions, sale price around 28-32% COGS"): variant fixes come
 // AFTER price changes (S&A's 59 variant fixes took the whole 15% and every raise waited). They still have their own
 // extra room up to the 20% maximum (planToday), and a raise on the same product covers its variant fix (onePerProduct).
 export const batchTier = (a: Alert): number => {
   if (!batchNeeded(a)) return 9
   const k = actionOf(a)
+  if (fillsRoom(a)) return k === "ptype" ? 8.7 : 8.6
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
@@ -718,11 +753,12 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "draft_price" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "draft_price" | "ptype" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("stock|") ? "stock"
   : a.id.startsWith("draft-price|") ? "draft_price"
   : a.id.startsWith("size-out|") ? "size_out"
+  : a.id.startsWith("ptype|") ? "ptype"
   : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
@@ -733,7 +769,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -979,7 +1015,7 @@ export function backLiveAlerts(
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, draft_price: 0.4, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, draft_price: 0.4, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, ptype: 4.7, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -1019,7 +1055,11 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
+// changed = the product changed in Shopify today already: the 15% counts a product once a day, so another fix on it takes no
+// place. keep = places per store that today's new products still need (each one put live is 1 change): the small
+// improvements leave those free (owner, 23 Dec 2026: "product launching 1 product counts as 1 change also").
+export type PlanOpts = { changed?: (a: Alert) => boolean; keep?: Record<string, number> }
+export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0, opts: PlanOpts = {}): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -1037,13 +1077,15 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
-    if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
+    const fill = fillsRoom(a)
+    if (!r || !r.limit) { if (fill) out.set(a.id, "tomorrow"); continue } // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = Math.max(0, batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left); drafts[a.store] = r.draftsLeft }
     // Today only (owner, 11 Dec 2026: "add more", 112 products still had mixed variant prices): after the 30, "Fix
     // variant prices" may use the rest of the 20% maximum. Other kinds stay within the normal room.
     // Every day until they're all fixed (owner, 11 Dec 2026): variant fixes may also use the room up to the 20% maximum
     if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - left[a.store])
-    const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
+    if (kind !== "duplicate" && opts.changed?.(a) && (kind !== "draft" || drafts[a.store] > 0)) { out.set(a.id, "today"); if (kind === "draft") drafts[a.store]--; continue }
+    const fits = left[a.store] > (fill ? opts.keep?.[a.store] || 0 : 0) && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     // Owner, 15 Dec 2026 ("add them to today's batch, we have room left over"): competitor price raises may also use
     // the room up to the 20% maximum
@@ -1054,6 +1096,23 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     else out.set(a.id, "tomorrow")
   }
   return out
+}
+
+// The room with today's newest changes in it. A page hears of a change a few seconds before the room is read again, and
+// without this the batch would shortly offer more than fits (the same count as the feed bar: one per product per day).
+export function roomNow(room: Record<string, Room | undefined>, changed: Record<string, { product_id: string }[]>): Record<string, Room | undefined> {
+  return Object.fromEntries(Object.entries(room).map(([store, r]) => {
+    const n = new Set((changed[store] || []).map((c) => c.product_id)).size
+    if (!r || !r.limit || n <= r.used) return [store, r]
+    return [store, { ...r, used: n, left: Math.max(0, r.limit - n), ...(r.hard ? { hardLeft: Math.max(0, r.hard - n) } : {}) }]
+  }))
+}
+
+// How full a store's day is: places taken by fixes, places kept for new products, and what is still free
+export function batchPlaces(today: Alert[], left: number, keep: number, changed: (a: Alert) => boolean): { fixes: number; launches: number; free: number } {
+  const fixes = today.filter((a) => !["chart", "draft_price", "watch"].includes(actionOf(a)) && (actionOf(a) === "duplicate" || !changed(a))).length
+  const launches = Math.min(keep, Math.max(0, left - fixes))
+  return { fixes, launches, free: Math.max(0, left - fixes - launches) }
 }
 
 export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"

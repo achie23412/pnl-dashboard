@@ -1,6 +1,7 @@
 import { sizeFixFor, type SizeFix } from "@/lib/size-format"
 import { sizeTodoFor, type SizeTodo } from "@/lib/size-todo"
 import { foundSizes, foundTodo } from "@/lib/size-check"
+import { typeFix } from "@/lib/product-type"
 import { GOOGLE_STORES, fetchStore } from "@/lib/store-products"
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
@@ -36,6 +37,8 @@ export type LiveListing = {
   // Wrong shoe numbers, sizes the competitor doesn't sell: the checked list (lib/size-todo.ts) and what the hourly size
   // check finds by itself (lib/size-check.ts), 19 Dec 2026
   sizeTodo: SizeTodo | null
+  // Product type missing or copied from the competitor: the one its title says (lib/product-type.ts, 23 Dec 2026)
+  typeFix: { from: string; to: string } | null
 }
 
 export type PriceFix = {
@@ -148,6 +151,7 @@ export async function GET() {
         priceFix,
         sizeFix: sizeFixFor(p.options, r.store),
         sizeTodo: sizeTodoFor(r.store, p.id, p.options) || foundTodo(found, r.store, p.id, p.options),
+        typeFix: typeFix({ title: p.title, productType: p.product_type || "" }, r.store),
       })
     }
   }

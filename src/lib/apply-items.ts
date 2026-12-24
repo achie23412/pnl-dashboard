@@ -8,6 +8,7 @@
 //  - recheck: Google couldn't open the product page (landing_page_error): check every flagged variant's page live,
 //             then send the product to Google again (tag added and removed in Shopify, which the feed app syncs)
 //  - draft_price: a draft gets the price of USAdrop's quote; it stays a draft, so no feed change (owner, 23 Dec 2026)
+//  - product_type: a missing or copied product type → the type the title says (lib/product-type.ts); 1 feed change
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
@@ -24,7 +25,8 @@ import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
 import { stepAllowed } from "@/lib/sale-cap"
 import { RECHECK_CODES, RIGHT_NUMBER, SEASON_RULE, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
-import { RECRAWL_REASON } from "@/lib/backcheck-rules"
+import { RECRAWL_REASON, TYPE_REASON } from "@/lib/backcheck-rules"
+import { typeFix, typeFromTitle } from "@/lib/product-type"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
@@ -219,6 +221,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   }
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
+  if (it.kind === "product_type") return setProductType(it, ids[0], google)
   if (it.kind === "sizes") return renameSizes(it, ids[0], google)
   if (it.kind === "remove_sizes") return removeSizes(it, ids[0], google)
   // Supplier out of stock (owner, 21 Dec 2026): the colour in every size, or the one variant, shows sold out; nothing
@@ -323,6 +326,34 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   return { id: it.id, ok: true, status: "applied", msg: `Price ${oldP} → ${newP}${extra}${saved}` }
 }
 
+
+// A missing or copied product type → the type the product's own title says (owner, 23 Dec 2026: full batches). Read again
+// first: the title still says this type, nobody gave it a type of ours since, and no collection holds the product because
+// of its old type (it would drop out of it). Only the type changes; read back from Shopify before it counts as done.
+async function setProductType(it: ApplyItem, pid: string, google: boolean): Promise<ApplyResult> {
+  const no = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
+  const to = (it.product_type || "").trim()
+  if (!to) return no("Not changed: no product type given. Reload Product Actions.")
+  type P = { title: string; status: string; productType: string; collections: { nodes: { title: string; ruleSet: { rules: { column: string }[] } | null }[] } }
+  const { product: p } = (await gql(it.store, `query($id: ID!) { product(id: $id) { title status productType collections(first: 100) { nodes { title ruleSet { rules { column } } } } } }`, { id: `gid://shopify/Product/${pid}` })) as { product: P | null }
+  if (!p) return no("Not changed: not found in Shopify. Reload Product Actions.")
+  const from = p.productType.trim()
+  if (from === to) return { id: it.id, ok: true, status: "applied", msg: `Already ${to} in Shopify` }
+  if (p.status !== "ACTIVE") return no(`Not changed: the product is ${p.status.toLowerCase()} in Shopify. Reload Product Actions.`)
+  if (typeFromTitle(p.title, it.store) !== to) return no("Not changed: its title is different now. Reload Product Actions.")
+  if (!typeFix(p, it.store)) return no(`Not changed: its product type is ${from} now. Reload Product Actions.`)
+  const by = p.collections.nodes.find((c) => c.ruleSet?.rules.some((r) => /TYPE|CATEGORY/.test(r.column)))
+  if (by) return no(`Not changed: the collection "${by.title}" looks at the product type, so it could drop out of it.`)
+  if (google) {
+    const room = await feedRoom(it.store, pid, "settings", "target")
+    if (!room.ok) return no(room.error)
+  }
+  await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), product_type: to } } })
+  if (google) await logFeedChange({ store: it.store, product_id: pid, title: p.title, kind: "settings", old_value: from || null, new_value: to, reason: `${TYPE_REASON}${from ? "copied from the competitor" : "missing"}, set from the title` }, BY)
+  const { product: read } = await shopify<{ product: { product_type: string } }>(it.store, `products/${pid}.json?fields=id,product_type`)
+  if (read.product_type !== to) return no(`Read back from Shopify: the product type is "${read.product_type || "empty"}", not "${to}"`)
+  return { id: it.id, ok: true, status: "applied", msg: `Product type ${from ? `${from} → ` : ""}${to}` }
+}
 
 // "Product page unavailable" in Google (owner, 15 Dec 2026). Nothing is sent unless every flagged variant's page works
 // now: it loads (200), stays on the product (no redirect to another page) and the variant is in stock. Then the
