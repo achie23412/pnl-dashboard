@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { buildScaling } from "@/lib/google-scaling"
+import { buildScaling, type ScalingData } from "@/lib/google-scaling"
+import { markScaling } from "@/lib/scaling-marks-server"
 import { getServiceClient } from "@/lib/supabase"
 
 export const dynamic = "force-dynamic"
@@ -7,7 +8,8 @@ export const maxDuration = 60
 
 const KEY = "google-scaling-last-good-v2" // v2: unread Shopify sales are unknown, not 0 (audit, 22 Dec 2026)
 
-// Read-only: the Google Ads scaling to-do per Google store (OAK Media × Ascend SOP).
+// Read-only: the Google Ads scaling to-do per Google store (OAK Media × Ascend SOP). The numbers are kept; photos, the
+// Shopify status and what is excluded already are put on every answer (markScaling). Exclude: ./exclude/route.ts.
 // Every good answer is kept; when Windsor fails (owner, 14 Dec 2026: "Timeout connecting to server" left the page
 // empty) the last good answer is shown with its time and the error, never made-up numbers.
 // Opening the page (owner, 17 Dec 2026: it waited ~8.5 s on every open): the copy the hourly job built (max 70 minutes
@@ -23,18 +25,18 @@ export async function GET(req: NextRequest) {
     // without some store's Shopify sales or Google account: 55 minutes, so the next hourly job tries again (audit, 22 Dec 2026)
     const half = last?.result as { salesUnread?: string[]; googleUnread?: string[] } | null
     const keep = half?.salesUnread?.length || half?.googleUnread?.length ? 55 : 165
-    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < keep * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
+    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < keep * 60_000) return NextResponse.json({ ...(await markScaling(last.result as ScalingData)), saved_at: last.ran_at })
   }
   try {
     const data = await buildScaling()
     if (!data.error && data.stores.length) {
       await db.from("sync_status").upsert({ key: KEY, ran_at: new Date().toISOString(), ok: true, result: data }, { onConflict: "key" }).then(() => null, () => null)
     }
-    return NextResponse.json(data)
+    return NextResponse.json(await markScaling(data))
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e)
     const { data: last } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
-    if (last?.result) return NextResponse.json({ ...(last.result as object), error: undefined, stale: { at: last.ran_at, error } })
+    if (last?.result) return NextResponse.json({ ...(await markScaling(last.result as ScalingData)), error: undefined, stale: { at: last.ran_at, error } })
     return NextResponse.json({ stores: [], error }, { status: 200 })
   }
 }

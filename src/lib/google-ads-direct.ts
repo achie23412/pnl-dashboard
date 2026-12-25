@@ -1,9 +1,9 @@
 // Google Ads spend straight from the Google Ads API, without Windsor (Windsor's Basic plan serves a
 // cached copy that runs hours behind). Server only.
 //
-// READ ONLY. This file only sends reporting queries (GoogleAdsService.searchStream with a SELECT).
-// It never creates, changes, pauses or removes anything in the ad accounts, and there is no
-// "mutate" call anywhere in the dashboard. Do not add one here.
+// Everything here only READS: reporting queries (GoogleAdsService.searchStream with a SELECT). The one thing the dashboard
+// changes in Google Ads is excluding an Item ID, on the owner's click (Exclude on Google Ads Scaling, 25 Dec 2026):
+// google-exclude.ts sends it through googleMutate below. Don't use googleMutate for anything else.
 //
 // Setup. Google dropped developer tokens on 9 Sep 2026: access now comes from the Google Cloud project
 // (Google Ads API enabled, access level Explorer or higher) that owns the OAuth client.
@@ -121,22 +121,23 @@ export async function googleReadsToday(): Promise<number> {
 // One count at a time per server (review, 18 Dec 2026: reads in parallel each wrote the same "used + 1", so the counter
 // fell behind); a counter that can't be read is left alone instead of being reset to 1
 let countChain: Promise<unknown> = Promise.resolve()
-function countRead(spend: boolean): Promise<void> {
-  const run = countChain.then(() => countReadNow(spend))
+// n: a read is 1; a change counts every operation in it (Google's API limits page)
+function countRead(spend: boolean, n = 1): Promise<void> {
+  const run = countChain.then(() => countReadNow(spend, n))
   countChain = run.catch(() => null)
   return run
 }
-async function countReadNow(spend: boolean) {
+async function countReadNow(spend: boolean, n: number) {
   let used: number
   try {
     used = await googleReadsToday()
   } catch {
     return
   }
-  if (used >= HARD_CAP || (!spend && used >= PAGE_CAP)) {
+  if (used + n > HARD_CAP || (!spend && used + n > PAGE_CAP)) {
     throw new Error(`Google Ads API: ${used} of ${GOOGLE_DAILY_READS} reads used today${spend ? "" : ", the rest is kept for the live spend sync"}. Back at ${googleDayEnds()} (Amsterdam)`)
   }
-  await getServiceClient().from("sync_status").upsert({ key: READS_KEY, ran_at: new Date().toISOString(), ok: true, result: { day: googleDay(), count: used + 1 } }, { onConflict: "key" })
+  await getServiceClient().from("sync_status").upsert({ key: READS_KEY, ran_at: new Date().toISOString(), ok: true, result: { day: googleDay(), count: used + n } }, { onConflict: "key" })
 }
 const quotaError = () => new Error(`Google Ads API: Google's daily limit is used up, it answers again at ${amsTime(quotaUntil)} (Amsterdam). Google spend comes in through Windsor until then`)
 
@@ -180,8 +181,12 @@ type Result = { customer?: { timeZone?: string; currencyCode?: string }; segment
 
 // One read-only GAQL query for one ad account (searchStream returns every row in one answer)
 async function search(customerId: string, query: string, spend = false): Promise<Result[]> {
+  const json = await ask(customerId, "searchStream", { query }, { spend })
+  return (Array.isArray(json) ? json : [json]).flatMap((b: { results?: Result[] }) => b?.results || [])
+}
+async function ask(customerId: string, method: "searchStream" | "mutate", body: unknown, { spend = false, count = 1 } = {}): Promise<unknown> {
   if (Date.now() < quotaUntil) throw quotaError()
-  await countRead(spend)
+  await countRead(spend, count)
   const token = await accessToken()
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
   if (env("GOOGLE_ADS_DEVELOPER_TOKEN")) headers["developer-token"] = env("GOOGLE_ADS_DEVELOPER_TOKEN")
@@ -189,10 +194,10 @@ async function search(customerId: string, query: string, spend = false): Promise
   if (login) headers["login-customer-id"] = login
   let lastErr = ""
   for (const v of workingVersion ? [workingVersion] : VERSIONS()) {
-    const res = await fetch(`https://googleads.googleapis.com/${v}/customers/${customerId}/googleAds:searchStream`, {
+    const res = await fetch(`https://googleads.googleapis.com/${v}/customers/${customerId}/googleAds:${method}`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ query }),
+      body: JSON.stringify(body),
       cache: "no-store",
       signal: AbortSignal.timeout(20000),
     })
@@ -211,10 +216,17 @@ async function search(customerId: string, query: string, spend = false): Promise
       throw res.status === 429 ? new Error(text) : new AccountError(text) // 429 = too many reads, for all accounts
     }
     workingVersion = v
-    return (Array.isArray(json) ? json : [json]).flatMap((b: { results?: Result[] }) => b?.results || [])
+    return json
   }
   throw new Error(`Google Ads API: ${lastErr || "no version answered"}`)
 }
+
+// Only for google-exclude.ts (see the top of this file). Without partialFailure Google does every operation or none.
+export const googleRows = (customerId: string, query: string) => search(customerId, query) as Promise<unknown[]>
+export async function googleMutate(customerId: string, mutateOperations: unknown[], validateOnly: boolean): Promise<void> {
+  await ask(customerId, "mutate", { mutateOperations, validateOnly }, { count: mutateOperations.length })
+}
+export const googleAccountOf = (store: string): string | null => googleAccounts().find((a) => WINDSOR_ACCOUNT_MAP[a.name].store === store)?.id || null
 
 // Ad spend per STORE day, same shape and logic as Windsor's fetchGoogleAdsSpend: spend per hour in the
 // ad account's timezone, booked on the store's own calendar day. Amounts in EUR (another currency is refused).

@@ -762,14 +762,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/google-scaling": {
-    what: "What to do today in each Google store's ad account, following the OAK Media × Ascend scaling SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. The page only advises. You make every change in Google Ads yourself.",
+    what: "What to do today in each Google store's ad account, following the OAK Media × Ascend scaling SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Exclude and Draft work from this page; every other change you make in Google Ads yourself.",
     steps: [
       "Pick the store in the Store filter. The number after a store name is how many things to do there today.",
       "Read the tiles: Stage, Main budget (with the next step), On-target days, Spend / day and CPC (3 days). A red CPC is above the $1.50 limit.",
       "Read Do this today. DO means make this change. CHECK means something is wrong (for example tracking or CPC). WAIT means leave it alone. OK means nothing to do.",
       "Check Where you are in the SOP. The blue box is your current step. A red box at step 1 means tracking is not confirmed. Click Video ▶ to watch how a step is done.",
       "Look at Last 14 days. Each day shows budget, spend, clicks, CPC, conversions, revenue, ROAS and On target (ROAS 2.5 or more).",
-      "Exclude: click Copy … Item IDs and paste them in the asset group in Google Ads. Click How to exclude for the steps.",
+      "Exclude: tick products, or use the buttons on the row. Exclude stops the ads of that one size or colour in Google Ads; it stays for sale. Draft takes the whole product offline in Shopify (one feed change). Both ask first.",
       "Check Optimise first and Re-check exclusions. Remove the exclusion of a product in Re-check if it is excluded.",
       "Winners: when the badge says Ready for a winner campaign, copy the Item IDs into the winner campaign.",
       "Brand search: when it says Ready, click Copy brand search prompt and paste it into Claude.",
@@ -788,7 +788,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
-      "This page changes nothing in Google Ads. Every change is yours to make.",
+      "Only Exclude changes something in Google Ads, after your yes. To put an Item ID back, remove the exclusion in Google Ads (How to exclude has the steps).",
+      "What is excluded in Google Ads or offline in Shopify leaves the Exclude list by itself. An exclusion you made in Google Ads yourself is seen within 3 hours.",
       "The ad accounts run in EUR. The SOP's dollar amounts are converted at today's ECB rate.",
       "ROAS here is Shopify revenue ÷ Google spend, the same as the Daily Report. Today never counts as a full day.",
       "Google conversions come in late. ROAS of the last 1–2 days can still go up. That's why you check exclusions every day but exclude every 2 days.",
@@ -815,7 +816,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/google-scaling-3.jpg",
         caption: "Google Ads Scaling, products to exclude.",
-        marks: [{ n: 6, x: 86.6, y: 9.4 }, { n: 7, x: 27.7, y: 51.2 }],
+        marks: [{ n: 6, x: 86, y: 43.7 }, { n: 7, x: 27.7, y: 80.2 }],
       },
       {
         src: "/guides/google-scaling-4.jpg",

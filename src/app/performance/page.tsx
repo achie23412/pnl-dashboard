@@ -2,13 +2,14 @@
 // Product Performance: our own version of Adgain's Dashboard page (owner, 22 Dec 2026: "make our own adgain page same exact
 // functions and all per store and add our ber in"). One Google store at a time. The counting is in lib/performance.ts.
 // Draft and Take offline go through Product Actions' own step (/api/product-actions/apply): feed limit, then read back
-// from Shopify. The dashboard only reads Google Ads, so Adgain's "exclude" isn't here.
+// from Shopify. Excluding in Google Ads is on Google Ads Scaling (25 Dec 2026).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { FloatingMenu } from "@/components/FloatingMenu"
 import { DatePicker } from "@/components/DatePicker"
 import { SelectionBar } from "@/components/Section"
+import { ConfirmLine } from "@/components/ConfirmLine"
 import { Chevron, PickBox, PickLine, SlidingTabs } from "@/components/motion"
 import { ProductLink } from "@/components/ProductLink"
 import { ZoomThumb } from "@/components/PhotoZoom"
@@ -255,7 +256,7 @@ export default function PerformancePage() {
                   onClick={() => setAsk({ at: "bar", text: `Set ${toDraft.length} product${toDraft.length === 1 ? "" : "s"} of ${storeLabel(store)} to draft in Shopify? They go offline and stay a draft. Each one is a feed change.`, yes: `Yes, draft ${toDraft.length}`, go: draft })}>Draft {toDraft.length}</Button>
               )}
             </SelectionBar>
-            {ask?.at === "bar" && <Confirm {...ask} no={() => setAsk(null)} />}
+            {ask?.at === "bar" && <ConfirmLine {...ask} no={() => setAsk(null)} />}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] table-tight whitespace-nowrap">
@@ -295,7 +296,7 @@ export default function PerformancePage() {
                     {open === r.key && (
                       <tr style={ROW_BORDER}>
                         <td colSpan={cols.length + 1} style={{ background: "rgba(255,255,255,0.025)", padding: "10px 16px 14px" }}>
-                          <SizeTable got={sizes[r.key]} row={r} money={money} off={!!working} ask={ask?.at === r.key && <Confirm {...ask} no={() => setAsk(null)} />}
+                          <SizeTable got={sizes[r.key]} row={r} money={money} off={!!working} ask={ask?.at === r.key && <ConfirmLine {...ask} no={() => setAsk(null)} />}
                             take={(v) => setAsk({ at: r.key, text: `Take ${v.title} of ${r.title} offline in Shopify? It shows as sold out. When nothing else is on sale, the whole product goes to draft. It is one feed change.`, yes: "Yes, take it offline", go: () => offline(r, v) })} />
                         </td>
                       </tr>
@@ -334,16 +335,6 @@ function Trend({ r }: { r: PerfRow }) {
       <polyline points={pts.map(([x, n]) => `${x},${y(n)}`).join(" ")} fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={pts[pts.length - 1][0]} cy={y(last)} r="2.4" fill={color} />
     </svg>
-  )
-}
-
-function Confirm({ text, yes, go, no }: { text: string; yes: string; go: () => Promise<void>; no: () => void }) {
-  return (
-    <div className="callout mb-3 flex flex-wrap items-center gap-2 text-[12.5px] whitespace-normal" role="alert">
-      <span className="flex-1 min-w-[200px]">{text}</span>
-      <Button size="sm" variant="danger" onClick={() => void go()}>{yes}</Button>
-      <Button size="sm" onClick={no}>Cancel</Button>
-    </div>
   )
 }
 

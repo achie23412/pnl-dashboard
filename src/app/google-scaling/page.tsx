@@ -1,15 +1,20 @@
 "use client"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
-import { More } from "@/components/Section"
+import { More, SelectionBar } from "@/components/Section"
+import { ConfirmLine } from "@/components/ConfirmLine"
+import { PickBox } from "@/components/motion"
+import { ZoomThumb } from "@/components/PhotoZoom"
 import type { ScalingData, StoreScaling, ProductRow, Level } from "@/lib/google-scaling"
+import type { ExcludeAnswer } from "@/lib/google-exclude"
 import { useLiveReload } from "@/lib/live"
 
-// The OAK Media × Ascend "Scaling a Google Ads Account" SOP, per Google store.
-// Read-only: it tells you what to do; you make every change in Google Ads yourself.
+// The OAK Media × Ascend "Scaling a Google Ads Account" SOP, per Google store. It tells you what to do. Two buttons in the
+// Exclude list change something, after your yes (owner, 25 Dec 2026: "exclude/ draft button"): Exclude in Google Ads and
+// Draft in Shopify. Every other change you make in Google Ads yourself.
 
 const STEPS = [
   { n: 1, title: "Tracking", text: "WeTracked purchase is the main conversion. Check it with a 99% test order", video: "https://www.loom.com/share/3b1d687d0a47478f876ffec38844941d" },
@@ -92,45 +97,193 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   )
 }
 
-function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: boolean }) {
+type RowTools = {
+  picked: Set<string>; pick: (ids: string[], on: boolean) => void
+  buttons: (p: ProductRow) => React.ReactNode; under: (p: ProductRow) => React.ReactNode // under = the question or the answer of this row
+}
+
+function ProductTable({ rows, conv14 = false, tools }: { rows: ProductRow[]; conv14?: boolean; tools?: RowTools }) {
+  const cols = 9 + (conv14 ? 1 : 0) + (tools ? 1 : 0)
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-[12.5px]">
+      <table className="w-full text-[12.5px] table-tight">
         <thead>
-          <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-            <th className={`${TH} text-left`}>Product · Item ID</th>
+          <tr className="whitespace-nowrap" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <th className={`${TH} text-left`}>
+              <span className="inline-flex items-center gap-2.5">
+                {tools && <PickBox label="Tick every product in this list" on={rows.every((p) => tools.picked.has(p.itemId))} mixed={rows.some((p) => tools.picked.has(p.itemId))} onChange={(on) => tools.pick(rows.map((p) => p.itemId), on)} />}
+                Product · Item ID
+              </span>
+            </th>
             <th className={`${TH} text-right`}>Spend 30d</th>
             <th className={`${TH} text-right`}>ROAS 30d</th>
-            <th className={`${TH} text-right`}>CPC</th>
-            <th className={`${TH} text-right`}>Spend 7d</th>
+            <th className={`${TH} text-right`}>ROAS 14d</th>
             <th className={`${TH} text-right`}>ROAS 7d</th>
-            {show14 && <th className={`${TH} text-right`}>ROAS 14d</th>}
-            {show14 && <th className={`${TH} text-right`}>Conv. 14d</th>}
+            <th className={`${TH} text-right`}>Spend 7d</th>
+            <th className={`${TH} text-right`}>CPC</th>
+            {conv14 && <th className={`${TH} text-right`}>Conv. 14d</th>}
             <th className={`${TH} text-right`} title="Units sold in Shopify in the last 30 days (whole product, all sizes and colours)">Shopify 30d</th>
             <th className={`${TH} text-left`}>Why</th>
+            {tools && <th className={TH} aria-label="Exclude or draft" />}
           </tr>
         </thead>
         <tbody>
-          {rows.map((p) => (
-            <tr key={p.itemId} className="row-hover" style={ROW_BORDER}>
-              <td className={TD} style={{ color: "var(--text)", maxWidth: 360 }}>
-                <div className="truncate" title={p.title}>{p.title}</div>
-                <div className="font-mono text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
-              </td>
-              <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend30)}</td>
-              <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas30) }}>{x(p.roas30)}</td>
-              <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.cpc30)}</td>
-              <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend7)}</td>
-              <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas7) }}>{x(p.roas7)}</td>
-              {show14 && <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas14) }}>{x(p.roas14)}</td>}
-              {show14 && <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{Math.round(p.conv14)}</td>}
-              <td className={`${TD} text-right tabular-nums`} style={{ color: p.shopifyUnits30 === 0 ? "var(--red)" : "var(--text-muted)" }}>{p.shopifyUnits30 ?? "—"}</td>
-              <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.reason}</td>
-            </tr>
-          ))}
+          {rows.map((p) => {
+            const under = tools?.under(p)
+            return (
+              <Fragment key={p.itemId}>
+                <tr className="row-hover" style={ROW_BORDER}>
+                  <td className={TD} style={{ color: "var(--text)" }}>
+                    <div className="flex items-center gap-2.5">
+                      {tools && <PickBox label={`Tick ${p.title}`} on={tools.picked.has(p.itemId)} onChange={(on) => tools.pick([p.itemId], on)} />}
+                      <ZoomThumb images={p.image ? [p.image] : null} title={p.title} size="w-11 h-11" />
+                      <div className="min-w-0 w-[170px] sm:w-[250px]">
+                        <div className="truncate" title={p.title}>{p.title}</div>
+                        <div className="font-mono text-[10.5px] truncate" style={{ color: "var(--text-dim)" }} title={p.itemId}>{p.itemId}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend30)}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas30) }}>{x(p.roas30)}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas14) }} title={p.roas14 == null ? "No ad spend in the last 14 days" : `${eur(p.spend14)} spent in the last 14 days`}>{x(p.roas14)}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas7) }}>{x(p.roas7)}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend7)}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.cpc30)}</td>
+                  {conv14 && <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{Math.round(p.conv14)}</td>}
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.shopifyUnits30 === 0 ? "var(--red)" : "var(--text-muted)" }}>{p.shopifyUnits30 ?? "—"}</td>
+                  <td className={`${TD} text-[11.5px] min-w-[150px]`} style={{ color: "var(--text-muted)" }}>{p.reason}</td>
+                  {tools && <td className={`${TD} text-right whitespace-nowrap`}>{tools.buttons(p)}</td>}
+                </tr>
+                {under && <tr><td colSpan={cols} style={{ padding: "0 16px" }}>{under}</td></tr>}
+              </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </div>
+  )
+}
+
+const MAX_DRAFTS = 50 // Drafting SOP: at most 50 drafts per store per day
+type Outcome = { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
+type Ask = { at: string; text: string; yes: string; go: () => Promise<void> } // at = "bar" or the row's Item ID
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+async function send<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  const j = await r.json().catch(() => null)
+  if (!r.ok || !j || j.error) throw new Error(j?.error || `the server answered ${r.status}`)
+  return j as T
+}
+
+// The Exclude list with its two buttons. Exclude = that one Item ID (a size or colour) gets no ads any more in Google Ads;
+// Draft = the whole product offline in Shopify, through Product Actions' own step (feed limit, then read back).
+function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"] }) {
+  const rows = s.exclude
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const [working, setWorking] = useState<string | null>(null)
+  const [done, setDone] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null)
+  const [state, setState] = useState<Record<string, string>>({}) // Item ID → what happened, until the list is read again
+  const pick = (ids: string[], on: boolean) => { setAsk(null); setPicked((old) => { const n = new Set(old); ids.forEach((k) => (on ? n.add(k) : n.delete(k))); return n }) }
+  const open = rows.filter((p) => !state[p.itemId])
+  const ticked = open.filter((p) => picked.has(p.itemId))
+  const products = (list: ProductRow[]) => Array.from(new Map(list.map((p) => [p.productId, p])).values())
+  const toDraft = products(ticked)
+
+  const exclude = async (list: ProductRow[]) => {
+    setAsk(null); setDone(null); setWorking(`Excluding ${list.length} in Google Ads…`)
+    try {
+      const r = await send<ExcludeAnswer>("/api/google-scaling/exclude", { store: s.store, items: list.map((p) => p.itemId) })
+      setState((o) => ({ ...o, ...Object.fromEntries(r.done.map((id) => [id, "Excluded"])) }))
+      pick(r.done, false)
+      setDone({ tone: r.left.length || r.note ? "warning" : "success", text: [
+        r.done.length && `${r.done.length} excluded in Google Ads${r.campaigns.length ? ` (${r.campaigns.join(", ")})` : ", they already were"}.`,
+        r.left.length && `${r.left.length} not excluded yet when read back: check in Google Ads.`, r.note,
+      ].filter(Boolean).join(" ") })
+    } catch (e) { setDone({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    setWorking(null)
+  }
+  const draft = async (list: ProductRow[]) => {
+    setAsk(null); setDone(null)
+    const out: Outcome[] = []
+    for (let i = 0; i < list.length; i += 5) { // five at a time, so the page can say how far it is
+      setWorking(list.length > 1 ? `Drafting ${Math.min(i + 5, list.length)} of ${list.length}…` : "Drafting…")
+      const part = list.slice(i, i + 5).map((p) => ({ id: p.productId, kind: "draft", store: s.store, product: p.title, product_ids: [p.productId], rule: "drafted by hand on Google Ads Scaling" }))
+      try { out.push(...(await send<{ results: Outcome[] }>("/api/product-actions/apply", { items: part })).results) }
+      catch (e) { out.push(...part.map((x) => ({ id: x.id, ok: false, status: "failed" as const, msg: e instanceof Error ? e.message : String(e) }))) }
+    }
+    const of = (status: Outcome["status"]) => out.filter((x) => x.status === status)
+    const ok = of("applied"), wait = of("queued"), bad = of("failed")
+    const items = (r: Outcome[]) => rows.filter((p) => r.some((x) => x.id === p.productId)).map((p) => p.itemId)
+    setState((o) => ({ ...o, ...Object.fromEntries([...items(ok).map((id) => [id, "Draft"]), ...items(wait).map((id) => [id, "Draft waits"])]) }))
+    pick(items([...ok, ...wait]), false)
+    setDone({ tone: bad.length ? (ok.length ? "warning" : "error") : "success", text: [ok.length && `${ok.length} drafted in Shopify.`, wait.length && `${wait.length} waiting: today's feed changes are used up, they go when there is room.`, bad.length && `${bad.length} not drafted: ${bad[0].msg}`].filter(Boolean).join(" ") })
+    setWorking(null)
+  }
+
+  const askExclude = (at: string, list: ProductRow[]) => setAsk({ at, yes: `Yes, exclude ${list.length}`, go: () => exclude(list),
+    text: `Exclude ${list.length === 1 ? `this Item ID of "${list[0].title}"` : `${list.length} Item IDs`} in Google Ads? ${list.length === 1 ? "It gets" : "They get"} no ads any more in the running Performance Max campaign of ${s.store}. ${list.length === 1 ? "It stays" : "They stay"} for sale in the store, and it is no feed change.` })
+  const askDraft = (at: string, list: ProductRow[]) => {
+    const sold = list.filter((p) => (p.shopifyUnits30 || 0) > 0), one = list.length === 1 ? list[0] : null
+    setAsk({ at, yes: `Yes, draft ${list.length}`, go: () => draft(list), text: [
+      one ? `Set "${one.title}" to draft in Shopify? The whole product goes offline${one.variants && one.variants > 1 ? `, all ${one.variants} sizes and colours` : ""}. It is one feed change.`
+        : `Set ${list.length} products of ${s.store} to draft in Shopify? They go offline with all their sizes and colours. Each one is a feed change.`,
+      sold.length && `${one ? `It sold ${sold[0].shopifyUnits30}` : `${sold.length} of them still sold`} in the last 30 days. Kevin's rule for products that still sell: change the price first, don't draft.`,
+    ].filter(Boolean).join(" ") })
+  }
+
+  const off = s.excludeOff
+  const gone = off && [off.excluded && `${off.excluded} excluded in Google Ads`, off.offline && `${off.offline} not live in Shopify`].filter(Boolean).join(", ")
+  return (
+    <Panel
+      title={`Exclude (${rows.length})`}
+      sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS below 1.8 · CPC above €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS is 2.5 or more · 0 Shopify sales · last 30 full days · check every day, exclude every 2 days`}
+      right={rows.length > 0 ? <CopyButton text={rows.map((p) => p.itemId).join("\n")} label={`Copy ${rows.length} Item IDs`} /> : undefined}
+      pad={false}
+    >
+      {/* The steps: the same folded "How …" link as every other block (owner, 17 Dec 2026: one format) */}
+      <More label="How to exclude" className="px-4 pb-3">
+        <p><b>Exclude</b> stops the ads of that one size or colour in Google Ads. It stays for sale in the store. <b>Draft</b> takes the whole product offline in Shopify and is one feed change. What is excluded or offline already leaves this list by itself.</p>
+        <p>By hand in Google Ads, also to put one back:</p>
+        <ol className="list-decimal list-inside space-y-1">
+          <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
+          <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
+          <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
+          <li>One product: double-click the Item ID → copy → Listing groups → add Item ID → Exclude → Save.</li>
+          <li>Many products: open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
+          <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
+        </ol>
+      </More>
+      <div style={{ padding: "0 var(--space-card)" }}>
+        {done && <Notice tone={done.tone}>{done.text}</Notice>}
+        {!!s.unmarked?.length && rows.length > 0 && <Notice tone="warning">{s.unmarked.join(" and ")} didn&apos;t answer just now, so {s.unmarked.includes("Shopify") ? "photos are missing and " : ""}this list can still show products that are off already.</Notice>}
+        {rows.length > 0 && (
+          <SelectionBar count={ticked.length} left={<>
+            <Button size="sm" onClick={() => pick(open.map((p) => p.itemId), true)}>Select all {open.length}</Button>
+            {ticked.length > 0 && <Button size="sm" variant="ghost" onClick={() => pick(rows.map((p) => p.itemId), false)}>Clear</Button>}
+          </>}>
+            {working ? <span style={{ color: "#cfe6ff" }}>{working}</span> : <>
+              <Button size="sm" variant="primary" disabled={!ticked.length} title="No ads any more for the ticked Item IDs; they stay for sale" onClick={() => askExclude("bar", ticked)}>Exclude {ticked.length}</Button>
+              <Button size="sm" variant="danger" disabled={!toDraft.length || toDraft.length > MAX_DRAFTS} title={toDraft.length > MAX_DRAFTS ? `At most ${MAX_DRAFTS} drafts per store per day (Drafting SOP)` : "The whole product offline in Shopify"} onClick={() => askDraft("bar", toDraft)}>Draft {plural(toDraft.length, "product")}</Button>
+            </>}
+          </SelectionBar>
+        )}
+        {ask?.at === "bar" && <ConfirmLine {...ask} no={() => setAsk(null)} />}
+      </div>
+      {rows.length ? (
+        <ProductTable rows={rows} tools={{
+          picked, pick,
+          buttons: (p) => state[p.itemId] ? <Badge tone="grey">{state[p.itemId]}</Badge> : (
+            <span className="inline-flex gap-1.5">
+              <Button size="sm" disabled={!!working} title="No ads any more for this size or colour; it stays for sale" onClick={() => askExclude(p.itemId, [p])}>Exclude</Button>
+              <Button size="sm" variant="danger" disabled={!!working} title="The whole product offline in Shopify" onClick={() => askDraft(p.itemId, [p])}>Draft</Button>
+            </span>
+          ),
+          under: (p) => ask?.at === p.itemId && <ConfirmLine {...ask} no={() => setAsk(null)} />,
+        }} />
+      ) : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to exclude right now.</div>}
+      {gone && <div className="px-4 py-3 text-[12px]" style={{ color: "var(--text-dim)" }}>Left out: {gone}.</div>}
+    </Panel>
   )
 }
 
@@ -139,7 +292,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
   return (
     <div className="space-y-4">
       {/* 1. What to do today */}
-      <Panel title="Do this today" sub={`${s.store} · ${s.stage} · you make every change yourself in Google Ads`}>
+      <Panel title="Do this today" sub={`${s.store} · ${s.stage} · Exclude and Draft work from this page, the rest you change in Google Ads`}>
         <div>
           {s.actions.map((a, i) => (
             <div key={i} className="flex items-start gap-3 py-2.5" style={i ? ROW_BORDER : undefined} title={a.rule}>
@@ -245,26 +398,8 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
         </div>
       </Panel>
 
-      {/* 5. Exclude */}
-      <Panel
-        title={`Exclude (${s.exclude.length})`}
-        sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS below 1.8 · CPC above €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS is 2.5 or more · 0 Shopify sales · last 30 full days · check every day, exclude every 2 days`}
-        right={s.exclude.length > 0 ? <CopyButton text={s.exclude.map((p) => p.itemId).join("\n")} label={`Copy ${s.exclude.length} Item IDs`} /> : undefined}
-        pad={false}
-      >
-        {/* The steps: the same folded "How …" link as every other block (owner, 17 Dec 2026: one format) */}
-        <More label="How to exclude" className="px-4 pb-3">
-          <ol className="list-decimal list-inside space-y-1">
-            <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
-            <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
-            <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
-            <li>One product: double-click the Item ID → copy → Listing groups → add Item ID → Exclude → Save.</li>
-            <li>Many products: open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
-            <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
-          </ol>
-        </More>
-        {s.exclude.length ? <ProductTable rows={s.exclude} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to exclude right now.</div>}
-      </Panel>
+      {/* 5. Exclude; a new store starts without ticks */}
+      <ExcludePanel key={s.store} s={s} th={th} />
 
       {/* 5b. Optimise */}
       {s.optimise.length > 0 && (
@@ -290,7 +425,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
         }
         pad={false}
       >
-        {s.winners.length ? <ProductTable rows={s.winners} show14 /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No product has ROAS 2.2 or more with 3+ conversions over 14 days yet.</div>}
+        {s.winners.length ? <ProductTable rows={s.winners} conv14 /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No product has ROAS 2.2 or more with 3+ conversions over 14 days yet.</div>}
       </Panel>
 
       {/* 8. Brand search */}
@@ -348,7 +483,7 @@ export default function GoogleScalingPage() {
     <PageShell
       title="Google Ads Scaling"
       breadcrumb="Front End → Google Ads Scaling"
-      description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. This page changes nothing. You make every change in Google Ads yourself."
+      description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. Exclude and Draft work from this page; every other change you make in Google Ads yourself."
       stats={s ? [
         { label: "Stage", value: s.stage || "—", sub: s.stageStep ? `SOP step ${s.stageStep} of 8` : undefined },
         { label: "Main budget", value: s.main?.budget != null ? `€${Math.round(s.main.budget)}/day` : "—", sub: s.main?.nextBudget ? `Next step: €${s.main.nextBudget}` : undefined },

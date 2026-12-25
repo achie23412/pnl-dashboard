@@ -1,6 +1,7 @@
 // Google Ads Scaling: the OAK Media × Ascend SOP turned into a per-store to-do list.
 // Read-only: pulls Google Ads data from the Google Ads API (Windsor as fallback) (campaign and product level), Shopify
-// orders/sales and GMC status, and says what to do today. It never changes Google Ads.
+// orders/sales and GMC status, and says what to do today. It never changes Google Ads: the page's Exclude button does,
+// through google-exclude.ts.
 // Spend, revenue and ROAS per day are the dashboard's numbers (Daily Report / Main Hub): Shopify revenue ÷
 // Google spend on the store's own calendar day, EUR at each day's ECB rate. The ROAS rules use those.
 //
@@ -41,6 +42,7 @@ import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
 import { unitsIn30Days, type StatsRead } from "./product-stats"
+import { excludeAction, NOTHING_TODAY } from "./scaling-marks"
 import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
@@ -80,6 +82,10 @@ export interface ProductRow {
   spendLast3: number
   shopifyUnits30: number | null
   reason: string
+  // Put on when the page opens (scaling-marks.ts), not kept with the numbers; null = Shopify didn't answer
+  image?: string | null
+  status?: string | null // of the whole product: active, draft, archived, deleted
+  variants?: number | null // how many sizes and colours the product has
 }
 // Calendar day in a timezone (the store's own day, same as daily_revenue / daily_spend)
 const dayInTz = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
@@ -106,6 +112,8 @@ export interface StoreScaling {
   winners: ProductRow[]
   winnerReady: boolean
   brandReady: boolean
+  excludeOff?: { excluded: number; offline: number } // left out of the Exclude list: excluded in Google Ads, not live in Shopify
+  unmarked?: string[] // "Shopify", "Google Ads": not read just now, so photos or what is off already are missing
 }
 export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[]; googleUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for; googleUnread: stores whose Google Ads account wasn't read
 
@@ -512,7 +520,7 @@ export async function buildScaling(): Promise<ScalingData> {
       actions.push({ level: "warn", title: "Shopify sales not read", detail: "The rule \"0 Shopify sales → exclude\" is off for this store until they are. The page tries again within the hour.", rule: "Never advise on half the sales" })
     }
     if (exclude.length) {
-      actions.push({ level: "do", title: `Exclude ${exclude.length} product item(s)`, detail: `They waste spend under the SOP rules (list below, with a button to copy the Item IDs for bulk add). Check daily, exclude every 2 days: Google's conversions land late.`, rule: "SOP 5: $25 + ROAS < 1.8 · CPC > $1.50 after $5 · 0 Shopify sales" })
+      actions.push(excludeAction(exclude.length))
     }
     if (recheck.length) {
       actions.push({ level: "do", title: `Re-check ${recheck.length} item(s) that may be excluded`, detail: "These had sales and are above target over 30 days but got no spend in the last 3 days. If they're on your excluded list, remove the exclusion and let them run again.", rule: "SOP 6: re-check exclusions daily" })
@@ -528,7 +536,7 @@ export async function buildScaling(): Promise<ScalingData> {
       actions.push({ level: "do", title: "Launch brand search", detail: `You average €${Math.round(avgSpend7)}/day over 7 days (≥ $${SOP.brandSpendUsd} ≈ €${th.brandSpend}). Build the ad group with the prompt at the bottom of this page.`, rule: "SOP 8: Google-only stores from ~$400/day" })
     }
     if (!actions.some((a) => a.level === "do" || a.level === "warn")) {
-      actions.push({ level: "ok", title: "Nothing to change today", detail: "No scaling step, roll-back or exclusion is due. Check again tomorrow.", rule: "SOP 4–6: check daily" })
+      actions.push(NOTHING_TODAY)
     }
     const order: Record<Level, number> = { warn: 0, do: 1, wait: 2, ok: 3 }
     actions.sort((a, b) => order[a.level] - order[b.level])
