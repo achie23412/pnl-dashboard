@@ -16,6 +16,7 @@ import { normLink } from "@/lib/opportunity-links"
 import { loadQuotes, quoteKey } from "@/lib/product-quotes"
 import { addToQuoteSheet, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
 import { selectAll } from "@/lib/opportunity-db"
+import { isKeyError, KEY_REFUSED } from "@/lib/claude-key"
 
 export const RUN_KEY = "pipeline-run"
 const ROUND_MS = 110_000 // a round stops starting new listings after this: writing (~60 s) + approving with the draft (~30 s)
@@ -81,6 +82,31 @@ export const isStalled = (r: PipelineRun | null) =>
 // The page was closed while it was still planning: what was planned (approved and sent to the importer) is worked on
 export const isAbandonedPlan = (r: PipelineRun | null) =>
   !!r && r.phase === "planning" && Date.now() - Date.parse(r.heartbeat || r.started_at) > 15 * 60_000
+
+// The failed listings of a finished run go back in the queue; doItem writes each one again on its own listing, so none is
+// made twice. Listings of the same stores that failed on the Claude key outside the run (Add a batch, the Product
+// Importer) go with them. One that was rejected or deleted since stays away. How many = 0: nothing left to write again.
+export async function retryFailed(r: PipelineRun): Promise<number> {
+  const jobs = await selectAll<{ id: number; store: string; source_url: string; status: string; error: string | null }>(db(), "listing_jobs", "id,store,source_url,status,error", (q) => q.in("store", r.stores), "id")
+  const byId = new Map(jobs.map((j) => [j.id, j]))
+  r.items = r.items.filter((i) => i.state !== "error" || !i.job_id || (byId.has(i.job_id) && byId.get(i.job_id)!.status !== "rejected"))
+  // A listing read from another store's link meanwhile: the run looks it up by its link, so by the new one
+  for (const i of r.items) if (i.state === "error" && i.job_id) i.url = byId.get(i.job_id)!.source_url
+  const have = new Set(r.items.map((i) => `${i.store}|${normLink(i.url)}`))
+  for (const j of jobs) {
+    if (j.status !== "error" || have.has(`${j.store}|${normLink(j.source_url)}`) || !(isKeyError(j.error) || j.error === KEY_REFUSED)) continue
+    r.items.push({ opp_id: -j.id, store: j.store, url: j.source_url, title: "", job_id: j.id, state: "error" }) // -id: its idea isn't known here
+  }
+  const failed = r.items.filter((i) => i.state === "error")
+  if (!failed.length) { await saveRun(r); return 0 }
+  for (const i of failed) { i.state = "waiting"; delete i.note }
+  r.phase = "working"
+  r.active_round = null
+  delete r.finished_at
+  r.heartbeat = now()
+  await saveRun(r)
+  return failed.length
+}
 
 type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null }
 

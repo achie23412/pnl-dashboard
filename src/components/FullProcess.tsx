@@ -175,12 +175,25 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
     load()
   }
 
+  const retry = async () => {
+    setErr(null)
+    setChecking(true)
+    await post({ action: "retry" }).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+    setChecking(false)
+    load()
+  }
   const stop = async () => { await post({ action: "stop" }).catch((e) => setErr(String(e))); load() }
 
   const count = (st: string, s: ItemState[]) => (run?.items || []).filter((i) => i.store === st && s.includes(i.state)).length
   const problems = (run?.items || []).filter((i) => i.state === "error" || i.state === "needs_check" || i.state === "approved")
+  // The same reason 4 times or more = one line with how many per store
+  const sameNote = new Map<string, Item[]>()
+  for (const i of problems) { const k = `${i.state}|${i.note || i.state}`; sameNote.set(k, [...(sameNote.get(k) || []), i]) }
+  const groups = Array.from(sameNote.values()).filter((g) => g.length >= 4).sort((a, b) => b.length - a.length)
+  const single = problems.filter((i) => !groups.some((g) => g.includes(i)))
+  const failed = problems.filter((i) => i.state === "error").length
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
-  const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
+  const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < (failed ? 7 * 24 : 24) * 3_600_000)) // failed ones can be tried again for a week
 
   return (
     <div ref={box0} className="glass rounded-2xl mb-4 scroll-mt-4" style={{ padding: "14px var(--space-card)" }}>
@@ -235,12 +248,13 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           : run.phase === "working" ? { tone: "#64b5ff", tag: "Running", text: `${made} of ${total} drafts made, ${left} still being written and checked (${perStore}). It runs on the server: you can close this page.` }
           : run.phase === "stopped" ? { tone: "#98989d", tag: "Stopped", text: `Stopped at ${at(run.finished_at)}: ${made} drafts made. The rest stays on the Product Importer.` }
           : made > 0 ? { tone: "#30d158", tag: "Done", text: `Finished at ${at(run.finished_at)}: ${made} new Shopify draft${made === 1 ? "" : "s"} made (${perStore})${look ? `, ${look} need a look (below)` : ""}.${run.sheet?.added ? ` ${run.sheet.added} put in USAdrop's quote sheet.` : ""} Next: Put live in the store cards below, 10 a day.` }
-          : { tone: "#ff9f0a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
+          : { tone: "#ff9f0a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made${groups[0]?.[0].state === "error" ? `: ${groups[0].length} of ${total} failed because ${(groups[0][0].note || "of an error").replace(/\.$/, "")}.` : ": see each store below."}${total ? "" : " Run it again to make new products."}` }
         return (
           <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
             <div className="callout flex flex-wrap items-start gap-3 mb-2">
               <span className="px-2 py-[2px] rounded-full text-[11.5px] font-medium whitespace-nowrap" style={{ background: `${s.tone}26`, color: s.tone }}>{s.tag}</span>
               <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#ff9f0a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
+              {!active && !planning && failed > 0 && <Button size="sm" variant="primary" onClick={retry} disabled={checking} title="Writes the failed listings again and makes their Shopify drafts. Nothing goes live.">{checking ? "Checking…" : `Try the ${failed} failed again`}</Button>}
               {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Hide result</button>}
             </div>
             <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))" }}>
@@ -257,7 +271,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                       : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
                       : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
                       : <>
-                        <div className="text-[18px] font-bold" style={{ color: doneStore ? (short ? "#ff9f0a" : "#30d158") : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? (short ? `, ${p.wanted} wanted` : ": done") : ""}</span></div>
+                        <div className="text-[18px] font-bold" style={{ color: doneStore ? (short || d < n ? "#ff9f0a" : "#30d158") : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? (short ? `, ${p.wanted} wanted` : d < n ? "" : ": done") : ""}</span></div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                           {([[p.waiting || 0, "were already waiting"], [count(st, ["writing"]), "being written"], [count(st, ["waiting"]), "in the queue"], [count(st, ["needs_check"]), "to check", "#ff9f0a"], [count(st, ["approved"]), "approved, no draft yet", "#facc15"], [count(st, ["error"]), "failed", "#ff453a"]] as [number, string, string?][])
                             .filter(([k]) => k).map(([k, text, color], x) => <span key={text}>{x ? " · " : ""}<span style={color ? { color } : undefined}>{k} {text}</span></span>)}
@@ -271,7 +285,10 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           {problems.length > 0 && (
             <FoldLine plain className="mt-2" color="#ff9f0a" title={`${problems.length} need${problems.length === 1 ? "s" : ""} a look`}>
               <div className="mt-1 space-y-0.5 text-[12px]">
-                {problems.map((i) => (
+                {groups.map((g) => (
+                  <div key={`${g[0].state}|${g[0].note}`}><span style={{ color: "var(--text-dim)" }}>{run.stores.map((st) => [st, g.filter((i) => i.store === st).length] as const).filter(([, k]) => k).map(([st, k]) => `${storeLabel(st)} ${k}`).join(" · ")}: </span><span style={{ color: g[0].state === "error" ? "#ff453a" : "#facc15" }}>{g[0].note || g[0].state}</span></div>
+                ))}
+                {single.map((i) => (
                   <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#ff453a" : "#facc15" }}>{i.note || i.state}</span>
                     {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#64b5ff" }}>open →</a>}</div>
                 ))}

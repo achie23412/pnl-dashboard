@@ -5,6 +5,7 @@ import {
   WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, findLostDraft, linkSourcePhotos, DraftRefused, listingHtml, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
+import { plainClaudeError } from "@/lib/claude-key"
 import { linksOf, normLink } from "@/lib/opportunity-links"
 import { addHistory, selectAll, setStatus } from "@/lib/opportunity-db"
 import { checkListing, isReady } from "@/lib/gmc-check"
@@ -423,7 +424,7 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
       .single()
     return data
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
+    const message = plainClaudeError(e instanceof Error ? e.message : String(e))
     const { data } = await db
       .from("listing_jobs")
       .update({ status: "error", error: message, updated_at: new Date().toISOString() })

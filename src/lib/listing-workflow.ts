@@ -53,6 +53,7 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
   // Plain words for the usual failures (16 Dec 2026: "The store returned 402" on timothyhenry-california.com, a store
   // Shopify had closed). A closed or emptied store gets the same product from live stores under the error.
   if (res.status === 402) throw new Error(`${STORE_CLOSED}: Shopify shows "This store is currently unavailable" (402), so this product can't be read from it.`)
+  if (res.status === 401) throw new Error(`${STORE_CLOSED}: it is behind a password page (401), so this product can't be read from it.`) // covert-club.com, 25 Dec 2026
   if (res.status === 404) throw new Error(`${PRODUCT_GONE}: the store no longer has this product (404).`)
   if (res.status === 429 || res.status === 430) throw new Error(`The store is limiting requests right now (${res.status}). Click Retry in a minute.`)
   if (!res.ok) throw new Error(`The store returned ${res.status} for the product data.`)
@@ -85,7 +86,7 @@ export const PRODUCT_GONE = "This product is gone"
 
 // Is this competitor product still there? (owner, 17 Dec 2026: "why did you choose these two if they're unavailable",
 // two products in a batch were deleted by the competitor). Reads the public product JSON like fetchSourceProduct:
-// 200 with a product = live, 404/410 = gone, 402 = store closed. Anything else (limiting requests, timeout, an error
+// 200 with a product = live, 404/410 = gone, 402 (closed by Shopify) or 401 (behind a password page) = store closed. Anything else (limiting requests, timeout, an error
 // page) = unknown, which is never counted as gone.
 export type LinkState = "live" | "gone" | "closed" | "unknown"
 export async function checkProductLink(url: string): Promise<{ state: LinkState; status: number }> {
@@ -102,7 +103,7 @@ export async function checkProductLink(url: string): Promise<{ state: LinkState;
       return { state: j?.product ? "live" : "unknown", status: res.status }
     }
     if (res.status === 404 || res.status === 410) return { state: "gone", status: res.status }
-    if (res.status === 402) return { state: "closed", status: res.status }
+    if (res.status === 402 || res.status === 401) return { state: "closed", status: res.status }
     return { state: "unknown", status: res.status }
   } catch {
     return { state: "unknown", status: 0 }

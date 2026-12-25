@@ -31,3 +31,17 @@ export async function checkClaudeKey(): Promise<string> {
     return `not checked (${e instanceof Error ? e.message : String(e)})`
   }
 }
+
+// Anthropic's answer to a key it doesn't accept, in plain words (it came on the page as "401 {"type":"error",…")
+export const KEY_REFUSED = "the Claude key was refused (expired or deleted), so the text couldn't be written"
+export const isKeyError = (text: string | null | undefined) => /invalid x-api-key|authentication_error/i.test(text || "")
+export const plainClaudeError = (text: string) => (isKeyError(text) ? KEY_REFUSED : text)
+
+// Asked before a lot of listings are started (25 Dec 2026: the key expired at 14:00, the full process started at 14:55 and
+// all 60 products were picked, sent and failed). null = go. An answer that isn't about the key never stops anything.
+export async function claudeKeyProblem(): Promise<string | null> {
+  const r = await checkClaudeKey()
+  return r === "missing" || r.startsWith("refused")
+    ? "Not started: the Claude key doesn't work (expired or deleted), so no listing can be written. Make a new key at console.anthropic.com, put it in Vercel as ANTHROPIC_API_KEY and redeploy, then try again. Nothing was changed."
+    : null
+}
