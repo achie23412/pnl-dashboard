@@ -42,13 +42,21 @@ const refundKey = (r: { date: string; store: string; order_id: string | null; am
 
 // The refunds table has no unique key. A refund that is already saved exactly like this stays as it is, only new or changed
 // ones are added, and the old versions (and doubles from an earlier run) go afterwards.
-export function refundsSavePlan(fresh: RefundIn[], saved: SavedRefund[]): { insert: RefundOut[]; remove: number[] } {
+// shown = per store the ids of every order Shopify gave in this read. Shopify only shows orders of the last 60 days, so the
+// refund of an older order isn't in the answer although it is still true: it stays (25 Dec 2026: three Lumé refunds, $115.63,
+// were removed from the P&L that way). A newer order id means a newer order: an order that isn't in the answer but is newer
+// than the oldest one in it was deleted in Shopify, and its refund goes, like its revenue.
+export function refundsSavePlan(fresh: RefundIn[], saved: SavedRefund[], shown: Record<string, string[]> = {}): { insert: RefundOut[]; remove: number[] } {
   const want = new Map(fresh.map(refundRow).map((r) => [refundKey(r), r]))
+  const oldest = new Map(Object.entries(shown).map(([store, ids]) => [store, ids.reduce((a, id) => Math.min(a, Number(id) || Infinity), Infinity)]))
+  const answered = new Set(fresh.map((r) => `${r.store}|${r.order_id}`))
+  for (const [store, ids] of Object.entries(shown)) for (const id of ids) answered.add(`${store}|${id}`)
+  const tooOld = (s: SavedRefund) => !answered.has(`${s.store}|${s.order_id}`) && !(Number(s.order_id) > (oldest.get(s.store) ?? Infinity))
   const remove: number[] = []
   const kept = new Set<string>()
   for (const s of saved) {
     const k = refundKey(s)
-    if (want.has(k) && !kept.has(k)) kept.add(k)
+    if ((want.has(k) || tooOld(s)) && !kept.has(k)) kept.add(k)
     else remove.push(s.id)
   }
   return { insert: Array.from(want).filter(([k]) => !kept.has(k)).map(([, r]) => r), remove }

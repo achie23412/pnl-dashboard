@@ -120,7 +120,7 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
     }
   }
   const revenue: RevenueRow[] = Array.from(byDate.entries()).map(([date, v]) => ({ date, store, revenue: round(v.revenue), orders: v.orders }))
-  return { revenue, refunds, times, empty: orders.size === 0 }
+  return { revenue, refunds, times, shown: Array.from(orders.keys()) }
 }
 
 // All stores in parallel. A store that fails is listed in `failed` and left out, so the caller can
@@ -129,15 +129,17 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
 // run as failed (audit, 22 Dec 2026). limitMs: a store that takes longer counts as failed, the others still come back.
 // readStores: the stores that answered with at least one order. Only their saved days may be cleaned up: an order that was
 // made or refunded in the window is always in the answer, so an answer without any order never clears saved days.
+// shown: every order id each of these stores gave. An order of more than 60 days ago is never in it, also when it was
+// refunded in the window: its saved refund stays (refundsSavePlan).
 export async function fetchShopifyDirect(dateFrom: string, dateTo: string, limitMs?: number): Promise<{
-  revenue: RevenueRow[]; refunds: RefundRow[]; times: Record<string, OrderTimes>; okStores: string[]; readStores: string[]; failed: { store: string; error: string }[]
+  revenue: RevenueRow[]; refunds: RefundRow[]; times: Record<string, OrderTimes>; okStores: string[]; readStores: string[]; shown: Record<string, string[]>; failed: { store: string; error: string }[]
 }> {
   const stores = Object.entries(SHOPIFY_STORES).filter(([store]) => !(STOPPED_STORES[store] && STOPPED_STORES[store] <= dateFrom))
   const results = await Promise.all(stores.map(async ([store, cfg]) => {
     try {
       const read = storeData(store, cfg.domain, cfg.envKey, dateFrom, dateTo)
       return { store, ...(await (limitMs ? withTimeLimit(read, limitMs) : read)), error: null as string | null }
-    } catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], times: null as OrderTimes | null, empty: true, error: e instanceof Error ? e.message : String(e) } }
+    } catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], times: null as OrderTimes | null, shown: [] as string[], error: e instanceof Error ? e.message : String(e) } }
   }))
   const ok = results.filter((r) => !r.error)
   return {
@@ -145,7 +147,8 @@ export async function fetchShopifyDirect(dateFrom: string, dateTo: string, limit
     refunds: ok.flatMap((r) => r.refunds),
     times: Object.fromEntries(ok.filter((r) => r.times).map((r) => [r.store, r.times as OrderTimes])),
     okStores: ok.map((r) => r.store),
-    readStores: ok.filter((r) => !r.empty).map((r) => r.store),
+    readStores: ok.filter((r) => r.shown.length).map((r) => r.store),
+    shown: Object.fromEntries(ok.map((r) => [r.store, r.shown])),
     failed: results.filter((r) => r.error).map((r) => ({ store: r.store, error: String(r.error) })),
   }
 }

@@ -74,7 +74,7 @@ async function run(req: NextRequest) {
     const revenueFetcher = async (f: string, t: string) => {
       if (useWindsorRevenue) {
         const w = await withTimeLimit(fetchShopifyRevenueAndRefunds(f, t), SOURCE_MS)
-        return { ...w, backup: [] as RevDay[], read: [] as string[], refundStores: Array.from(new Set(w.revenue.map((r) => r.store))), notes: [] as string[] }
+        return { ...w, backup: [] as RevDay[], read: [] as string[], refundStores: Array.from(new Set(w.revenue.map((r) => r.store))), shown: {} as Record<string, string[]>, notes: [] as string[] }
       }
       const t0 = Date.now()
       const d = await fetchShopifyDirect(f, t, SOURCE_MS)
@@ -94,7 +94,7 @@ async function run(req: NextRequest) {
         }
       }
       if (!d.okStores.length && !backup.length) throw new Error(notes.join("; ") || "no store returned data")
-      return { revenue: d.revenue, refunds: d.refunds, backup, read: d.readStores, refundStores: d.readStores, notes }
+      return { revenue: d.revenue, refunds: d.refunds, backup, read: d.readStores, refundStores: d.readStores, shown: d.shown, notes }
     }
 
     const [revenueResult, metaResult, tiktokResult, googleResult, cogsResult, sessionsResult] = await Promise.allSettled([
@@ -154,7 +154,7 @@ async function run(req: NextRequest) {
     // refunds lock: lib/refund-pnl.ts). Manual refunds are left alone.
     let refundRows = 0
     if (sales) {
-      const saved = await replaceShopifyRefunds(sales.refunds, sales.refundStores, from, today, Math.min(10_000, leftUntil(52_000)))
+      const saved = await replaceShopifyRefunds(sales.refunds, sales.refundStores, sales.shown, from, today, Math.min(10_000, leftUntil(52_000)))
       if (saved.error) errors.push(saved.error)
       refundRows = saved.rows
     }

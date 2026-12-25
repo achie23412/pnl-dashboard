@@ -43,14 +43,15 @@ export async function withRefundsLock<T>(write: () => Promise<T>, waitMs = 10_00
 // The window's Shopify refunds of these stores become exactly `fresh`. New rows are saved first, old ones go only after that
 // worked, so a failed save never leaves a day without its refunds (audit, 22 Dec 2026: it was delete, then insert). A
 // delete that fails shows a changed refund twice until the next run removes the old row. stores = only stores that were
-// really read in this run. Manual refunds are never touched.
-export async function replaceShopifyRefunds(fresh: RefundIn[], stores: string[], from: string, to: string, waitMs?: number): Promise<{ rows: number; error: string | null }> {
+// really read in this run. shown = the orders Shopify gave: a refund of an order it can't show anymore (over 60 days old)
+// stays. Manual refunds are never touched.
+export async function replaceShopifyRefunds(fresh: RefundIn[], stores: string[], shown: Record<string, string[]>, from: string, to: string, waitMs?: number): Promise<{ rows: number; error: string | null }> {
   if (!stores.length) return { rows: 0, error: null }
   const db = getServiceClient()
   const locked = await withRefundsLock(async (): Promise<{ rows: number; error: string | null }> => {
     const saved = await selectAll<SavedRefund>(db, "refunds", "id,date,store,order_id,amount,reason,status",
       (q) => q.eq("source", "shopify").in("store", stores).gte("date", from).lte("date", to), "id")
-    const plan = refundsSavePlan(fresh.filter((r) => stores.includes(r.store)), saved)
+    const plan = refundsSavePlan(fresh.filter((r) => stores.includes(r.store)), saved, shown)
     if (plan.insert.length) {
       const { error } = await db.from("refunds").insert(plan.insert)
       if (error) return { rows: 0, error: `Refunds save: ${error.message}` }
@@ -69,6 +70,6 @@ export async function refreshRecentRefunds(): Promise<{ rows: number; stores: st
   const from = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
   const d = await fetchShopifyDirect(from, today)
   if (!d.okStores.length) return { rows: 0, stores: [], error: d.failed.map((f) => `${f.store}: ${f.error}`).join("; ") || "no store answered" }
-  const saved = await replaceShopifyRefunds(d.refunds, d.readStores, from, today)
+  const saved = await replaceShopifyRefunds(d.refunds, d.readStores, d.shown, from, today)
   return { rows: saved.rows, stores: d.okStores, ...(saved.error ? { error: saved.error } : {}) }
 }

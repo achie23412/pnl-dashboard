@@ -46,7 +46,7 @@ async function syncShopify() {
     { key: "order-times", ran_at: new Date().toISOString(), ok: d.failed.length === 0, result: { ...((oldTimes?.result as object) || {}), ...d.times } }, { onConflict: "key" })
   if (timesErr) notes.push(`Order times save: ${timesErr.message}`)
   // This window's Shopify refunds of the stores that answered: new rows first, then the old ones go (lib/refund-pnl.ts)
-  const refunds = await replaceShopifyRefunds(d.refunds, d.readStores, from, to)
+  const refunds = await replaceShopifyRefunds(d.refunds, d.readStores, d.shown, from, to)
   if (refunds.error) notes.push(refunds.error)
   // Owner, 12 Dec 2026: never estimate COGS (no launch-sheet estimate for days without a real supplier cost)
   // Every note is a store that failed or a save that failed: the run is not saved as OK then (audit, 22 Dec 2026)

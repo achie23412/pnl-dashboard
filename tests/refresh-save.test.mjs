@@ -39,6 +39,20 @@ test("refunds: the same ones stay, changed and doubled ones are replaced", () =>
   assert.deepEqual(plan.remove, [2, 3])
 })
 
+// Shopify only shows orders of the last 60 days (25 Dec 2026: three Lumé refunds, $115.63, were gone from the P&L)
+test("refunds: an order Shopify can't show anymore keeps its refund, a deleted order doesn't", () => {
+  const r = (order_id, id, store = CC) => ({ date: day(20), store, order_id: String(order_id), refund_id: String(id), amount: 5 })
+  const saved = [[1, r(100, 1)], [2, r(100, 1)], [3, r(205, 2)], [4, r(300, 3)], [5, r(300, 4)], [6, r(9, 5)], [7, r(100, 6, SA)], [8, r(200, 7)]].map(([id, x]) => ({ id, ...refundRow(x) }))
+  const shown = { [CC]: ["300", "200", "210"], [SA]: ["50"] }
+  const plan = refundsSavePlan([r(300, 3)], saved, shown)
+  // 100 and 9 are older than everything Shopify shows: they stay, a double goes. 205 is newer than 200 and isn't shown:
+  // deleted. 300 and 200 are shown, with only refund 3. Susan & Allen shows an older order than hers: deleted
+  assert.deepEqual(plan, { insert: [], remove: [2, 3, 5, 7, 8] })
+  // Not known which orders were shown: only an order with a refund in the answer can lose one
+  assert.deepEqual(refundsSavePlan([r(300, 3)], saved), { insert: [], remove: [2, 5] })
+  assert.deepEqual(refundsSavePlan([], [{ ...saved[0], order_id: null }], shown).remove, [])
+})
+
 test("a source that hangs counts as failed", async () => {
   await assert.rejects(withTimeLimit(new Promise(() => {}), 20), /no answer within/)
   assert.equal(await withTimeLimit(Promise.resolve(4), 1000), 4)
@@ -151,4 +165,24 @@ test("live sync: a refund that can't be saved leaves the old ones and the run is
 test("the hourly warm-up has the time its steps need", () => {
   const src = readFileSync(new URL("../src/app/api/cron/warm/route.ts", import.meta.url), "utf8")
   assert.match(src, /export const maxDuration = 300/)
+})
+
+test("the refund of an order of more than 60 days ago stays, in every way refunds are saved", async () => {
+  testEnv()
+  const at = `${day(1)}T10:00:00Z`
+  const row = (id, order_id, n, amount, refund) => ({ id, ...refundRow({ date: day(n), store: CC, order_id: String(order_id), refund_id: String(refund), amount }) })
+  const old = row(1, 13350, 20, 77.98, 71), today = row(2, 13351, 1, 12, 72), changed = row(3, 14000, 1, 6, 73), deleted = row(5, 13950, 1, 9, 75), manual = { ...row(4, 14000, 1, 3, 0), source: "manual", reason: "by hand" }
+  const world = () => fakeWorld({ keys: KEYS, tables: { refunds: [old, today, changed, manual, deleted] }, hosts: { ...noAds, "myshopify.com": fakeShopify({ [CC]: [[order(13900, at, 20), order(14000, at, 40, [{ id: 74, at, amount: 10 }])]] }) } })
+  const want = [[13350, 77.98], [13351, 12], [14000, 3], [14000, 10]]
+  const got = (w) => w.tables.refunds.map((r) => [Number(r.order_id), Number(r.amount)]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const { POST } = await load("app/api/live-sync/route.ts")
+  const { refreshRecentRefunds } = await load("lib/refund-pnl.ts")
+  const live = () => POST(new NextRequest("https://dash.test/api/live-sync?what=shopify", { method: "POST", headers: { authorization: "Bearer test-cron" } }))
+  for (const [name, run] of [["hourly refresh", refresh], ["live sync", live], ["refund check", refreshRecentRefunds]]) {
+    const w = world()
+    await run()
+    assert.deepEqual(got(w), want, name)
+    if (name !== "live sync") await run() // the live sync runs at most once per interval
+    assert.deepEqual(got(w), want, `${name}, again`)
+  }
 })
