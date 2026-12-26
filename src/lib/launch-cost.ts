@@ -1,0 +1,81 @@
+// What a product without a USAdrop quote will probably cost us (owner, 26 Dec 2026: "make this work with our product launch
+// so we know what it might cost cog"). Two kinds:
+//   - from 1688: the exact same product found there, its middle price plus what USAdrop normally adds for that kind of
+//     product and country (cheaper-rules.ts)
+//   - rough: not looked up yet, or no exact match. The middle 1688 price of all our products of that kind
+// Checked against USAdrop's own invoice of 12-26 Dec 2026: half are within 12% (rough: 16%), three out of four within 25%
+// (rough: 7 out of 10). Only shown: never a COGS in the P&L, never a price rule, never what gets ticked.
+import { costOf, isMatch, kindOf, type Facts, type Found, type Kind, type Offer } from "./cheaper-rules"
+import { cogsPrice } from "./sale-cap"
+import { STORE_CURRENCY } from "./currency"
+import { STORE_MARKET } from "./quote-countries"
+
+// Middle 1688 price in yuan per kind, over our 1,420 live products of 26 Dec 2026
+const TYPICAL: Record<Kind, number> = { coat: 63.5, jacket: 47.5, dress: 42, top: 26.5, shoes: 38.6, bottoms: 35, knit: 33, set: 48 }
+const TARGET = 0.3 // the sale price a quote gets (product-quotes.ts QUOTE_COGS_TARGET)
+
+export type LaunchCost = {
+  usd: number; cogs: number // at USAdrop, and in the store's currency
+  sale: number // the sale price at 30% COGS
+  rough: boolean
+  searched: boolean // looked up on 1688 (rough + searched = no exact match there)
+  link?: { offer: string; cny: number; n: number; facts?: Facts }
+}
+type Rates = { all: Record<string, number> }
+export const canEstimate = (store: string): boolean => costOf("top", 1, STORE_MARKET[store], 1) != null
+
+export function launchCost(store: string, title: string, found: Found | undefined, rates: Rates): LaunchCost | null {
+  const m = isMatch(found) ? found : null
+  const type = kindOf(title)
+  const rate = rates.all[STORE_CURRENCY[store] || "USD"]
+  const usd = type ? costOf(type, m ? m.mid : TYPICAL[type], STORE_MARKET[store], rates.all.CNY) : null
+  if (usd == null || !rate) return null // Australia (USAdrop has given no price there), an unclear title or no rate
+  const cogs = Math.round(usd * rate * 100) / 100
+  return {
+    usd: Math.round(usd * 100) / 100, cogs, sale: cogsPrice(cogs, TARGET), rough: !m, searched: !!found,
+    ...(m ? { link: { offer: m.offer, cny: m.cny, n: m.n, ...(m.facts ? { facts: m.facts } : {}) } } : {}),
+  }
+}
+// Green up to 32% (the COGS band), orange up to 40%: an estimate can be a quarter off, red above that
+export const costTone = (pct: number): "green" | "orange" | "red" => (pct <= 32 ? "green" : pct <= 40 ? "orange" : "red")
+
+// The best supplier of the ones that sell the exact same product (owner, 26 Dec 2026: "always check reviews or how many times
+// it has sold, since we still need to ship quality items", "the best link/supplier we can use"). 1688 gives no reviews to
+// AlphaShop, so: at least 100 sold in the past year, no refund or service warning, no price far under the ones that really
+// sell; then the most sold, with a plus for a 0% refund rate, a good service score, repeat buyers and a known factory.
+const noted = (o: Offer, re: RegExp): { value: number | null; warned: boolean } => {
+  for (const n of o.notes || []) {
+    if (!re.test(n)) continue
+    const m = n.match(/(\d+(?:\.\d+)?)\s*%/) || n.match(/is (\d+(?:\.\d+)?)/)
+    if (m) return { value: Number(m[1]), warned: n.startsWith("❗") }
+  }
+  return { value: null, warned: false }
+}
+const refundOf = (o: Offer) => noted(o, /quality refund rate/i), serviceOf = (o: Offer) => noted(o, /service score/i)
+const middle = (list: number[]) => { const p = list.slice().sort((a, b) => a - b); return (p[(p.length - 1) >> 1] + p[p.length >> 1]) / 2 }
+export const MIN_SOLD = 100
+
+export function bestSupplier(same: Offer[]): { best: Offer; mid: number; n: number; facts: Facts } | null {
+  if (!same.length) return null
+  const mid = middle(same.map((o) => o.cny))
+  const sells = same.filter((o) => (o.sold || 0) >= MIN_SOLD)
+  const normal = sells.length ? middle(sells.map((o) => o.cny)) : mid
+  const fine = (o: Offer) => o.cny >= 0.6 * normal && !refundOf(o).warned && !serviceOf(o).warned
+  const score = (o: Offer) => {
+    const service = serviceOf(o).value || 0, tags = o.tags || [], sent = noted(o, /fulfil/i), repeat = noted(o, /\d-?\s*days?.*return rate|return rate in|day return rate/i)
+    return Math.log10(Math.max(o.sold || 0, 1)) + (refundOf(o).value === 0 ? 0.15 : 0) + (service >= 4 ? 0.3 : service >= 3.5 ? 0.15 : 0) - (sent.warned ? 0.4 : 0)
+      + (repeat.value && !repeat.warned ? 0.15 : 0) + (tags.includes("Super factory") || tags.includes("Powerful merchants") ? 0.2 : tags.includes("Source factory") ? 0.1 : 0)
+      - 0.6 * Math.log2(Math.max(o.cny / normal, 0.6))
+  }
+  const pool = [sells.filter(fine), same.filter(fine), same].find((l) => l.length)!
+  const best = pool.slice().sort((a, b) => score(b) - score(a))[0]
+  const tags = best.tags || [], sent = noted(best, /fulfil/i)
+  return {
+    best, mid, n: same.length,
+    facts: {
+      sold: best.sold ?? null, refund: refundOf(best).value, service: serviceOf(best).value,
+      seller: tags.includes("Super factory") ? "Super factory" : tags.includes("Source factory") ? "Factory" : tags.includes("Powerful merchants") ? "Top seller" : null,
+      warning: refundOf(best).warned ? "Bad quality refund rate" : serviceOf(best).warned ? "Bad service score" : sent.warned ? "Often ships late" : (best.sold || 0) < MIN_SOLD ? `Fewer than ${MIN_SOLD} sold in the past year` : null,
+    },
+  }
+}

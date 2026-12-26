@@ -17,7 +17,10 @@ import { launchCompareAt, end495, near495 } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
 import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
-import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, linkKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { loadLaunchCosts } from "@/lib/launch-costs"
+import { launchCost } from "@/lib/launch-cost"
+import type { Found } from "@/lib/cheaper-rules"
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
 import { dropDeletedQuotes } from "@/lib/deleted-quotes"
 import { readFirstPrices, type FirstPrice } from "@/lib/first-prices"
@@ -196,6 +199,7 @@ export async function GET(req: NextRequest) {
   // The price each listing will get from its USAdrop quote (same rule as the draft step), shown on the card
   const open = data.filter((j) => ["working", "review", "approved", "error", "in_shopify"].includes(j.status)) // in_shopify: publish waits for the quote
   let quoteErr: string | null = null
+  let costErr: string | null = null
   if (open.length) {
     try {
       const quotes = new Map((await loadQuotes()).map((q) => [q.id, q]))
@@ -208,6 +212,14 @@ export async function GET(req: NextRequest) {
         if (!q) continue
         const p = q.status === "quoted" && q.in_stock !== false && rates ? priceFromQuote(q, rates) : null
         ;(j as Job & { quote?: unknown }).quote = { status: q.in_stock === false ? "no_stock" : q.status, unit_usd: q.unit_usd ?? null, sale: p?.sale ?? null, compare_at: p?.compare_at ?? null, currency: p?.currency ?? null, cogs_pct: p?.cogs_pct ?? null }
+      }
+      // What it will probably cost at USAdrop while there is no quote (owner, 26 Dec 2026: "so we know what it might cost")
+      const costs = await loadLaunchCosts().catch((e) => { costErr = e instanceof Error ? e.message : String(e); return {} as Record<string, Found> })
+      for (const j of rates ? open : []) {
+        const q = quotes.get(quoteKey(j.store, j.source_url))
+        if (q && q.status !== "waiting") continue
+        const c = launchCost(j.store, j.after?.title || j.before?.title || "", costs[linkKey(j.source_url)], rates!)
+        if (c) (j as Job & { cost_est?: unknown }).cost_est = c
       }
     } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
   }
@@ -248,7 +260,7 @@ export async function GET(req: NextRequest) {
       }
     }
   } catch { /* no ranking data: Product Launch says so */ }
-  return NextResponse.json({ jobs: data.map((j) => slimJob(j, weekAgo)), publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
+  return NextResponse.json({ jobs: data.map((j) => slimJob(j, weekAgo)), publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr, cost_error: costErr })
 }
 
 // The columns the pages use (not "*": gmc is worked out on the page itself). Put live more than 7 days ago: light.

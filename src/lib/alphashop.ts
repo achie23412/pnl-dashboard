@@ -26,7 +26,7 @@ export async function photoData(url: string): Promise<{ media: string; data: str
   return { media, data: buf.toString("base64") }
 }
 
-type Row = { itemId?: string | number; imageUrl?: string; oriItemPrice?: string; oriCurrencyCode?: string }
+type Row = { itemId?: string | number; imageUrl?: string; oriItemPrice?: string; oriCurrencyCode?: string; salesNum?: number | string | null; aiAttentions?: string[] | null; providerInfo?: { providerTags?: { tagName?: string }[] | null } | null }
 export async function searchPhoto(jpegBase64: string): Promise<Offer[]> {
   const up = (await post<{ result?: { imageUrl?: string; currentRegion?: string } }>("/image/uploadV2", { imageBase64: `data:image/jpeg;base64,${jpegBase64}`, regionRecognition: true })).result
   if (!up?.imageUrl) throw new Error("AlphaShop didn't take the photo")
@@ -34,6 +34,10 @@ export async function searchPhoto(jpegBase64: string): Promise<Offer[]> {
   if (!r.success) throw new Error(`AlphaShop: ${r.msg || "no answer"}`)
   return (r.data || []).flatMap((x) => {
     const cny = Number(x.oriItemPrice)
-    return /^\d+$/.test(String(x.itemId)) && x.imageUrl && x.oriCurrencyCode === "CNY" && cny > 0 ? [{ id: String(x.itemId), cny, image: x.imageUrl }] : []
+    return /^\d+$/.test(String(x.itemId)) && x.imageUrl && x.oriCurrencyCode === "CNY" && cny > 0 ? [{
+      id: String(x.itemId), cny, image: x.imageUrl,
+      sold: x.salesNum == null || !Number.isFinite(Number(x.salesNum)) ? null : Number(x.salesNum), // sold in the past year
+      notes: (x.aiAttentions || []).map(String), tags: (x.providerInfo?.providerTags || []).flatMap((t) => (t.tagName ? [t.tagName] : [])),
+    }] : []
   })
 }

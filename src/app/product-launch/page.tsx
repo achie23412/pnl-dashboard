@@ -44,6 +44,8 @@ import { rankLaunch, byRank, mixedByRank } from "@/lib/launch-rank"
 import { pickLine, VALIDATED, whyStore } from "@/lib/competitor-rules"
 import type { SignalTone } from "@/lib/launch-mix"
 import { near495 } from "@/lib/sale-cap"
+import { costTone } from "@/lib/launch-cost"
+import { link1688 } from "@/lib/cheaper-rules"
 import { ZoomThumb } from "@/components/PhotoZoom"
 import { checkListing } from "@/lib/gmc-check"
 import type { MixProduct } from "@/lib/sales-mix"
@@ -84,6 +86,35 @@ function WhyStore({ job }: { job: Job }) {
       {w.growth && <> · <span style={w.up ? { color: "#30d158" } : undefined}>{w.growth}</span></>}
       {w.others > 0 && <> · bestseller at {w.others} more</>}
     </span>
+  )
+}
+// No USAdrop quote yet: what it will probably cost there, and the best supplier we found on 1688 (owner, 26 Dec 2026: "make
+// this work with our product launch so we know what it might cost cog"). Only shown: it changes no price and no tick
+function EstCost({ job, currency }: { job: Job; currency: string }) {
+  const c = job.cost_est, price = priceNow(job)
+  if (!c) return null
+  const pct = price ? Math.round((c.cogs / price) * 100) : null
+  const f = c.link?.facts
+  const tip = [
+    `Estimate, not a quote: USAdrop will probably ask about ${money(c.cogs, currency)} ($${c.usd.toFixed(2)}), shipping included.`,
+    pct != null ? `That is ${pct}% of the price now (${money(price, currency)}).` : "",
+    `At 30% COGS the price would be ${money(c.sale, currency)}.`,
+    c.link ? `Based on ${c.link.n === 1 ? "the same product" : `${c.link.n} listings of the same product`} on 1688. Usually within 25% of USAdrop's price.`
+      : `Rough: ${c.searched ? "the same product wasn't found on 1688" : "not looked up on 1688 yet"}, so this is what this kind of product normally costs.`,
+    "Check all quotes replaces it once USAdrop answers.",
+  ].filter(Boolean).join("\n")
+  const supplier = !c.link ? "" : [
+    `Best supplier on 1688 for the same product: ¥${c.link.cny}, without shipping.`,
+    f?.sold != null ? `Sold in the past year: ${f.sold.toLocaleString("en-GB")}` : "",
+    f?.refund != null ? `Quality refunds: ${f.refund}%` : "", f?.service != null ? `Service score: ${f.service} of 5` : "", f?.seller || "", f?.warning ? `Careful: ${f.warning}` : "",
+  ].filter(Boolean).join("\n")
+  return (
+    <>
+      <span className="px-2 py-px rounded-full text-[10.5px] whitespace-nowrap flex-shrink-0 tabular-nums" style={LABEL[pct == null ? "orange" : costTone(pct)]} title={tip}>
+        {c.rough ? "Rough COGS" : "Est. COGS"} ~{money(c.cogs, currency)}{pct != null ? ` · ${pct}%` : ""}
+      </span>
+      {c.link && <a href={link1688(c.link.offer)} target="_blank" rel="noreferrer" className="text-[11px] whitespace-nowrap flex-shrink-0" style={{ color: f?.warning ? "#ff9f0a" : "#64b5ff" }} title={supplier}>1688 ↗</a>}
+    </>
   )
 }
 const titleOf = (j: Job) => j.after?.title || j.before?.title || j.source_url
@@ -128,6 +159,7 @@ export default function ProductLaunchPage() {
   const [storeF, setStoreF] = useState<string>("all")
   const [feed, setFeed] = useState<Record<string, Room>>({})
   const [quoteErr, setQuoteErr] = useState<string | null>(null) // USAdrop's quotes or the exchange rates couldn't be read
+  const [costErr, setCostErr] = useState<string | null>(null) // the 1688 look-ups behind Est. COGS couldn't be read
   // The batch plan / the products sent to the importer couldn't be read: said, never counted as none (audit, 22 Dec 2026)
   const [planErr, setPlanErr] = useState<string | null>(null)
   const [sentErr, setSentErr] = useState<string | null>(null)
@@ -142,6 +174,7 @@ export default function ProductLaunchPage() {
       setJobs((lw.jobs || []) as Job[])
       setPublishedToday(lw.publishedToday || {})
       setQuoteErr(lw.quote_error || null)
+      setCostErr(lw.cost_error || null)
       setLimit(lw.limit || 10)
       setPlanErr(us?.error || null)
       if (!us?.error) { setSched((us?.items || []) as Sched[]); setShort(us?.short || {}) }
@@ -538,6 +571,7 @@ export default function ProductLaunchPage() {
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {loaded && quoteErr && <Notice tone="warning">USAdrop&apos;s quote prices couldn&apos;t be checked ({quoteErr.slice(0, 120)}), so nothing is ticked by itself. The page tries again.</Notice>}
+      {loaded && costErr && !quoteErr && <Notice tone="warning">The 1688 prices behind Est. COGS couldn&apos;t be read, so every estimate is rough for now. The page tries again.</Notice>}
       {loaded && planErr && <Notice tone="warning">The batch plan didn&apos;t load ({planErr.slice(0, 120)}). The page tries again.</Notice>}
       {loaded && sentErr && <Notice tone="warning">Products sent to the Product Importer didn&apos;t load ({sentErr.slice(0, 120)}), so they may be missing from the counts. The page tries again.</Notice>}
       {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "nothing is ticked by itself until they are complete")}</Notice>}
@@ -803,6 +837,7 @@ export default function ProductLaunchPage() {
                         {s.ranks.get(j.id)?.hold && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={s.ranks.get(j.id)?.hold || ""}>{s.ranks.get(j.id)?.why[0]?.tag}</span>}
                         {wasLive(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange} title="It was live before and was put back to draft">Was live before</span>}
                         {noQuote(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.orange}>{quotesUnread ? "Quote not checked" : "No quote yet"}</span>}
+                        {noQuote(j) && <EstCost job={j} currency={s.currency} />}
                         <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       </div>
                     ))}
@@ -850,6 +885,7 @@ export default function ProductLaunchPage() {
                             title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
                             {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
                           </span>}
+                          {noQuote(j) && <EstCost job={j} currency={s.currency} />}
                           <span className="md:ml-1"><From job={j} /></span>
                           <WhyStore job={j} />
                         </div>

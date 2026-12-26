@@ -4,11 +4,14 @@
 // A 1688 price is only the item: USAdrop also pays the shipping, packaging and its own fee. So "too high" is their price
 // against the 1688 price plus what they normally add, never against the 1688 price alone.
 // EXTRA and FACTOR: measured on 25 Dec 2026 on 209 products with both a USAdrop price and an exact match on 1688 (half of
-// them within 12%, 78% within 25%). They only decide what we ask in Slack: never a COGS, never a price rule.
+// them within 12%, 78% within 25%). They decide what we ask in Slack and
+// the estimate shown on Product Launch (launch-cost.ts): never a COGS in the P&L, never a price rule.
 
 export type Kind = "coat" | "jacket" | "dress" | "top" | "shoes" | "bottoms" | "knit" | "set"
 // cny = the lowest normal price, mid = the middle one of the n exact matches, offer = the link's number, on = checked
-export type Match = { type: Kind | null; cny: number; mid: number; n: number; offer: string; on: string }
+// facts = what 1688 says about that listing (only the ones looked up for Product Launch, launch-cost.ts)
+export type Facts = { sold: number | null; refund: number | null; service: number | null; seller: string | null; warning: string | null }
+export type Match = { type: Kind | null; cny: number; mid: number; n: number; offer: string; on: string; facts?: Facts }
 export type Found = Match | { none: true; on: string }
 export const isMatch = (f: Found | null | undefined): f is Match => !!f && !("none" in f)
 
@@ -20,8 +23,11 @@ export const NEW_A_DAY = 3 // new messages a day, the biggest difference first (
 
 // What USAdrop would normally ask, in USD. cny = the ECB rate (CNY per 1 USD). null = can't be said: never guessed
 export function normalCost(m: Match, country: string | undefined, cny: number | null | undefined): number | null {
+  return costOf(m.type, m.mid, country, cny)
+}
+export function costOf(type: Kind | null, mid: number, country: string | undefined, cny: number | null | undefined): number | null {
   const f = country ? FACTOR[country] : undefined
-  return m.type && f && cny && cny > 0 ? m.mid / cny + EXTRA[m.type] * f : null
+  return type && f && cny && cny > 0 ? mid / cny + EXTRA[type] * f : null
 }
 export const fresh = (on: string, now: number): boolean => now - Date.parse(on) < FRESH_DAYS * 86_400_000
 
@@ -32,7 +38,7 @@ export const QUESTION = "Can you buy it there and send us a new price?"
 
 // The matches Claude called the same → the one we link: the lowest price, without prices far below the others (under 60%
 // of the middle one: often a deposit, a sample or one small part)
-export type Offer = { id: string; cny: number; image: string }
+export type Offer = { id: string; cny: number; image: string; sold?: number | null; notes?: string[]; tags?: string[] }
 export function pick(same: Offer[]): { best: Offer; mid: number; n: number } | null {
   if (!same.length) return null
   const p = same.map((o) => o.cny).sort((a, b) => a - b)

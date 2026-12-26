@@ -8,7 +8,7 @@ stub("@/lib/supabase", ["getServiceClient"])
 stub("next/cache", ["revalidateTag", "unstable_cache"])
 stub("@/lib/shopify-sessions", ["getShopifyToken"])
 stub("@/lib/gmc-health", ["shopify", "shopifyGql", "feedRoom", "logFeedChange", "feedRoomToday", "isGoogleStore"])
-stub("@/lib/product-quotes", ["loadQuotes", "saveQuoteChanges", "quoteBase", "quoteKey", "fetchQuoteSource", "usdRates", "priceFromQuote", "competitorLaunch", "quoteCogsForListings"])
+stub("@/lib/product-quotes", ["loadQuotes", "saveQuoteChanges", "quoteBase", "quoteKey", "linkKey", "fetchQuoteSource", "usdRates", "priceFromQuote", "competitorLaunch", "quoteCogsForListings"])
 stub("@/lib/usadrop-quote-sheet", ["importSheetQuotes"])
 stub("@/lib/deleted-quotes", ["dropDeletedQuotes"])
 stub("@/lib/pnl-refresh", ["kickPnl"])
@@ -36,7 +36,7 @@ beforeEach(() => {
   Object.assign(app, {
     getServiceClient: () => db, revalidateTag() {}, getShopifyToken: async () => "fake", isGoogleStore: () => true, loadSchedule: async () => [],
     feedRoomToday: async () => ({ [WF]: { hardLeft: 50 } }), feedRoom: async () => ({ ok: true }), logFeedChange: async () => {},
-    loadQuotes: async () => [], saveQuoteChanges: async () => {}, quoteBase: () => ({}), quoteKey: (s, u) => `${s}|${u}`, quoteCogsForListings: async () => 0,
+    loadQuotes: async () => [], saveQuoteChanges: async () => {}, quoteBase: () => ({}), quoteKey: (s, u) => `${s}|${u}`, linkKey: (u) => u.replace("https://", ""), quoteCogsForListings: async () => 0,
     fetchQuoteSource: async () => ({ src_price: 40, src_compare_at: null, src_currency: "EUR" }), usdRates: async () => ({ date: "2026-12-22", EUR: 1 }),
     priceFromQuote: (q) => ({ sale: q.sale, compare_at: null, cogs: 15, currency: "EUR", cogs_pct: 30 }), competitorLaunch: () => null, importSheetQuotes: async () => ({ quoted: [], no_stock: [], problems: [], cogs: 0, live: [] }),
     loadRulePrices: async () => ({ rows: [], error: null, quotes: new Map() }), shopify: async (_s, path, o) => { const p = shop.get(gid(o.body.product.id)); calls.typed.push([p.status, o.body.product.product_type]); p.type = o.body.product.product_type; return { product: { product_type: p.type } } },
@@ -339,4 +339,25 @@ test("Check all quotes leaves a product alone that was live and is a draft now",
   app.loadQuotes = async () => [q(1), q(2), q(3)]
   const r = await patch({ action: "quote_resync", apply: [1, 2, 3], only: [1, 2, 3] })
   assert.deepEqual([r.rows.map((x) => x.id), calls.priced], [[1], ["1"]])
+})
+
+// Owner, 26 Dec 2026: "make this work with our product launch so we know what it might cost cog"
+test("LAUNCH-COST: only a product without a quote has an estimate; its price and status stay as they are", async () => {
+  const coat = { after: { title: "Women's Wool Coat", description: "d", features: [], fileNames: [] } }
+  db = fakeDb({
+    listing_jobs: [job(1, coat), job(2, coat), job(3, coat)],
+    sync_status: [{ key: "launch-costs", result: { found: { "a.com/products/p1": { type: "coat", cny: 65, mid: 70, n: 2, offer: "111", on: "2026-12-26T09:00:00.000Z" } } } }],
+  })
+  for (const n of [1, 2, 3]) shop.set(gid(n), product())
+  app.usdRates = async () => ({ date: "2026-12-22", EUR: 0.9, all: { EUR: 0.9, CNY: 7 } })
+  app.loadQuotes = async () => [{ id: `${WF}|https://a.com/products/p2`, status: "quoted", in_stock: true, sale: 49.95 }]
+  const before = structuredClone(db.tables.listing_jobs)
+  const r = await route.GET(req(null, "?sync=1")).then((x) => x.json())
+  const est = (id) => r.jobs.find((j) => j.id === id).cost_est
+  assert.deepEqual([est(1).cogs, est(1).rough, est(1).link.offer], [37.29, false, "111"])
+  assert.equal(est(2), undefined)
+  assert.equal(est(3).rough, true)
+  assert.equal(r.cost_error, null)
+  assert.deepEqual(db.tables.listing_jobs, before)
+  assert.deepEqual(calls.priced, [])
 })

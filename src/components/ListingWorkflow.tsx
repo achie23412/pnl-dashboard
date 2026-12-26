@@ -14,6 +14,7 @@ import { PillSelect } from "@/components/PillSelect"
 import { pickChecked, normUrl, type PlannerOpp } from "@/components/UploadPlanner"
 import { fillStore, notSentText } from "@/lib/fill-store"
 import { Badge, Button, Notice } from "@/components/ui"
+import type { LaunchCost } from "@/lib/launch-cost"
 import { wasLive } from "@/lib/launch-step"
 import { notAdded, notAddedText, type NotAdded } from "@/lib/not-added"
 
@@ -36,6 +37,7 @@ export type Job = {
   launch_compare_at?: number | null // compare-at for the competitor-based price (server)
   idea?: LaunchIdea | null // the Product Ideas record (Product Launch ranks with it)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
+  cost_est?: LaunchCost // no USAdrop quote yet: what it will probably cost (server, lib/launch-cost.ts)
   shop_price?: { min: number; max: number } | null // Shopify drafts: the real variant prices, read on every load
   // Shopify drafts: in a gender / category collection? ("tagged" = Shopify still sorting it, ~2 min; read on every load)
   cols?: { gender: "in" | "tagged" | "missing"; category: "in" | "tagged" | "missing"; in: string[] } | null

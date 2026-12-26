@@ -9,7 +9,7 @@ import { DATA, DATA_ON } from "./links-1688-data"
 import { searchPhoto, photoData } from "./alphashop"
 import { usdRates } from "./product-quotes"
 import { STORE_MARKET } from "./quote-countries"
-import { fresh, isMatch, kindOf, linkText, normalCost, pick, TOO_HIGH, type Found, type Kind, type Offer } from "./cheaper-rules"
+import { fresh, isMatch, kindOf, linkText, normalCost, pick, TOO_HIGH, type Facts, type Found, type Kind, type Offer } from "./cheaper-rules"
 
 const MODEL = "claude-opus-5-5"
 const FOUND = "links-1688", QUEUE = "links-1688-queue"
@@ -80,20 +80,22 @@ async function same(system: string, title: string, ours: Block[], offers: { offe
   return Array.from(new Set(j.same || [])).flatMap((n) => (offers[n - 1] ? [offers[n - 1].offer] : []))
 }
 
-// One product: its photo on 1688, the same ones by Claude, the one we link looked at twice
-export async function findMatch(p: ToSearch): Promise<Found> {
+// One product: its photo on 1688, the same ones by Claude, the one we link looked at twice. choose = which of the same
+// ones is linked: the lowest price for a price message, the best supplier for Product Launch (launch-cost.ts)
+type Choose = (same: Offer[]) => { best: Offer; mid: number; n: number; facts?: Facts } | null
+export async function findMatch(p: ToSearch, choose: Choose = pick, lookAt = LOOK_AT): Promise<Found> {
   const on = new Date().toISOString()
   const block = (d: { media: string; data: string }): Block => ({ type: "image", source: { type: "base64", media_type: d.media, data: d.data } })
   const first = await photoData(p.images[0])
   const second = p.images[1] ? await photoData(p.images[1]).catch(() => null) : null
   const ours = [first, ...(second ? [second] : [])].map(block)
-  const results = (await searchPhoto(first.data)).slice(0, LOOK_AT)
+  const results = (await searchPhoto(first.data)).slice(0, lookAt)
   const offers = (await Promise.all(results.map((offer) => photoData(offer.image).then((d) => ({ offer, photo: block(d) }), () => null)))).flatMap((x) => (x ? [x] : []))
   if (results.length && !offers.length) throw new Error("the supplier photos on 1688 couldn't be loaded")
   let left = offers.length ? await same(RULES, p.title, ours, offers) : []
   for (let i = 0; i < 2 && left.length; i++) {
-    const got = pick(left)!
-    if ((await same(AGAIN, p.title, ours, offers.filter((x) => x.offer.id === got.best.id))).length) return { type: kindOf(p.title), cny: got.best.cny, mid: got.mid, n: got.n, offer: got.best.id, on }
+    const got = choose(left)!
+    if ((await same(AGAIN, p.title, ours, offers.filter((x) => x.offer.id === got.best.id))).length) return { type: kindOf(p.title), cny: got.best.cny, mid: got.mid, n: got.n, offer: got.best.id, on, ...(got.facts ? { facts: got.facts } : {}) }
     left = left.filter((o) => o.id !== got.best.id)
   }
   return { none: true, on }
