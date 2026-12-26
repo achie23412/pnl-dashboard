@@ -20,6 +20,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
+import { costLines, priceSaid, LINK_FIELD } from "./cheaper-rules"
 import { parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, ANSWER_LINE } from "./slack-words"
 import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
@@ -137,15 +138,16 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   if (c.kind === "list") return String(c.data.rendered || "")
   const fv = (k: string) => c.fields.find((f) => f.k === k)?.v || ""
   const name = c.kind === "overflow" ? "MORE TODAY"
-    : c.kind === "cost" ? (fv("Agreed") ? "AGREED – UPDATE YOUR QUOTATION SHEET" : fv("Mode") === "shipgoods" ? "OLD SUPPLIER QUOTED LESS" : "HIGH COST")
+    : c.kind === "cost" ? (fv("Agreed") ? "AGREED – UPDATE YOUR QUOTATION SHEET" : fv("Mode") === "shipgoods" ? "OLD SUPPLIER QUOTED LESS" : fv("Mode") === "1688" ? "CHEAPER ON 1688" : "HIGH COST")
     : KIND[c.kind].label.toUpperCase()
   const what = c.title.split(" — ")[0]
   const head = c.kind === "announcement" || c.kind === "overflow" || c.kind === "credits" || c.kind === "quote" ? `*${c.title.toUpperCase()}*` : `*${name}* · ${what}`
   // the video's words on price lines (Price / Quotation / COGS); internal fields stay off Slack
   const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do", "ShipGoods quoted": "Our old supplier quoted" } : {}
+  if (c.kind === "cost" && fv(LINK_FIELD)) SHOW.Link = "Product link" // two links in one message: say which one is ours (owner, 26 Dec 2026)
   // Nothing to read = no line: "Photos: 0" and "Video: 0" on a best-seller check, the sale price on an unshipped order
   const HIDE = new Set(["Mode", ...(c.kind === "not_shipped" ? ["Price"] : [])])
-  const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !(c.kind === "qc" && f.v === "0") && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
+  const lines = [head, ...(c.kind === "cost" ? costLines(c.fields) : c.fields).filter((f) => f.v !== "" && f.v !== "-" && !(c.kind === "qc" && f.v === "0") && !HIDE.has(f.k)).map((f) => (c.kind === "cost" && f.k === "Question" ? f.v : `${SHOW[f.k] || f.k}: ${f.v}`))]
   // Address problem: what the supplier and Angel do now (address-rules.ts); nothing once it is closed
   if (c.kind === "address" && !CLOSED.includes(c.status)) for (const [who, text] of addressLines(c)) lines.push(`${who}: ${text}`)
   // Not shipped: Angel emails the customer
@@ -823,10 +825,17 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
   if (c.kind === "cost") {
     // "P57 – can do 15.90" / "P57 – 16.90" / "P57 – can't, factory price" (the supplier's own words, like the video)
     const raw = String(r.raw || r.new_price || r.price || "")
+    // Cheaper on 1688 (owner, 25 Dec 2026): a new price = Keano accepts it on the dashboard, "can't" = Keano decides.
+    // "The 1688 price is without shipping" or two prices = no answer yet, it's read by Claude or a person
+    if (c.fields.some((x) => x.k === "Mode" && x.v === "1688")) {
+      if (/can'?t|cannot|not possible|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't buy it there: keep, raise our price or drop", by }
+      const p = priceSaid(raw)
+      return p ? { set: { "New price": `$${p.toFixed(2)}`, Answer: raw.slice(0, 200) }, status: "waiting_keano", note: `offers $${p.toFixed(2)}: accept on the dashboard`, data: { offer: { next: String(p) } }, by } : null
+    }
     // A USAdrop quotation only counts in its quotation sheet (the only COGS source): a price typed in Slack goes nowhere
     // ShipGoods quoted less and USAdrop can't match it: Keano decides (keep, raise our price or drop)
     if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && x.v === "shipgoods") && /can'?t|cannot|not possible|\bno\b|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't match the old supplier's price: keep, raise our price or drop", by }
-    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && (x.v === "quote" || x.v === "shipgoods"))) return /\d/.test(raw) ? { set: { Answer: raw.slice(0, 200) }, line: "thanks. Please put it in your dashboard (Ready for quotation), only there it counts. The line goes away when it's in.", by } : null
+    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && (x.v === "quote" || x.v === "shipgoods"))) return (c.fields.some((x) => x.k === LINK_FIELD) ? priceSaid(raw) != null : /\d/.test(raw)) ? { set: { Answer: raw.slice(0, 200) }, line: "thanks. Please put it in your dashboard (Ready for quotation), only there it counts. The line goes away when it's in.", by } : null
     if (/can'?t|cannot|not possible|\bno\b|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't go lower: drop, raise our price or keep", by }
     const n = (raw.replace(/,/g, ".").match(/\d+(?:\.\d{1,2})?/) || [])[0]
     if (n) return { set: { "New price": `$${Number(n).toFixed(2)}`, Answer: raw.slice(0, 200) }, status: "waiting_keano", note: `offers $${Number(n).toFixed(2)}: accept on the dashboard`, data: { offer: { next: n } }, by }

@@ -10,6 +10,7 @@ import { linkAndMergeRefunds } from "@/lib/refund-link"
 import { cronLogged } from "@/lib/cron-health"
 import { checkClaudeKey } from "@/lib/claude-key"
 import { syncStoreOrders } from "@/lib/store-sales-server"
+import { findNextLink } from "@/lib/links-1688"
 
 // The first step and then the pages (up to 40 s each, side by side) don't fit in 60 seconds when ShipGoods or Shopify is slow
 // (audit, 22 Dec 2026)
@@ -78,7 +79,10 @@ async function run(req: NextRequest) {
       return { url: label(u), error: e instanceof Error ? e.message : String(e) }
     }
   }))
-  return NextResponse.json({ sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, warmed: results })
+  // One product an hour looked up on 1688 (at most ~165 s; the steps above take ~65 s), for the link on the price messages
+  // (owner, 25 Dec 2026). Reads only; not needed most hours
+  const links1688 = await findNextLink().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  return NextResponse.json({ links1688, sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, warmed: results })
 }
 
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)

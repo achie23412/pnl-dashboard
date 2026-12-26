@@ -16,6 +16,8 @@ import { storeName } from "./slack-format"
 import { openCase, patchCase, getCase, openCases, syncToSlack, withProductId, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 import { PRICE_TIERS, tierOf, type PriceData } from "./price-deductions"
 import { saveAgreed, handleFromLink } from "./usadrop-agreed"
+import { linkIfTooHigh } from "./links-1688"
+import { LINK_FIELD } from "./cheaper-rules"
 
 const MAX_POSTS = 2 // per run, so the supplier isn't flooded at once (the rest go next run)
 const usd = (n: number) => `$${n.toFixed(2)}`
@@ -77,8 +79,11 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const supplier: CaseSupplier = hasSwitched(sw, u.store) ? "usadrop" : "shipgoods"
   const info = u.product_id ? await productInfo(u.store, u.product_id).catch(() => ({ url: null, image: null })) : { url: null, image: null }
   const key = `${u.store}|${u.title.slice(0, 300)}`
+  // USAdrop asks clearly too much for what it costs on 1688: the link goes with it (owner, 25 Dec 2026)
+  const link = supplier === "usadrop" && u.product_id ? await linkIfTooHigh(u.store, u.product_id, avg).catch(() => null) : null
   const fields = withProductId([
     { k: "Sold last 30 days", v: String(u.qty) }, { k: "We pay now", v: `${usd(avg)} per unit (product + shipping)` },
+    ...(link ? [{ k: LINK_FIELD, v: link }] : []),
     ...(info.url ? [{ k: "Product", v: info.url }] : []),
     { k: "New price", v: "-" },
     { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, we sold ${u.qty} in 30 days: send your best price per item` },

@@ -30,6 +30,10 @@ import { liveQuoteRows } from "./live-quote-rows"
 import { toQuote } from "./to-quote"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 import { costCaseChecked } from "./supplier-guards"
+import { loadLinks, saveToSearch, type ToSearch } from "./links-1688"
+import { chinaWeekday, fresh, isMatch, linkText, normalCost, toAskNow, LINK_FIELD, QUESTION, TOO_HIGH, type Candidate } from "./cheaper-rules"
+import { STORE_MARKET } from "./quote-countries"
+import { inChinaDay } from "./slack-nudge"
 
 export const COST_LIMIT_PCT = 32
 const TARGET = 0.30
@@ -43,8 +47,8 @@ const brand = (s: string) => BRAND[s] || s
 // closed by the run itself (price fell under the limit, quotation came in, sheet updated) = back as soon as it's over again;
 // closed by Keano (keep / raise our price / drop) = quiet for 30 days, then checked again.
 const QUIET_DAYS = 30
-const AUTO_NOTE = /^(cost share now|price is in|sheet updated)/
-type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote" | "shipgoods"; fields: { k: string; v: string }[]; pct?: number }
+const AUTO_NOTE = /^(cost share now|price is in|sheet updated|not for sale)/
+type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote" | "shipgoods" | "1688"; fields: { k: string; v: string }[]; pct?: number; link?: string }
 
 export async function syncCostCases(origin: string, headers: Record<string, string>): Promise<{ high: number; quote: number; closed: number; alert?: { posted: boolean; why: string } | null; sheet?: SheetImport | null; errors: string[] }> {
   const errors: string[] = []
@@ -82,13 +86,17 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   if (sold30) errors.push(...sold30.errors.map((e) => `USAdrop units: ${e}`))
   const quotes = await fetchUsadropQuotes().catch((e) => { errors.push(`USAdrop quotes: ${e instanceof Error ? e.message : String(e)}`); return null })
 
+  // Every store's products are read once per run
+  const live = new Map<string, ReturnType<typeof fetchLiveProducts>>()
+  const liveOf = (store: string) => { if (!live.has(store)) live.set(store, fetchLiveProducts(store)); return live.get(store)! }
+
   // ---- Google stores (USAdrop) ----
   for (const store of Object.keys(LIVE_STORES)) {
     if (STOPPED_STORES[store] || !hasSwitched(sw, store)) continue
     const sold = new Map((sold30?.products || []).filter((p) => p.store === store).map((p) => [norm(p.title), p]))
     const week = new Map((sold7?.products || []).filter((p) => p.store === store).map((p) => [norm(p.title), p]))
     if (!sold.size) continue
-    const { products, error } = await fetchLiveProducts(store)
+    const { products, error } = await liveOf(store)
     if (error) { errors.push(error); unread.add(store) }
     const cur = STORE_CURRENCY[store] || "USD"
     const rate = cur === "USD" ? 1 : rates ? (rates as unknown as Record<string, number>)[cur] : null
@@ -137,7 +145,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     const byId = new Map(up!.rows.map((r) => [`${r.store}|${r.product_id}`, r.price_usd]))
     for (const store of Object.keys(LIVE_STORES)) {
       if (STOPPED_STORES[store] || !hasSwitched(sw, store)) continue
-      const { products, error } = await fetchLiveProducts(store)
+      const { products, error } = await liveOf(store)
       if (error) { errors.push(error); unread.add(store); continue }
       for (const lp of products) {
         const unit = byId.get(`${store}|${lp.id}`)
@@ -159,6 +167,9 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       }
     }
   }
+
+  // ---- USAdrop charges a lot and the exact same product is on 1688 (owner, 25 Dec 2026) ----
+  const on1688 = upOk ? await with1688(want, sheet, { rows: up!.rows, cny: rates?.all?.CNY, liveOf, stores: Object.keys(LIVE_STORES).filter((s) => !STOPPED_STORES[s] && hasSwitched(sw, s)), unread }).catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return null }) : null
 
   // ---- Lumé and other ShipGoods stores: ShipGoods' billed cost (supplier-data) ----
   let shipgoodsOk = false // only after a fresh answer: a failed or old one can't close a case (audit, 22 Dec 2026)
@@ -185,14 +196,20 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   for (const w of Array.from(want.values()).sort((a, b) => (b.pct || 0) - (a.pct || 0))) {
     try {
       const prev = await getCase("cost", w.key)
+      const asked = w.link ? { asked_1688: today() } : {}
+      const title = `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : w.mode === "shipgoods" ? "Old supplier quoted less" : w.mode === "1688" ? "Cheaper on 1688" : "Cost too high"}`
+      // Asked with a 1688 link before: it never turns into a HIGH COST message (those aren't posted, owner 21 Dec 2026)
+      if (w.mode === "high" && prev?.fields.some((f) => f.k === "Mode" && f.v === "1688")) continue
       if (prev?.closed_at) {
         const days = (Date.now() - Date.parse(prev.closed_at)) / 86400000
         if (!AUTO_NOTE.test(String(prev.data.note || "")) && days < QUIET_DAYS) continue
-        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above the old supplier's quote" : `COGS ${w.pct}%`})` })
+        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined, ...asked }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above the old supplier's quote" : w.mode === "1688" ? "too high for what it costs on 1688" : `COGS ${w.pct}%`})`, ...(w.link ? { title, ...(prev.ts ? { line: threadLine(w.link) } : {}) } : {}) })
         if (w.mode === "quote") quote++; else high++
         continue
       }
-      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : w.mode === "shipgoods" ? "Old supplier quoted less" : "Cost too high"}`, fields: w.fields })
+      const r = await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title, fields: w.fields, data: asked })
+      // It was open before without the link
+      if (w.link && r && !r.created && !r.case.data.asked_1688) await patchCase(r.case, { title, data: asked, ...(r.case.ts ? { line: threadLine(w.link) } : {}) })
       if (w.mode === "quote") quote++; else high++
     } catch (e) { errors.push(`${w.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
@@ -210,8 +227,13 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       await patchCase(c, { status: "resolved", note: `sheet updated: $${sheet.get(c.key)!.toFixed(2)}` }); closed++; continue
     }
     if (agreed > 0) continue
-    if (want.has(c.key)) continue
     const mode = c.fields.find((f) => f.k === "Mode")?.v
+    // Closed only when we know: their price is normal now, or we don't sell it any more. No fresh 1688 price = it stays open
+    if (mode === "1688") {
+      if (!on1688 || want.get(c.key)?.mode === "1688" || c.status !== "waiting_supplier" || (c.store && unread.has(c.store)) || on1688.unknown.has(c.key)) continue
+      await patchCase(c, { status: "resolved", note: on1688.normal.has(c.key) ? "price is in line with 1688 now" : "not for sale any more" }); closed++; continue
+    }
+    if (want.has(c.key)) continue
     if (!costCaseChecked({ supplier: c.supplier, store: c.store, mode }, { usadropOk, pricesOk: upOk && !!pricedMap, ratesOk: !!rates, shipgoodsOk, unread })) continue
     if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
     await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with the old supplier's quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
@@ -219,6 +241,60 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   }
   return { high, quote: urgent.length, closed, alert, sheet: sheetIn, errors }
 }
+
+const threadLine = (link: string) => `${LINK_FIELD}: ${link}\n${QUESTION}`
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+
+// The 1688 link on the price messages (cheaper-rules.ts): on an OLD SUPPLIER QUOTED LESS message, and on a product of its
+// own when USAdrop asks clearly too much for it (CHEAPER ON 1688). Every product gets the link once, at most 3 a day, on
+// USAdrop's working days; a message that is in Slack already gets it as one line in its thread, because an edit pings
+// nobody. Also leaves the products to look up for the hourly run (links-1688.ts).
+type On1688 = { rows: { store: string; product_id: string; price_usd: number }[]; cny: number | undefined; liveOf: (store: string) => ReturnType<typeof fetchLiveProducts>; stores: string[]; unread: Set<string> }
+async function with1688(want: Map<string, Want>, sheet: Map<string, number>, on: On1688) {
+  if (!on.cny) throw new Error("1688 links: no yuan rate today") // nothing is said, nothing is closed
+  const normal = new Set<string>(), unknown = new Set<string>()
+  const links = await loadLinks(), now = Date.now()
+  const paid = new Map(on.rows.filter((r) => r.price_usd > 0).map((r) => [`${r.store}|${r.product_id}`, r.price_usd]))
+  const open = await openCases(["cost", "price"])
+  const requested = new Set(open.filter((c) => c.kind === "price").map((c) => c.key))
+  const list: (Candidate & { add: () => void })[] = []
+  const search: (ToSearch & { known: boolean })[] = []
+  for (const store of on.stores) {
+    const { products, error } = await on.liveOf(store)
+    if (error) { on.unread.add(store); continue }
+    for (const lp of products) {
+      const id = `${store}|${lp.id}`, key = `${store}|${lp.title}`
+      const unit = paid.get(id), f = links.get(id), old = want.get(key)?.mode === "shipgoods" ? want.get(key)! : null
+      if (unit == null) { unknown.add(key); continue }
+      const est = isMatch(f) ? normalCost(f, STORE_MARKET[store], on.cny) : null
+      const recent = !!f && fresh(f.on, now), tooHigh = est != null && unit > TOO_HIGH * est
+      // Never looked up, or an old match we would send
+      if (lp.image && (!f || (!recent && isMatch(f) && (tooHigh || old)))) search.push({ key: id, title: lp.title, images: [lp.image, ...(lp.image2 ? [lp.image2] : [])], known: !!f })
+      if (!recent || !isMatch(f) || (!old && est == null)) { unknown.add(key); continue }
+      if (!old && !tooHigh) { normal.add(key); continue }
+      // A price request is open for it: that message has the link (price-slack.ts), never a second one
+      if (!old && requested.has(key)) { unknown.add(key); continue }
+      const prev = await getCase("cost", key), link = linkText(f)
+      list.push({
+        key, over: old ? unit - dollars(old.fields.find((x) => x.k === "Needs")?.v) : unit - est!, asked: !!prev?.data.asked_1688 && !prev.closed_at,
+        // Asked and answered (also when Keano took a price that is still a bit high), or closed by a person: 30 days quiet
+        quiet: !!prev?.closed_at && (!!prev.data.asked_1688 || !AUTO_NOTE.test(String(prev.data.note || ""))) && now - Date.parse(prev.closed_at) < QUIET_DAYS * 86_400_000,
+        add: () => {
+          if (old) { old.fields.splice(-2, 0, { k: LINK_FIELD, v: link }); old.link = link; return }
+          sheet.set(key, unit)
+          want.set(key, { key, supplier: "usadrop", store, title: lp.title, mode: "1688", link, fields: [
+            { k: "Mode", v: "1688" }, { k: "We pay", v: `$${unit.toFixed(2)}` }, { k: LINK_FIELD, v: link }, { k: "Question", v: QUESTION }, { k: "Link", v: lp.url }, { k: "Product ID", v: String(lp.id) },
+          ] })
+        },
+      })
+    }
+  }
+  const go = toAskNow(list, open.filter((c) => c.data.asked_1688 === today()).length, inChinaDay(now) && chinaWeekday(now))
+  for (const x of list) if (go.has(x.key)) x.add(); else unknown.add(x.key)
+  await saveToSearch(search.sort((a, b) => Number(b.known) - Number(a.known)).map(({ key, title, images }) => ({ key, title, images })))
+  return { normal, unknown }
+}
+const dollars = (v?: string) => Number((v || "").replace(/[^0-9.]/g, "")) || 0
 
 // ---- Coach Kevin's quotation alert, automatic (12 Dec 2026: "extra channel in slack met een automatic alert en dat ze
 // getagd worden: 20 products ready for quotation in dashboard, check the list") ----

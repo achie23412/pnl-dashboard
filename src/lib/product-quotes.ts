@@ -244,7 +244,7 @@ export const LIVE_STORES: Record<string, string> = {
 }
 const LIVE_KV = "live-quotations"
 
-export type LiveProduct = { store: string; id: string; title: string; url: string; image: string | null; variants: string[]; price: number; compare_at: number | null }
+export type LiveProduct = { store: string; id: string; title: string; url: string; image: string | null; image2?: string | null; variants: string[]; price: number; compare_at: number | null }
 export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string; size_chart?: string; photos?: string[]; chart_images?: string[]; prices?: CountryPrices }
 
 export async function fetchLiveProducts(store: string): Promise<{ products: LiveProduct[]; error?: string }> {
@@ -262,7 +262,7 @@ export async function fetchLiveProducts(store: string): Promise<{ products: Live
         const prices = p.variants.map((v) => Number(v.price)).filter((n) => n > 0)
         const cmps = p.variants.map((v) => Number(v.compare_at_price) || 0)
         products.push({
-          store, id: String(p.id), title: p.title, url: `https://${domain}/products/${p.handle}`, image: p.images?.[0]?.src || null,
+          store, id: String(p.id), title: p.title, url: `https://${domain}/products/${p.handle}`, image: p.images?.[0]?.src || null, image2: p.images?.[1]?.src || null,
           variants: p.variants.map((v) => v.title).filter((t) => t && t !== "Default Title"),
           price: prices.length ? Math.min(...prices) : 0,
           compare_at: Math.max(0, ...cmps) || null,

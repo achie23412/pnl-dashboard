@@ -136,7 +136,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-price-deductions · #price-deductions",
         what: "Better prices: products that cost us too much (COGS above 32%), products that sell 20+ in 30 days, and (USAdrop) Coach Kevin's quotation alert for products without a price.",
-        bot: "PRICE REQUEST (20 sold, again at 60) and OLD SUPPLIER QUOTED LESS: one message per product, max 15 new a day. HIGH COST is not posted any more (since 21 Dec 2026): it waits on Supplier Cases. Keano decides on the dashboard. Agreed prices are checked on every invoice. USAdrop: \"N products ready for quotation\" at most once a day.",
+        bot: "PRICE REQUEST (20 sold, again at 60), OLD SUPPLIER QUOTED LESS and CHEAPER ON 1688 (USAdrop asks over 25% more than normal for what the exact same product costs on 1688): one message per product, max 15 new a day. The 1688 link is in the message when we found the exact same product: once per product, at most 3 a day, on USAdrop's working days. HIGH COST is not posted any more (since 21 Dec 2026): it waits on Supplier Cases. Keano decides on the dashboard. Agreed prices are checked on every invoice. USAdrop: \"N products ready for quotation\" at most once a day.",
         steps: ["Nothing to do for Angel. A supplier question here: tag Keano."],
         done: "Keano decided.",
         check: "Owner: once a day",
