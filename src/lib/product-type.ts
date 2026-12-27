@@ -47,7 +47,32 @@ export const isOwnType = (type: string) => { const t = type.trim().toLowerCase()
 
 // The type of a new draft: one of ours stays, else what its new title says, else what the competitor had ("import right
 // first time", so a launch doesn't need this fix later)
-export const draftType = (title: string, before: string, store: string): string => (isOwnType(before) ? before.trim() : typeFromTitle(title, store) || before)
+// Maeve & Shelby ("Helen Downey" in the code) sorts its collections by product type, with one plain type per kind from its
+// Australian wording guide ("Dress", never "Maxi Dress"). The importer copied the competitor's type there (none, or
+// "#AF-0576 Cherie"), so new drafts missed their collection (27 Dec 2026). Checked on its 300 live products: all right.
+const AU_STORE = "Helen Downey"
+const AU: [string, string][] = [
+  ["dress|gown|sundress", "Dress"], ["two[ -]piece set|set", "Two-Piece Set"], ["suit", "Suit"], ["jumpsuit|playsuit", "Jumpsuit"], ["shacket|shirt jacket", "Shacket"], ["jacket", "Jacket"],
+  ["coat|overcoat|parka|raincoat", "Coat"], ["blazer", "Blazer"], ["waistcoat", "Waistcoat"], ["vest", "Vest"], ["cardigan", "Cardigan"], ["quarter[ -]zip(?: jumper)?", "Quarter-Zip"],
+  ["hoodie", "Hoodie"], ["sweatshirt", "Sweatshirt"], ["jumper", "Jumper"], ["turtleneck", "Turtleneck"], ["polo(?: shirt)?", "Polo Shirt"], ["henley(?: shirt)?", "Henley Shirt"],
+  ["blouse", "Blouse"], ["t[ -]shirt", "T-Shirt"], ["shirt", "Shirt"], ["top|tunic|camisole", "Top"], ["skirt", "Skirt"], ["skort", "Skort"], ["trackpants", "Trackpants"], ["leggings", "Leggings"],
+  ["jeans", "Jeans"], ["pants", "Pants"], ["boardshorts", "Boardshorts"], ["shorts", "Shorts"], ["boots", "Boots"], ["sneakers", "Sneakers"], ["loafers", "Loafers"], ["oxford shoes|oxfords", "Oxford Shoes"],
+  ["espadrilles", "Espadrilles"], ["mules", "Mules"], ["sandals", "Sandals"], ["thongs", "Thongs"], ["heels", "Heels"], ["flats", "Flats"],
+]
+const AU_COMPILED = AU.map(([w, type]) => ({ re: new RegExp(`(?:^|[^a-z0-9])(${w})$`, "i"), type }))
+export function auType(title: string): string | null {
+  const head = title.split(/\s[–—-]\s/)[0].split(/ with /i)[0].trim().replace(/\s+/g, " ")
+  let best: { len: number; type: string } | null = null
+  for (const { re, type } of AU_COMPILED) {
+    const m = head.match(re)
+    if (m && (!best || m[1].length > best.len)) best = { len: m[1].length, type }
+  }
+  return best?.type ?? null
+}
+
+export const draftType = (title: string, before: string, store: string): string =>
+  store === AU_STORE ? auType(title) || (AU.some(([, t]) => t === before.trim()) ? before.trim() : "") // not clear = empty, never the competitor's
+    : isOwnType(before) ? before.trim() : typeFromTitle(title, store) || before
 
 // A copied type that already names this product is fine as it is, also with "Men's" or a season code around it: every word
 // of it is in the title ("Wedding Dress", "Winter Coats"), or it says the same or a wider type ("Jumpers", "Women's Boots" on

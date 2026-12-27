@@ -16,6 +16,16 @@ const room = (left, o = {}) => ({ [WF]: { left, used: 50 - left, limit: 50, draf
 const ranked = (list) => [...list].sort((a, b) => batchTier(a) - batchTier(b))
 const today = (plan, list) => list.filter((a) => plan.get(a.id) === "today")
 
+test("Maeve & Shelby drafts get the store's own plain type, never the competitor's", () => {
+  const MS = "Helen Downey"
+  const cases = [
+    ["Women's Corset Maxi Dress – Square Neck", "", "Dress"], ["Women's Platform Thong Sandals – Toe Post", "#AF-0576 Cherie", "Sandals"], ["Men's Pleated Wide Leg Pants – Button Tab", "Trousers", "Pants"],
+    ["Women's Linen Two-Piece Set – Wide Leg", "Dresses", "Two-Piece Set"], ["Women's Tailored Suit – Belted", "", "Suit"], ["Men's Linen T-Shirt – Crew Neck", "Tops", "T-Shirt"], ["Men's Something New – Zip", "Home", ""], ["Men's Something New – Zip", "Coat", "Coat"],
+  ]
+  for (const [title, before, want] of cases) assert.equal(draftType(title, before, MS), want, title)
+  assert.equal(typeFix({ title: "Women's Maxi Dress – V Neck", productType: "" }, MS), null) // no advice on live products
+})
+
 test("the type comes from our own title: the word before the dash, in the store's wording", () => {
   const cases = [
     ["Men's Relaxed Straight Leg Cargo Pants – Multi Pocket", WF, "Cargo Trousers"], ["Men's Cargo Pants – Multi Pocket", SA, "Cargo Pants"],
