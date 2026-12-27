@@ -239,13 +239,13 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         pick: (amount, sent) => pickChecked({ opps: ideas.opportunities!.filter((o) => !tried.has(o.id)), store: st, days: days.length, windowEnd: days[days.length - 1], amount, sent, skip: tried, onStep: (t) => setRefillMsg({ store: st, text: t }) }),
       })
       const links = got.links
-      if (!links.length) throw new Error(`No validated bestsellers left for ${st}. ${notSentText(got.notSent) || "Run a new competitor scan on Product Ideas, then Refill again."}`)
+      if (!links.length) throw new Error(`No validated bestsellers left for ${storeLabel(st)}. ${notSentText(got.notSent) || "Run a new competitor scan on Product Ideas, then Refill again."}`)
       // The new products take the go-live days of the ones they replace; those leave the batch
       const replaced = gaps.slice(0, links.length)
       const title = new Map(got.picks.map((p) => [p.id, p.title]))
       const saved = await post("/api/upload-schedule", { store: st, items: links.map((l, i) => ({ opp_id: l.id, title: title.get(l.id) || "", date: replaced[i].date })), remove: replaced.map((g) => g.opp_id) })
       const left = gaps.length - links.length
-      setRefillMsg({ store: st, text: `Added ${links.length} to the ${st} batch: ${links.map((l) => (title.get(l.id) || "").slice(0, 45)).join(" · ")}.${saved.error ? ` Their go-live days weren't saved: ${saved.error}.` : ""}${left ? ` Still ${left} short: no more strong candidates (run a new scan).` : ""} Writing their listings now; they appear under Check.` })
+      setRefillMsg({ store: st, text: `Added ${links.length} to the ${storeLabel(st)} batch: ${links.map((l) => (title.get(l.id) || "").slice(0, 45)).join(" · ")}.${saved.error ? ` Their go-live days weren't saved: ${saved.error}.` : ""}${left ? ` Still ${left} short: no more strong candidates (run a new scan).` : ""} Writing their listings now; they appear under Check.` })
       setRefilling(null)
       await run({ list: links.map((l) => l.url), store: st })
       loadShort()
@@ -352,8 +352,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         {shortErr && <Notice tone="warning">Planned go-live days not loaded: {shortErr.slice(0, 160)}</Notice>}
         {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
           <div key={st} className="callout mb-2 text-[12.5px] flex flex-wrap items-center gap-2">
-            <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
-            <Button size="sm" onClick={() => refill(st)} disabled={!!refilling || !!running} title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}>
+            <span><b style={{ color: "var(--text)" }}>{storeLabel(st)} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
+            <Button size="sm" onClick={() => refill(st)} disabled={!!refilling || !!running} title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${storeLabel(st)} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}>
               {refilling === st ? "Refilling…" : `Refill ${x.items.length}`}
             </Button>
           </div>
@@ -368,7 +368,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             <span>From Product Ideas:</span>
             {Object.entries(waiting).map(([st, items]) => (
               <button type="button" className="chip" aria-pressed={store === st && !!urls} key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time.">
-                {items.length} for {st}
+                {items.length} for {storeLabel(st)}
               </button>
             ))}
           </div>

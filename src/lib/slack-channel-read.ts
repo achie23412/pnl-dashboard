@@ -57,7 +57,7 @@ const partOnly = (text: string) => /\bonly\b|\bone item\b|\b1 item\b|\bpart of\b
 
 export const STORE_WORDS: Record<string, RegExp> = {
   "Walsh & Farley": /walsh|farley|\bw&f\b|\bw&amp;f\b/, "Carter & Collins": /carter|collins|\bc&c\b|\bc&amp;c\b/,
-  "Susan & Allen": /susan|allen|\bs&a\b|\bs&amp;a\b/, "Helen Downey": /helen|downey/, LUMEGLASSES: /lum[eé]/,
+  "Susan & Allen": /susan|allen|\bs&a\b|\bs&amp;a\b/, "Helen Downey": /helen|downey|maeve|shelby/, LUMEGLASSES: /lum[eé]/,
 }
 // Two stores can have the same order number: the message must name the store then, else nothing is changed
 function pickStore(cs: Case[], text: string): Case[] {

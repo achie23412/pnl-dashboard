@@ -282,7 +282,7 @@ export function AlertsTab() {
   const startJob = async (store: string, items: Alert[]) => {
     const r = await fetch("/api/product-actions/job", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, items: items.map(payloadOf) }) })
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) { window.alert(`${store}: ${j.error || `could not start (${r.status})`}`); return false }
+    if (!r.ok) { window.alert(`${storeLabel(store)}: ${j.error || `could not start (${r.status})`}`); return false }
     togglePick(items.map((a) => a.id), false)
     window.dispatchEvent(new CustomEvent("apply-run", { detail: { store, total: items.length, ok: 0, failed: 0 } }))
     return true
@@ -290,7 +290,7 @@ export function AlertsTab() {
   const summary = (items: Alert[]) => Array.from(new Set(items.map((a) => a.store))).map((st) => {
     const xs = items.filter((a) => a.store === st)
     const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-    return `${st}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
+    return `${storeLabel(st)}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
   }).join("\n")
   // One store (its Approve and apply button) or every ticked fix in every store (the button above the stores)
   const approveAndApply = async (list: Alert[], resume = false) => {
@@ -306,7 +306,7 @@ export function AlertsTab() {
     loadShared()
   }
   const stopJob = async (store: string) => {
-    if (!window.confirm(`Stop ${store} after the fix it's doing now? What's done stays done.`)) return
+    if (!window.confirm(`Stop ${storeLabel(store)} after the fix it's doing now? What's done stays done.`)) return
     await fetch("/api/product-actions/job", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, stop: true }) })
     loadShared()
   }

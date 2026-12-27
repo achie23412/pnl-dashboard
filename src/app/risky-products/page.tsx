@@ -23,7 +23,7 @@ function supplierMessage(store: string, product: string, events: ComplaintEvent[
   const reasons = Array.from(new Set(events.map((e) => e.reasonLabel))).join(", ")
   const orders = events.map((e) => e.order).filter(Boolean).join(", ")
   return [
-    `Quality alert: ${product} (${store})`,
+    `Quality alert: ${product} (${storeLabel(store)})`,
     `${events.length} customer complaints in the last ${RISKY_DAYS} days: ${reasons}.`,
     orders ? `Orders: ${orders}.` : "",
     ...events.filter((e) => e.note).slice(0, 5).map((e) => `- ${e.order || e.date}: ${e.note}`),

@@ -4,7 +4,7 @@ export const GOOGLE_STORES: Record<string, string> = {
   "Walsh & Farley": "walshandfarley.com",
   "Carter & Collins": "carterandcollins.com",
   "Susan & Allen": "susanandallen.com",
-  "Helen Downey": "helendowney.com",
+  "Helen Downey": "maeveandshelby.com",
 }
 
 export type RawProduct = {

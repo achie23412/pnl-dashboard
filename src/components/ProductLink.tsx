@@ -4,6 +4,7 @@
 // Clicks don't bubble, so rows that expand on click keep working.
 // A product refunded too often gets a red "Risky" badge (refund rate rule, Risky Products).
 // Any product with refunds gets a small "↩ n" link that opens its refunds on the Refunds page.
+import { storeLabel } from "@/lib/constants"
 import { RiskyBadge } from "@/components/RiskyBadge"
 import { useRefundRisk } from "@/lib/use-refund-risk"
 
@@ -44,7 +45,7 @@ export function ProductLink({ store, name, productId, className, style, maxWidth
         target="_blank"
         rel="noreferrer"
         onClick={stop}
-        title={`Open "${name}" in the ${store} store`}
+        title={`Open "${name}" in the ${storeLabel(store)} store`}
         className={`truncate hover:underline ${className || "font-medium"}`}
         style={{ color: "var(--text)", ...style }}
       >

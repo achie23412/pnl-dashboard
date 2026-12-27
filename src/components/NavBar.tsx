@@ -445,7 +445,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
   const n = (v: number) => v.toLocaleString("en-GB")
   const tip = s
     ? s.perStore
-        .map((r) => (r.error ? `${r.store}: could not load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved product${r.disapproved === 1 ? "" : "s"} in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
+        .map((r) => (r.error ? `${storeLabel(r.store)}: could not load` : `${storeLabel(r.store)}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved product${r.disapproved === 1 ? "" : "s"} in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
         .join("\n")
     : undefined
   return (

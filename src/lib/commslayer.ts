@@ -150,7 +150,7 @@ const STORE_HINTS: [RegExp, string][] = [
   [/susan|allen|\bsa\b/i, "Susan & Allen"],
   [/carter|collins|\bcc\b/i, "Carter & Collins"],
   [/walsh|farley|\bwf\b/i, "Walsh & Farley"],
-  [/helen|downey|\bhd\b/i, "Helen Downey"],
+  [/helen|downey|\bhd\b|maeve|shelby/i, "Helen Downey"],
   [/lume/i, "LUMEGLASSES"],
   [/blinky/i, "Blinky"],
 ]

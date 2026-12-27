@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 
@@ -38,7 +39,7 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
       {total} order{total === 1 ? "" : "s"} in this period {total === 1 ? "isn't" : "aren't"} on an uploaded invoice.{" "}
       {Array.from(by.entries()).map(([store, c]) => (
         <span key={store} className="mr-2 inline-block">
-          <span style={{ color: "var(--text)" }}>{store}</span>: {c.unpaid} ({c.shipped} with tracking, {c.unpaid - c.shipped} without){c.missing ? ` · ${c.missing} item${c.missing === 1 ? "" : "s"} without a USAdrop price ($0)` : ""}
+          <span style={{ color: "var(--text)" }}>{storeLabel(store)}</span>: {c.unpaid} ({c.shipped} with tracking, {c.unpaid - c.shipped} without){c.missing ? ` · ${c.missing} item${c.missing === 1 ? "" : "s"} without a USAdrop price ($0)` : ""}
         </span>
       ))}
       <br />

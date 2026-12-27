@@ -130,7 +130,7 @@ const STORE_WORDS: [string, RegExp][] = [
   ["Susan & Allen", /susan\s*(&|and)\s*allen|\bS&A\b/i],
   ["Walsh & Farley", /walsh\s*(&|and)\s*farley|\bW&F\b/i],
   ["Carter & Collins", /carter\s*(&|and)\s*collins|\bC&C\b/i],
-  ["Helen Downey", /helen\s*downey/i],
+  ["Helen Downey", /helen\s*downey|maeve\s*(&|and)?\s*shelby/i],
   ["LUMEGLASSES", /\blum[eé]/i],
   ["Blinky", /blinky/i],
 ]

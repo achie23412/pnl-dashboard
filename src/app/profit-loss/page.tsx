@@ -315,7 +315,7 @@ export default function ProfitLossPage() {
           label="Stores"
           // Every Google store and every selected store is listed, also without data yet (Helen Downey was selected but
           // missing from the list, so "4 selected" showed 3 stores; owner, 11 Dec 2026)
-          options={Array.from(new Set([...(dataStores.length ? dataStores : ALL_STORES), ...SHEET_STORES, ...storeF.values])).map((st) => ({ value: st, label: `${st}${SHEET_STORES.includes(st) ? " (Google)" : ""}${dataStores.length && !dataStores.includes(st) ? " · no data yet" : ""}` }))}
+          options={Array.from(new Set([...(dataStores.length ? dataStores : ALL_STORES), ...SHEET_STORES, ...storeF.values])).map((st) => ({ value: st, label: `${storeLabel(st)}${SHEET_STORES.includes(st) ? " (Google)" : ""}${dataStores.length && !dataStores.includes(st) ? " · no data yet" : ""}` }))}
           summaryText={isGoogle ? `Google stores (${SHEET_STORES.length})` : undefined}
           value={storeF}
           onChange={setStoreF}
@@ -394,7 +394,7 @@ export default function ProfitLossPage() {
                   <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }} title={cmpTitle}>% = {cmp.running ? `${rangeLabel(from, cmp.to)} ` : ""}vs {prevLabel}</div>
                 </div>
                 {openInScope.length > 0 && (() => {
-                  const per = Array.from(new Set(openInScope.map((o) => o.store))).map((st) => `${st} ${openOf(st)}`).join(" · ")
+                  const per = Array.from(new Set(openInScope.map((o) => o.store))).map((st) => `${storeLabel(st)} ${openOf(st)}`).join(" · ")
                   const items = openInScope.reduce((a, o) => a + (o.unquoted || 0), 0)
                   return (
                     <Notice tone="warning">

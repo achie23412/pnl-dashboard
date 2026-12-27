@@ -240,7 +240,7 @@ export const LIVE_STORES: Record<string, string> = {
   "Walsh & Farley": "walshandfarley.com",
   "Carter & Collins": "carterandcollins.com",
   "Susan & Allen": "susanandallen.com",
-  "Helen Downey": "helendowney.com",
+  "Helen Downey": "maeveandshelby.com",
 }
 const LIVE_KV = "live-quotations"
 

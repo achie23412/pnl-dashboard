@@ -59,7 +59,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     ],
   },
   {
-    group: "Supplier chats: USAdrop (#usadrop-…, Google stores: Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey) and ShipGoods (same name without usadrop-, Lumé only)",
+    group: "Supplier chats: USAdrop (#usadrop-…, Google stores: Walsh & Farley, Carter & Collins, Susan & Allen, Maeve & Shelby) and ShipGoods (same name without usadrop-, Lumé only)",
     note: "Owner, 13 Dec 2026: customer problems only reach Angel, so Angel posts them in the supplier chat herself and replies there. One message per order, every reply in that order's thread. The bot only posts its own automatic checks. Google store order = #usadrop-… chat, Lumé order = the chat without usadrop-. Old Google orders from before the switch (W&F before #1133, C&C before #1064, S&A before #51037) go to the ShipGoods chat. No emojis.",
     channels: [
       {

@@ -14,7 +14,7 @@ const STORE_SHORT: Record<string, string> = {
   "Walsh & Farley": "W&F",
   "Carter & Collins": "C&C",
   "Susan & Allen": "S&A",
-  "Helen Downey": "HD",
+  "Helen Downey": "M&S AU",
 }
 
 // The first number in a title, and the title with that number taken out ("Fix the address on # orders")

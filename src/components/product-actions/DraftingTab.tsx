@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -306,7 +307,7 @@ export function DraftingTab() {
             {Object.entries(data.by_store).map(([store, candidates]) => (
               <div key={store}>
                 <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
-                  <span>{store} ({candidates.length})</span>
+                  <span>{storeLabel(store)} ({candidates.length})</span>
                   {data.feed_room?.[store]?.limit ? (
                     <span style={{ color: "var(--text-dim)" }}>
                       Feed changes left today: <b style={{ color: data.feed_room[store].left > 0 ? "var(--green)" : "var(--red)" }}>{data.feed_room[store].left}</b> of {data.feed_room[store].limit} ({data.feed_room[store].pct}% rule) · drafts left {data.feed_room[store].draftsLeft}

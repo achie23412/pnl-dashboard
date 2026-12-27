@@ -136,15 +136,15 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         try {
           if (!wanted) { await post({ action: "add", store: st, items: old, picked: 0, waiting, wanted: old.length, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}). ${oldNote}`.trim() }); continue }
           const dates = publishDates(today, Math.ceil((waiting + wanted) / PUBLISH_PER_DAY), [0, 1, 2, 3, 4, 5, 6])
-          setPlanning(`${st}: picking ${wanted} new products…`)
+          setPlanning(`${storeLabel(st)}: picking ${wanted} new products…`)
           // Picks already sent for another store this run: same product link, no new approval (the idea stays on its
           // first store); the rest are approved for this store and sent. One that drops out is replaced (fill-store.ts)
           const got = await fillStore({
-            store: st, wanted, shared, tried, post: postJ, step: (t) => setPlanning(`${st}: ${t}`),
+            store: st, wanted, shared, tried, post: postJ, step: (t) => setPlanning(`${storeLabel(st)}: ${t}`),
             pick: (amount, sent) => {
               const out = new Set(sent.map((x) => x.url))
               const open = new Map(Array.from(shared).filter(([, url]) => !out.has(url)))
-              return pickChecked({ opps: ideas.opportunities!.filter((o) => !tried.has(o.id) || open.has(o.id)), store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount, shared: open, checked: new Set(open.keys()), listings, sent: [...early.write, ...sent], skip: new Set(Array.from(tried).filter((id) => !open.has(id))), onStep: (t) => setPlanning(`${st}: ${t}`) })
+              return pickChecked({ opps: ideas.opportunities!.filter((o) => !tried.has(o.id) || open.has(o.id)), store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount, shared: open, checked: new Set(open.keys()), listings, sent: [...early.write, ...sent], skip: new Set(Array.from(tried).filter((id) => !open.has(id))), onStep: (t) => setPlanning(`${storeLabel(st)}: ${t}`) })
             },
           })
           const links = got.links
@@ -156,7 +156,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
           const dated = items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date }))
           const saved = dated.length ? await postJ("/api/upload-schedule", { store: st, items: dated }) : {}
-          if (saved.error) setErr((x) => [x, `${st}: go-live days not saved (${saved.error}). Its listings are still made.`].filter(Boolean).join(" ")) // audit, 22 Dec 2026
+          if (saved.error) setErr((x) => [x, `${storeLabel(st)}: go-live days not saved (${saved.error}). Its listings are still made.`].filter(Boolean).join(" ")) // audit, 22 Dec 2026
           // Short = why, in the server's own words (never "no competitor sells it any more" for a product that went elsewhere)
           const why = links.length < wanted ? [...got.notes.filter((n) => !n.startsWith("Every product below")).slice(0, 3), notSentText(got.notSent)] : []
           await post({ action: "add", store: st, items: [...old, ...items], picked: got.picks.length, waiting, wanted: total, note: [oldNote, got.reused ? `${got.reused} also picked for another store (one quote for both).` : "", ...why].filter(Boolean).join(" ") })
@@ -211,7 +211,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
           <span style={{ color: "var(--text-dim)" }}>Stores:</span>
           {STORES.map((s) => (
-            <button type="button" className="chip" aria-pressed={stores.includes(s)} key={s} onClick={() => setStores((xs) => (xs.includes(s) ? xs.filter((x) => x !== s) : [...xs, s]))}>{s}</button>
+            <button type="button" className="chip" aria-pressed={stores.includes(s)} key={s} onClick={() => setStores((xs) => (xs.includes(s) ? xs.filter((x) => x !== s) : [...xs, s]))}>{storeLabel(s)}</button>
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
           {BATCHES.map((n) => <button type="button" className="chip" aria-pressed={batches === n} key={n} onClick={() => setBatches(n)}>{n}</button>)}
@@ -220,12 +220,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           </Button>
           {/* What each store gets: always ends on a round 10/20/30 (coming → coming + new) */}
           <div className="basis-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            {!coming ? "Loading the store counts…" : <>Makes {stores.map((st) => { const n = newFor(st, false) || 0; return `${st} ${n} new (${coming[st]} → ${coming[st] + n})` }).join(" · ")}. Always ends on a round 10.</>}
+            {!coming ? "Loading the store counts…" : <>Makes {stores.map((st) => { const n = newFor(st, false) || 0; return `${storeLabel(st)} ${n} new (${coming[st]} → ${coming[st] + n})` }).join(" · ")}. Always ends on a round 10.</>}
           </div>
           {coming && (
             <div className="basis-full flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               <span>Round up only:</span>
-              <span>{toRound.length ? toRound.map((st) => `${st} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
+              <span>{toRound.length ? toRound.map((st) => `${storeLabel(st)} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
               <Button size="sm" onClick={() => start(true)} disabled={!toRound.length || checking} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</Button>
             </div>
           )}
@@ -241,7 +241,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         const left = run.items.filter((i) => i.state === "waiting" || i.state === "writing").length
         const look = problems.length
         const at = (iso?: string) => new Date(iso || run.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
-        const perStore = run.stores.map((st) => `${st} ${count(st, ["draft"])}`).join(" · ")
+        const perStore = run.stores.map((st) => `${storeLabel(st)} ${count(st, ["draft"])}`).join(" · ")
         // One status line that says plainly where it is: planning, running, done (with what it made), nothing made, stopped
         const s = planning ? { tone: "#64b5ff", tag: "Planning", text: `${planning} Keep this page open until it says Running (about a minute per store).` }
           : run.phase === "planning" ? { tone: "#64b5ff", tag: "Planning", text: "Planning in another tab or window." }

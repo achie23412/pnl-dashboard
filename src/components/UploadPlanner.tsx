@@ -12,6 +12,7 @@
 //  - season: the clothing type's season this month (Seasons page, same rule): in season → more, off-season → fewer
 //  - what sells: units sold per gender + product type in this store (src/lib/sales-mix.ts) → more of what
 //    sells hard, and inside a type the gender that sells goes first (Kevin, 15 Dec 2026)
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } from "@/lib/opportunity-engine"
@@ -462,9 +463,9 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (noneRead) { /* said above, once */ }
-  else if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Only bestsellers of validated competitors count; add more of those to get more.`) }
-  else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
-  if (!noneRead && a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Only bestsellers of validated competitors count. Add more of those to get more.`)
+  else if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${storeLabel(store)}, ${a.amount} wanted. Only bestsellers of validated competitors count; add more of those to get more.`) }
+  else if (pipeline >= capacity) notes.push(`${pipeline} products for ${storeLabel(store)} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
+  if (!noneRead && a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${storeLabel(store)}. Only bestsellers of validated competitors count. Add more of those to get more.`)
 
   // Your own results per category, and per gender + category (last 30 days, EUR)
   const own = new Map<string, { spend: number; revenue: number }>()
@@ -477,7 +478,7 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
       own.set(k, o)
     }
   }
-  if (a.salesMissing) notes.push(`Shopify didn't give all sales of ${store} just now, so your own results and "what sells" are not used this time. Plan again in a minute to use them.`)
+  if (a.salesMissing) notes.push(`Shopify didn't give all sales of ${storeLabel(store)} just now, so your own results and "what sells" are not used this time. Plan again in a minute to use them.`)
   else if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
   // Live coverage per category
   const liveCount = new Map<string, number>()
@@ -497,11 +498,11 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   }
   const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
   if (a.salesMissing) { /* said above */ }
-  else if (!mix.units) notes.push(`No sales in ${store} in the last 30 days, so "what sells" is not used this time.`)
+  else if (!mix.units) notes.push(`No sales in ${storeLabel(store)} in the last 30 days, so "what sells" is not used this time.`)
   else {
     const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
     const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")
-    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. The batch is first split between men and women like these sales; then each gender's places go over its types (half competitor demand, half that gender's own sales).`)
+    notes.push(`What sells in ${storeLabel(store)} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. The batch is first split between men and women like these sales; then each gender's places go over its types (half competitor demand, half that gender's own sales).`)
   }
 
   // One run: share `amount` places over the product types of `pool`. g = one gender (owner, 16 Dec 2026: the batch is
@@ -664,7 +665,7 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   const women = picks.filter((p) => p.gender === "women").length
   const men = picks.filter((p) => p.gender === "men").length
   const sharedPicks = picks.filter(isShared).length
-  if (a.shared?.size) notes.push(`${sharedPicks} of ${picks.length} are products already picked for another store in this run (${sharedIn.length} of ${a.shared.size} fit ${store}: not in the store yet, and their type has a place here). One USAdrop quote covers them in every store.`)
+  if (a.shared?.size) notes.push(`${sharedPicks} of ${picks.length} are products already picked for another store in this run (${sharedIn.length} of ${a.shared.size} fit ${storeLabel(store)}: not in the store yet, and their type has a place here). One USAdrop quote covers them in every store.`)
   if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by >= today && p.launch_by <= windowEnd).length} have a season deadline in this period (they go first inside their type).`)
 
   return { store, days, capacity, pipeline, available, amount, cats, picks, notes, mix }

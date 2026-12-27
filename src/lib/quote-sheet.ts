@@ -22,6 +22,7 @@ const QUOTE_HOST_STORE: Record<string, string> = {
   "carterandcollins.com": "Carter & Collins",
   "susanandallen.com": "Susan & Allen",
   "helendowney.com": "Helen Downey",
+  "maeveandshelby.com": "Helen Downey",
 }
 
 function parseCsvRow(row: string): string[] {

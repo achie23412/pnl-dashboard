@@ -111,7 +111,7 @@ export function NumbersTab() {
     const pid = p.product_ids?.[0]
     if (!pid) { window.alert("This product has no Shopify id in the data, so its USAdrop price can't be saved."); return }
     const now = p.cogs_source === "usadrop" && p.cogs_usd != null ? p.cogs_usd.toFixed(2) : ""
-    const v = window.prompt(`USAdrop price in USD for "${p.product_name}" (${p.store}). This becomes its COGS for every price rule and the P&L. Leave empty to remove it.`, now)
+    const v = window.prompt(`USAdrop price in USD for "${p.product_name}" (${storeLabel(p.store)}). This becomes its COGS for every price rule and the P&L. Leave empty to remove it.`, now)
     if (v === null) return
     setUsaBusy(`${p.store}|${pid}`)
     try {

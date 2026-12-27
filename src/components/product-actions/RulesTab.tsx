@@ -475,7 +475,7 @@ export function RulesTab() {
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>
         <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen, Helen Downey) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
+          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen, Maeve &amp; Shelby) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
           {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue, spend and profit are shown in EUR (ECB rate of the period&apos;s days). The rules themselves work in each store&apos;s own currency (€30 threshold converted). Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>
       </More>

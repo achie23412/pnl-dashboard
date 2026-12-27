@@ -2,6 +2,7 @@
 // Store Settings → "Supplier: switch to USAdrop". Per Google store the first order USAdrop fulfils.
 // From that order on: COGS from the USAdrop quote sheet (ShipGoods for older orders) and quality
 // checks to #usadrop-quality-check. Empty = everything stays ShipGoods. Owner only (server checks).
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import { Panel, Badge, Button, TH, TD, ROW_BORDER } from "@/components/ui"
 
@@ -29,7 +30,7 @@ export function UsadropSwitchPanel() {
   }, [])
 
   const save = async (store: string, value: string | null) => {
-    if (value === null && !confirm(`Switch ${store} back to ShipGoods for all orders?`)) return
+    if (value === null && !confirm(`Switch ${storeLabel(store)} back to ShipGoods for all orders?`)) return
     setBusy(store)
     const r = await fetch("/api/store-settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, usadrop_from_order: value }) })
     const j = await r.json()
@@ -59,7 +60,7 @@ export function UsadropSwitchPanel() {
               const on = !!r?.usadrop_from_order
               return (
                 <tr key={s} style={ROW_BORDER}>
-                  <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text)" }}>{s}</td>
+                  <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text)" }}>{storeLabel(s)}</td>
                   <td className={TD}>
                     {on ? <Badge tone="green">{r!.usadrop_from_date === "2000-01-01" ? "USAdrop: all orders" : `USAdrop from ${r!.usadrop_from_order}${r!.usadrop_from_date ? ` (${nice(r!.usadrop_from_date)})` : ""}`}</Badge> : <Badge tone="grey">ShipGoods</Badge>}
                   </td>

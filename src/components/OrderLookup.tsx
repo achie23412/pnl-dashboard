@@ -55,7 +55,7 @@ export function OrderLookup() {
         </Button>
       </div>
       {err && <div className="mt-2 text-[12.5px]" style={{ color: "#ff453a" }}>{err}</div>}
-      {res && !res.length && <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No order found in Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey or Lumé.</div>}
+      {res && !res.length && <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No order found in Walsh & Farley, Carter & Collins, Susan & Allen, Maeve & Shelby or Lumé.</div>}
       {res && res.length > 0 && (
         <div className="mt-3 grid gap-2">
           {res.map((r) => (

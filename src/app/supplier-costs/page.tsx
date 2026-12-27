@@ -319,7 +319,7 @@ export default function SupplierCostsPage() {
             <div
               className="py-1 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis"
               style={{ color: "var(--text-muted)" }}
-              title={unquoted.map((p) => `${p.title.trim()} (${p.store})`).join("\n")}
+              title={unquoted.map((p) => `${p.title.trim()} (${storeLabel(p.store)})`).join("\n")}
             >
               <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>: no COGS% yet, so no raise. Hover to see them.
             </div>

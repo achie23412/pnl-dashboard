@@ -1,5 +1,6 @@
 // The "Day by day: <store>" P&L table as a PNG (next/og), for the coach's Slack channel.
 // Satori layout: every element with more than one child needs display: flex.
+import { storeLabel } from "@/lib/constants"
 import { ImageResponse } from "next/og"
 import { eur, eur0, xr, pct, longDate, sumLines, type CoachReport, type StoreReport, type PnlLine } from "@/lib/coach-report"
 import type { HubReport } from "@/lib/coach-hub"
@@ -218,7 +219,7 @@ function PnlRow({ name, line, bold, sub }: { name: string; line: PnlLine; bold?:
   return (
     <div style={{ display: "flex", height: 44, alignItems: "center", borderTop: `${bold ? 2 : 1}px solid ${bold ? "#2a3048" : C.line}`, fontWeight: bold ? 700 : 400 }}>
       <div style={{ display: "flex", flexDirection: "column", width: STORE_W, paddingLeft: 12 }}>
-        <div style={{ display: "flex", color: C.text }}>{name}</div>
+        <div style={{ display: "flex", color: C.text }}>{storeLabel(name)}</div>
         {sub ? <div style={{ display: "flex", fontSize: 11, color: C.dim, fontWeight: 400 }}>{sub}</div> : null}
       </div>
       {PNL_COLS.map((c) => (
@@ -273,7 +274,7 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
 
         {openOrders > 0 && (
           <div style={{ display: "flex", alignItems: "center", height: 44, marginBottom: 16, padding: "0 18px", borderRadius: 12, background: "#2a1f0e", border: "1px solid #6b4a12", color: "#fbbf24", fontSize: 15 }}>
-            {`COGS not final: ${openOrders} USAdrop order${openOrders === 1 ? "" : "s"} without a quote yet (${open.map((x) => `${x.store} ${x.orders}`).join(" · ")}). ${openItems} item${openItems === 1 ? "" : "s"} count $0, so profit is too high until USAdrop quotes or bills them.`}
+            {`COGS not final: ${openOrders} USAdrop order${openOrders === 1 ? "" : "s"} without a quote yet (${open.map((x) => `${storeLabel(x.store)} ${x.orders}`).join(" · ")}). ${openItems} item${openItems === 1 ? "" : "s"} count $0, so profit is too high until USAdrop quotes or bills them.`}
           </div>
         )}
         <div style={{ display: "flex", height: 168, background: C.panel, borderRadius: 14, border: `1px solid ${C.line}` }}>

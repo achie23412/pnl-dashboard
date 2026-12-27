@@ -360,7 +360,7 @@ export default function ProductLaunchPage() {
   const runPrices = async (key: string, label: string, items: PriceItem[]): Promise<boolean> => {
     if (!items.length) return false
     const cur = (st: string) => STORE_CURRENCY[st] || "USD"
-    const lines = items.map((x, i) => `${i + 1}. ${x.store === label ? "" : `${x.store}: `}${x.title.slice(0, 55)}${x.live ? " (live)" : ""}: ${money(x.before, cur(x.store))} → ${money(x.target, cur(x.store))}`).join("\n")
+    const lines = items.map((x, i) => `${i + 1}. ${x.store === label ? "" : `${storeLabel(x.store)}: `}${x.title.slice(0, 55)}${x.live ? " (live)" : ""}: ${money(x.before, cur(x.store))} → ${money(x.target, cur(x.store))}`).join("\n")
     const liveN = items.filter((x) => x.live).length
     if (!window.confirm(`Set USAdrop's quote price (28-32% COGS) on ${items.length === 1 ? "this product" : `these ${items.length} products`}?\n\n${lines}\n\n${liveN ? `${liveN} live: each is a price change in the feed, counted toward today's feed % (stops at the 20% max). ` : ""}Each price is read back from Shopify.`)) return false
     setBusy(key)
@@ -406,7 +406,7 @@ export default function ProductLaunchPage() {
     const bad = plans.filter((p) => !ok.includes(p as (typeof ok)[number]))
     if (!ok.length) { setMsg({ text: `No collection picked: ${bad.map((p) => `${p.title.slice(0, 40)}: ${p.result}`).join(" · ")}`, error: true }); setBusy(null); return }
     const lines = ok.map((p, i) => `${i + 1}. ${p.title.slice(0, 55)} → ${p.plan.want.join(", ")}`).join("\n")
-    if (!window.confirm(`Put ${ok.length === 1 ? "this draft" : `these ${ok.length} drafts`} in ${store} into these collections?\n\n${lines}${bad.length ? `\n\nNo pick for ${bad.length}: ${bad.map((p) => p.title.slice(0, 40)).join(", ")}` : ""}\n\nOnly the tags for these collections are added; the drafts stay drafts (no feed change). Shopify takes about 2 minutes to sort them.`)) { setMsg(null); setBusy(null); return }
+    if (!window.confirm(`Put ${ok.length === 1 ? "this draft" : `these ${ok.length} drafts`} in ${storeLabel(store)} into these collections?\n\n${lines}${bad.length ? `\n\nNo pick for ${bad.length}: ${bad.map((p) => p.title.slice(0, 40)).join(", ")}` : ""}\n\nOnly the tags for these collections are added; the drafts stay drafts (no feed change). Shopify takes about 2 minutes to sort them.`)) { setMsg(null); setBusy(null); return }
     setMsg({ text: `Adding the tags to ${ok.length} draft${ok.length === 1 ? "" : "s"}…` })
     const done: { title: string; missing: string[]; error?: string }[] = []
     for (let i = 0; i < ok.length; i += 20) {
@@ -648,7 +648,7 @@ export default function ProductLaunchPage() {
             ))}
             {noStock.length > 0 && (
               <div className="mt-1.5 text-[12px]" style={{ color: "#ff6961" }}>
-                Not in stock at USAdrop ({noStock.length}): {noStock.map((r) => `${r.store}: ${r.title.slice(0, 50)}${r.live ? " (live: put it back to draft)" : ""}`).join(" · ")}
+                Not in stock at USAdrop ({noStock.length}): {noStock.map((r) => `${storeLabel(r.store)}: ${r.title.slice(0, 50)}${r.live ? " (live: put it back to draft)" : ""}`).join(" · ")}
               </div>
             )}
             {other.length > 0 && (

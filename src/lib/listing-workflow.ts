@@ -3,7 +3,7 @@
 // 3. create it in Shopify as a draft, 4. publish it.
 import Anthropic from "@anthropic-ai/sdk"
 import { LISTING_SOP_PROMPT } from "@/lib/listing-sop"
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 import { getServiceClient } from "@/lib/supabase"
@@ -160,7 +160,7 @@ export async function generateListing(src: SourceProduct, store: string, extraNo
     `Description: ${src.description.slice(0, 4000)}`,
     src.productType ? `Product type: ${src.productType}` : "",
     src.options.length ? `Options: ${src.options.map((o) => `${o.name}: ${o.values.join(", ")}`).join(" | ")}` : "",
-    `Target store: ${store}`,
+    `Target store: ${storeLabel(store)}`,
     extraNotes ? `Extra notes from the store owner: ${extraNotes}` : "",
     `The images of the product are attached. Only describe what is visible or stated above.`,
     fix ? [

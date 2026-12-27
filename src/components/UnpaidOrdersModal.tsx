@@ -33,7 +33,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
   const markNotOurs = async (o: UnpaidOrder) => {
-    if (!confirm(`${o.store} ${o.order} was not fulfilled by USAdrop (paid and shipped via ShipGoods)?\n\nIt leaves the USAdrop COGS and this list, and its ShipGoods bill counts once ShipGoods bills it.`)) return
+    if (!confirm(`${storeLabel(o.store)} ${o.order} was not fulfilled by USAdrop (paid and shipped via ShipGoods)?\n\nIt leaves the USAdrop COGS and this list, and its ShipGoods bill counts once ShipGoods bills it.`)) return
     setBusy(o.store + o.order)
     const r = await fetch("/api/usadrop-not-ours", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: o.store, order: o.order, on: true }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
     setBusy(null)

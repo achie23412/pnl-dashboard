@@ -7,7 +7,7 @@ export const ISSUE_DOMAINS: Record<string, string> = {
   "Walsh & Farley": "walshandfarley.com",
   "Carter & Collins": "carterandcollins.com",
   "Susan & Allen": "susanandallen.com",
-  "Helen Downey": "helendowney.com",
+  "Helen Downey": "maeveandshelby.com",
 }
 export const PROBLEMS = ["Colour difference", "Different style", "Size", "Material / quality", "Out of stock", "Other"] as const
 export type Decision = "pending" | "approved" | "rejected"

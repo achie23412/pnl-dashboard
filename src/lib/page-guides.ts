@@ -464,7 +464,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/season-board": {
     what: "Step 3 of 7 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
-      "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
+      "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Maeve & Shelby).",
       "Check the Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
       "Look at the year strip. NOW marks this month. Click another month to plan ahead; the whole page then shows that month.",
       "Start with What to add this month. Each row is a clothing type whose searches are going up, with how many products each store should add (+15, +20, +10 or stop). Click a row to see why.",
@@ -644,7 +644,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Go live today: tick the products (or Tick the top N) and click Put N live in the bar. A confirm lists the products first. Ticking one product puts only that one live. Delete N next to it deletes everything you ticked (Clear unticks all first); it asks first and archives the Shopify drafts, so you can restore them there. Deleted products also leave Ready for Quotation and USAdrop's sheet, so USAdrop doesn't quote them; one another store still waits for stays.",
       "What gets ticked by itself: the best products that are in season and priced like what sells here. Held products are at the bottom with a red label (summer item in winter, season over, or a price over 2x the highest price sold here in 30 days, before discount). They are never ticked by themselves; tick one if you want it live anyway.",
       "At the end of a row: click the photo to see it big, the arrow opens the draft in Shopify, the pencil changes the title and text, the bin deletes it (archived in Shopify). A price with dots under it can be changed: click it.",
-      "No USAdrop quote yet? Est. COGS shows what it will probably cost at USAdrop (shipping included) and its share of the price now: green up to 32%, orange up to 40%, red above. It comes from the same product on 1688, looked up by itself every 10 minutes; the 1688 link is the best supplier we found (hover for how many it sold). Rough COGS = no exact match yet, so it is what that kind of product normally costs. It is an estimate: it never changes a price or the P&L, and USAdrop's quote replaces it. Helen Downey has none: USAdrop has given no price for Australia yet.",
+      "No USAdrop quote yet? Est. COGS shows what it will probably cost at USAdrop (shipping included) and its share of the price now: green up to 32%, orange up to 40%, red above. It comes from the same product on 1688, looked up by itself every 10 minutes; the 1688 link is the best supplier we found (hover for how many it sold). Rough COGS = no exact match yet, so it is what that kind of product normally costs. It is an estimate: it never changes a price or the P&L, and USAdrop's quote replaces it. Maeve & Shelby has none: USAdrop has given no price for Australia yet.",
       "Ready to go live means the Shopify draft has exactly USAdrop's quote price (read from Shopify on every load): each one shows a green USAdrop price tag (hover it for the quote, the sale price and the COGS %). A draft with any other price is in the line \"quoted: the draft needs its new sale price\": Resync sale price sets the quote price first.",
       "The labels under a product say why it is high or low in the list (Bestseller #3 = its place at the competitor, hover for the store and its visits; Weak competitor or Not a validated bestseller = not from a store with high visits or real growth: never ticked by itself, delete it if you don't want it), and if USAdrop quoted it: green = good, orange = careful, red = bad (hover for the numbers). The link behind them is the competitor the product came from, and next to it why that store: its visits a month and its growth in a month, from the last competitor scan (hover for the full line).",
       "Not ready yet and Put live in the last 7 days open with a click in each store's card. The batch plan for the next 7 days is at the bottom.",
@@ -1000,7 +1000,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Orange % = being fixed: on a Price Ladder, or a raise is lined up in Product Actions. Red % = nothing lined up yet, so start there.",
       "Below 28% is not good news by itself: the price may be too high to sell. Product Actions lowers it to 28–32%.",
       "Costs are in USD. Sale prices are in the store's currency and converted before COGS% is worked out.",
-      "The table lists what sold in the last 30 days: ShipGoods orders plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). A product without a sale is not here; Product Actions checks every live Google product.",
+      "The table lists what sold in the last 30 days: ShipGoods orders plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Maeve & Shelby (all). A product without a sale is not here; Product Actions checks every live Google product.",
       "A Google product without a USAdrop price shows \"no USAdrop price\" and gets no COGS% (we never guess). Ask USAdrop for a quote.",
     ],
     connects: [
@@ -1448,7 +1448,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "No reply after 48 hours: a reminder goes into the thread.",
       "Prices here are cost prices in USD, not selling prices.",
       "Saving = (average cost − agreed price) × units in the last 30 days. It changes when sales change.",
-      "Units come from ShipGoods plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). Units without a USAdrop price count $0 and are marked \"without a price\". Blinky (stopped 26 Nov) is left out.",
+      "Units come from ShipGoods plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Maeve & Shelby (all). Units without a USAdrop price count $0 and are marked \"without a price\". Blinky (stopped 26 Nov) is left out.",
     ],
     connects: [
       { label: "Supplier Costs", href: "/supplier-costs", why: "the same units and costs, with the 20-unit volume discount alert" },
@@ -1534,7 +1534,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
-      "This page only has ShipGoods data. Lumé ships through ShipGoods. W&F from #1133, C&C from #1064, S&A from #51037 and Helen Downey (all orders) ship through USAdrop, so those orders are not here.",
+      "This page only has ShipGoods data. Lumé ships through ShipGoods. W&F from #1133, C&C from #1064, S&A from #51037 and Maeve & Shelby (all orders) ship through USAdrop, so those orders are not here.",
       "An order with a logged refund may not need fixing. Check the refund badge before you contact ShipGoods.",
       "Waiting for quote is only a count. Those orders are not in the list.",
       "Refresh can still show numbers up to 10 minutes old.",
@@ -1876,7 +1876,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Check Saved now: grey Off, amber \"Starts …\" for a date still to come, green \"N% since …\" when it runs.",
     ],
     watch: [
-      "The USAdrop switch now: Walsh & Farley from #1133, Carter & Collins from #1064, Susan & Allen from #1037 (#51037 in Shopify; the dashboard matches both), Helen Downey all orders. Lumé stays on ShipGoods.",
+      "The USAdrop switch now: Walsh & Farley from #1133, Carter & Collins from #1064, Susan & Allen from #1037 (#51037 in Shopify; the dashboard matches both), Maeve & Shelby all orders. Lumé stays on ShipGoods.",
       "From the switch order on, COGS = USAdrop invoice, or USAdrop price (product + shipping) × quantity. Products without a USAdrop price count $0 and show up as a to-do.",
       "The media buyer fee counts from the start date. Pick the date it really started: a date in the past also changes the profit of those past days.",
       "The fee shows on Daily Report, Home, Profit & Loss and in the break-even ROAS.",

@@ -239,7 +239,7 @@ export default function CashflowPage() {
     .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor === "PayPal" ? paypalEur == null && !manual.PayPal : p.processor === "Whale Checkout" ? whopEur == null && !manual["Whale Checkout"] : p.processor !== "Shopify Payments" && !manual[p.processor]))
     .map((p): string => p.processor)
   if (!bankRows.length) missingBal.push("bank")
-  if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
+  if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${storeLabel(st)}`)
   for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${storeLabel(s.store)} Shopify (30-day estimate)`)
   // Whop → bank: every Whop payout of the last 60 days in EUR, with where the money is now
   const FAILED = new Set(["failed", "reversed", "canceled", "denied"])

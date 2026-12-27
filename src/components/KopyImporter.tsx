@@ -189,7 +189,7 @@ export function KopyImporter() {
                 <button className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
               ) : undefined}>
               <Button size="sm" variant="primary" disabled={busy || selectedCount === 0} onClick={importSelected}>
-                {busy ? "Importing…" : `Import ${selectedCount} as draft into ${store}`}
+                {busy ? "Importing…" : `Import ${selectedCount} as draft into ${storeLabel(store)}`}
               </Button>
             </SelectionBar>
             <div className="max-h-[360px] overflow-y-auto space-y-1">
@@ -218,7 +218,7 @@ export function KopyImporter() {
           <div className="flex flex-wrap gap-2">
             {kopyLists.map(([s, urls]) => (
               <button key={s} className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => navigator.clipboard.writeText(urls.join("\n"))}>
-                Copy {urls.length} URL{urls.length === 1 ? "" : "s"} for Kopy ({s})
+                Copy {urls.length} URL{urls.length === 1 ? "" : "s"} for Kopy ({storeLabel(s)})
               </button>
             ))}
           </div>

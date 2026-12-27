@@ -39,8 +39,10 @@ export const STORE_COLORS: Record<string, string> = {
   "Helen Downey": "#C9A24D",
 }
 
-// The name to show: Shopify calls the Lumé store "LUMEGLASSES"
-export const storeLabel = (store: string | null | undefined): string => (store === "LUMEGLASSES" ? "Lumé" : store === "mhqm15-gi" ? "Eleanor Brighton" : store || "")
+// The name to show. Shopify calls the Lumé store "LUMEGLASSES". "Helen Downey" was renamed to Maeve & Shelby
+// (maeveandshelby.com, 26 Dec 2026): the old name stays the key in the code and the database, so all saved rows keep
+// matching; only what people and shoppers read is the new name. Show a store with storeLabel, never the bare key.
+export const storeLabel = (store: string | null | undefined): string => (store === "LUMEGLASSES" ? "Lumé" : store === "Helen Downey" ? "Maeve & Shelby" : store === "mhqm15-gi" ? "Eleanor Brighton" : store || "")
 
 export const CHANNEL_COLORS: Record<string, string> = {
   Meta: "#4E6AA7",

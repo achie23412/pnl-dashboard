@@ -4,7 +4,7 @@ import { SIZE_OPTION, SIZE_ORDER, sortSizes, standardSize } from "@/lib/size-for
 // Always created as DRAFT. Never published here.
 import { cappedCompareAt } from "@/lib/sale-cap"
 export type LaunchPrice = { price: number; compareAt: number | null }
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { draftType } from "@/lib/product-type"
 
@@ -102,7 +102,7 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
       title: src.title,
       handle: src.handle,
       body_html: src.body_html || "",
-      vendor: store,
+      vendor: storeLabel(store), // the brand shoppers and Google see
       product_type: draftType(src.title, src.product_type || "", store), // ours, not the competitor's "Home" or "Clothing" (24 Dec 2026)
       tags: Array.from(new Set([...srcTags.filter((t) => !/^(sale|new|bestseller)$/i.test(t)), ...extraTags])).join(", "),
       status: "draft" as const, // owner rule: every upload goes in as a draft, never live

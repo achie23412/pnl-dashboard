@@ -871,7 +871,7 @@ export default function Dashboard() {
               )}
             </div>
             <More label="How amounts are converted">
-              Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, Helen Downey from AUD, and COGS from USD, with the ECB rate of each day
+              Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, Maeve &amp; Shelby from AUD, and COGS from USD, with the ECB rate of each day
               {rates.fallback
                 ? " (could not get ECB rates, using €1 = $1.11 / £0.835 / A$1.70)"
                 : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)} / A$${(rates.byDate[rates.dates[rates.dates.length - 1]].AUD || 0).toFixed(4)})`}
