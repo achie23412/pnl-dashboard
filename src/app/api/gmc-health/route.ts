@@ -7,7 +7,7 @@ import { daysAgo } from "@/lib/product-complaints"
 import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
-  GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError,
+  GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError, clearMerchantData,
   isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings, type ChangeRequest, type ChangeResult,
 } from "@/lib/gmc-health"
 import { gmcSuggestedPrice, cogsPctOf } from "@/lib/sale-cap"
@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 // Only a complete read is kept for the hour (audit, 22 Dec 2026: a store Shopify didn't answer for showed 0 sales everywhere)
-class StatsNotComplete { constructor(public read: StatsRead) {} }
+class StatsNotComplete { read: StatsRead; constructor(read: StatsRead) { this.read = read } }
 const cachedStats = unstable_cache(async () => {
   const read = await productStats30d()
   if (unreadText(read)) throw new StatsNotComplete(read)
@@ -212,7 +212,11 @@ export async function POST(req: NextRequest) {
     if (b.action === "settings") {
       if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
       const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
+      let was: string | null = null
       if (b.merchant_id !== undefined) {
+        const { data: cur, error: curErr } = await db.from("gmc_settings").select("merchant_id").eq("store", b.store).maybeSingle()
+        if (curErr) throw new Error(curErr.message)
+        was = (cur as { merchant_id: string | null } | null)?.merchant_id ?? null
         const id = String(b.merchant_id || "").replace(/\D/g, "")
         patch.merchant_id = id || null
       }
@@ -226,6 +230,9 @@ export async function POST(req: NextRequest) {
         const { error: e2 } = await db.from("gmc_settings").insert({ store: b.store, max_cog_pct: 30, feed_change_pct: FEED_TARGET_PCT, max_drafts_per_day: 50, ...patch })
         if (e2) throw new Error(e2.message)
       }
+      // Unlinked, or another account linked: the old account's rejections go. Saving "none" again finishes a clean-up that
+      // stopped halfway
+      if (b.merchant_id !== undefined && (!patch.merchant_id || patch.merchant_id !== was)) return NextResponse.json({ ok: true, ...(await clearMerchantData(b.store)) })
       return NextResponse.json({ ok: true })
     }
     if (b.action === "sync") {

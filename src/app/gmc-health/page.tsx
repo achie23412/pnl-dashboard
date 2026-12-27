@@ -315,7 +315,7 @@ export default function GmcHealthPage() {
     <PageShell
       title="GMC Health"
       breadcrumb="Front End → GMC Health"
-      description="Google stores (S&A, C&C, W&F, HD). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 15% daily feed change limit."
+      description="Google stores (S&A, C&C, W&F, M&S AU). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 15% daily feed change limit."
       actions={owner && data?.configured ? <Button size="sm" onClick={() => post("sync", { action: "sync" }, (j) => `Synced: ${((j.results as { store: string; error?: string; open_issues?: number }[]) || []).map((r) => `${short(r.store)} ${r.error ? `error (${r.error})` : `${r.open_issues} issues`}`).join(", ")}`)} disabled={!!busy}>{busy === "sync" ? "Syncing…" : "Sync now"}</Button> : undefined}
     >
       <FeedLimitBar />
@@ -345,7 +345,7 @@ export default function GmcHealthPage() {
               <ol className="text-[12.5px] list-decimal pl-4 space-y-1 mb-3" style={{ color: "var(--text-muted)" }}>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Google Cloud console: create a project (or use one), turn on <b>Merchant API</b>, create a <b>service account</b> and download its JSON key.</li>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Vercel → pnl-dashboard → Settings → Environment Variables: add <code>GOOGLE_MERCHANT_SA_JSON</code> with the whole JSON file as the value, then redeploy.</li>
-                <li>Merchant Center (each of the 4 accounts: S&amp;A, C&amp;C, W&amp;F, HD) → Settings → People and access: add {data.service_account ? <code>{data.service_account}</code> : "the service account's email"} with <b>Standard</b> access.</li>
+                <li>Merchant Center (each of the 4 accounts: S&amp;A, C&amp;C, W&amp;F, M&amp;S AU) → Settings → People and access: add {data.service_account ? <code>{data.service_account}</code> : "the service account's email"} with <b>Standard</b> access.</li>
                 <li>Fill in each store&apos;s Merchant Center ID below. Then click <b>Register API access</b> once per store with your Google login email. Then click <b>Sync now</b>.</li>
               </ol>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -354,10 +354,10 @@ export default function GmcHealthPage() {
                     <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</div>
                     <div className="flex gap-1 mb-1">
                       <input value={ids[s.store] || ""} onChange={(e) => setIds({ ...ids, [s.store]: e.target.value })} placeholder="Merchant Center ID" disabled={!owner} className="flex-1 min-w-0 px-2 py-1 rounded-md text-[11.5px]" style={box} />
-                      {owner && <Button size="sm" onClick={() => post(`id-${s.store}`, { action: "settings", store: s.store, merchant_id: ids[s.store] }, () => `Saved ${s.store}'s Merchant Center ID.`)} disabled={!!busy}>Save</Button>}
+                      {owner && <Button size="sm" onClick={() => post(`id-${s.store}`, { action: "settings", store: s.store, merchant_id: ids[s.store] }, () => (ids[s.store] || "").trim() ? `Saved ${storeLabel(s.store)}'s Merchant Center ID.` : `${storeLabel(s.store)} has no Merchant Center linked now.`)} disabled={!!busy}>Save</Button>}
                     </div>
                     {owner && data.configured && s.merchant_id && (
-                      <Button size="sm" variant="ghost" onClick={() => post(`reg-${s.store}`, { action: "register", store: s.store, email }, () => `API access registered for ${s.store}.`)} disabled={!!busy}>Register API access</Button>
+                      <Button size="sm" variant="ghost" onClick={() => post(`reg-${s.store}`, { action: "register", store: s.store, email }, () => `API access registered for ${storeLabel(s.store)}.`)} disabled={!!busy}>Register API access</Button>
                     )}
                     <div className="text-[11.5px] mt-1" style={{ color: s.last_sync_error ? "var(--red)" : "var(--text-dim)" }}>
                       {s.last_sync_error ? s.last_sync_error : s.last_sync_at ? `Last sync ${new Date(s.last_sync_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Not synced yet"}
@@ -395,7 +395,7 @@ export default function GmcHealthPage() {
                 <button key={s.store} onClick={() => setStoreFilter(s.store)} className="px-2.5 py-1 rounded-full text-[11.5px] flex items-center gap-1.5"
                   style={{ background: on ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.04)", border: `1px solid ${on ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)"}`, color: on ? "var(--text)" : "var(--text-muted)" }}>
                   {s.store !== "all" && <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />}
-                  {s.store === "all" ? "All stores" : s.store} <span style={{ color: "var(--text-dim)" }}>{n}</span>
+                  {s.store === "all" ? "All stores" : storeLabel(s.store)} <span style={{ color: "var(--text-dim)" }}>{n}</span>
                 </button>
               )
             })}
@@ -412,7 +412,7 @@ export default function GmcHealthPage() {
           )}
           {stores.some((s) => (s.pending_review || 0) > 0) && (
             <div className="mb-2 text-[11.5px]" style={{ color: "var(--text-muted)" }} title="Not rejected, nothing to do. Google takes up to 3 business days.">
-              Waiting for Google&apos;s first review: {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${s.store} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}
+              Waiting for Google&apos;s first review: {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${storeLabel(s.store)} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}
             </div>
           )}
 
@@ -433,7 +433,7 @@ export default function GmcHealthPage() {
                 const withSales = new Set(issues.filter((r) => !r.account && !zeroSales(r)).map((r) => `${r.store}|${r.product_id}`)).size
                 const acc = issues.filter((r) => r.account)
                 const accProducts = new Set(acc.map((r) => `${r.store}|${r.product_id}`)).size
-                const accStores = Array.from(new Set(acc.map((r) => r.store))).join(", ")
+                const accStores = Array.from(new Set(acc.map((r) => storeLabel(r.store)))).join(", ")
                 if (!data.stats_error && !zero && !withSales && !accProducts) return null
                 return (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
@@ -455,7 +455,7 @@ export default function GmcHealthPage() {
                     <div className="px-6 pb-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
                       {g.rows.some((r) => r.account) && (
                         <div className="mb-2"><Notice tone="warning">
-                          <b>Account problem in {Array.from(new Set(g.rows.filter((r) => r.account).map((r) => r.store))).join(", ")}:</b> this hits most of the store, so Google rejected the store itself, not single products. Drafting won&apos;t fix it and would take the store offline, so there&apos;s no Draft button here. Fix the store (contact page, address, returns and shipping policy, about us, no claims Google can&apos;t check), then request a review in Merchant Center.
+                          <b>Account problem in {Array.from(new Set(g.rows.filter((r) => r.account).map((r) => storeLabel(r.store)))).join(", ")}:</b> this hits most of the store, so Google rejected the store itself, not single products. Drafting won&apos;t fix it and would take the store offline, so there&apos;s no Draft button here. Fix the store (contact page, address, returns and shipping policy, about us, no claims Google can&apos;t check), then request a review in Merchant Center.
                         </Notice></div>
                       )}
                       {/* One line; what Google itself says is in the hover */}

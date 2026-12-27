@@ -7,15 +7,18 @@ import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { disapprovedProducts } from "@/lib/gmc-health"
 import { memo } from "@/lib/memo"
+import { OLD_RANGE, oldOff } from "@/lib/old-range"
 
 export const maxDuration = 30
 export const revalidate = 0
 
 const COUNT_Q = `query { all: productsCount(limit: null) { count } live: productsCount(query: "status:active", limit: null) { count } }`
+// The same, plus how the products of the store's old range stand now (they don't count while they are off)
+const COUNT_OLD_Q = `query($old: [ID!]!) { all: productsCount(limit: null) { count } live: productsCount(query: "status:active", limit: null) { count } old: nodes(ids: $old) { ... on Product { status } } }`
 
 const EXCLUDED = new Set(["LUMEGLASSES"])
 
-type Counts ={ all: { count: number }; live: { count: number } }
+type Counts = { all: { count: number }; live: { count: number }; old?: ({ status?: string } | null)[] }
 
 // The sidebar card is on every page: one copy per server for 2 minutes (it took 4-8 s per page, dashboard check
 // 16 Dec 2026), and the Shopify counts and the Google rejections are read at the same time
@@ -31,14 +34,15 @@ async function build() {
         try {
           const token = await getShopifyToken(cfg.domain, cfg.envKey)
           if (!token) throw new Error("no Shopify credentials")
-          const c = await gql<Counts>(cfg.domain, token, COUNT_Q, {})
-          return { store, products: c.all.count, live: c.live.count, error: null as string | null }
+          const old = OLD_RANGE[store]
+          const c = old ? await gql<Counts>(cfg.domain, token, COUNT_OLD_Q, { old: old.map((id) => `gid://shopify/Product/${id}`) }) : await gql<Counts>(cfg.domain, token, COUNT_Q, {})
+          return { store, products: c.all.count - oldOff(c.old), live: c.live.count, error: null as string | null }
         } catch (e) {
           return { store, products: null, live: null, error: e instanceof Error ? e.message : String(e) }
         }
       }),
     ),
-    getServiceClient().from("gmc_settings").select("store,feed_products"),
+    getServiceClient().from("gmc_settings").select("store,merchant_id,feed_products"),
     disapprovedProducts().catch(() => []),
   ])
   // A product (Shopify parent) with any variant disapproved for Shopping ads or free listings doesn't
@@ -50,7 +54,8 @@ async function build() {
     if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
     disapproved.get(i.store)!.add(i.product_id)
   }
-  const gmcBy = new Map((gmc.data || []).map((r: { store: string; feed_products: number | null }) => [r.store, r.feed_products]))
+  // No Merchant Center linked = no feed to count
+  const gmcBy = new Map((gmc.data || []).map((r: { store: string; merchant_id: string | null; feed_products: number | null }) => [r.store, r.merchant_id ? r.feed_products : null]))
   const rows = perStore.map((r) => {
     const rejected = disapproved.get(r.store)?.size || 0
     return { ...r, live: r.live == null ? null : Math.max(0, r.live - rejected), disapproved: rejected, gmc: gmcBy.get(r.store) ?? null }

@@ -135,11 +135,22 @@ export async function getSettings(): Promise<GmcSettings[]> {
   const { data, error } = await getServiceClient().from("gmc_settings").select("*")
   if (error) throw new Error(error.message)
   const rows = (data || []) as GmcSettings[]
-  return GMC_STORES.map((s) => rows.find((r) => r.store === s) || {
-    store: s, merchant_id: null, max_cog_pct: 30, feed_change_pct: FEED_TARGET_PCT, max_drafts_per_day: 50,
-    feed_products: null, feed_items: null, last_sync_at: null, last_sync_error: null,
-  })
+  return Promise.all(GMC_STORES.map(async (s) => {
+    const r = rows.find((x) => x.store === s) || {
+      store: s, merchant_id: null, max_cog_pct: 30, feed_change_pct: FEED_TARGET_PCT, max_drafts_per_day: 50,
+      feed_products: null, feed_items: null, last_sync_at: null, last_sync_error: null,
+    }
+    return r.feed_products ? r : { ...r, feed_products: await liveCount(s) }
+  }))
 }
+
+// The size of the feed for the 15% / 20% rule when Google can't give it: no Merchant Center linked, or nothing in it yet
+// (Maeve & Shelby after the old Helen Downey account was unlinked, 27 Dec 2026). Every live product is meant for the feed,
+// so it is the number of live products at the last hourly Shopify check. Not readable = null (not known), never a guess.
+const liveCount = (store: string): Promise<number | null> => memo(`gmc-live-count:${store}`, 60_000, async () => {
+  const rows = await selectAll<{ status: string }>(getServiceClient(), "feed_snapshot", "product_id,status", (q) => q.eq("store", store), "product_id")
+  return rows.filter((r) => r.status !== "draft" && r.status !== "archived").length || null
+}).catch(() => null)
 
 export const isCounterfeit = (i: { issue_code?: string | null; description?: string | null }) =>
   /counterfeit/i.test(`${i.issue_code || ""} ${i.description || ""}`)
@@ -168,6 +179,10 @@ export async function syncStore(s: GmcSettings) {
   const db = getServiceClient()
   const today = amsterdamDay()
   const products = await listProducts(s.merchant_id)
+  // Reading a feed takes a while: another account linked (or none) in the meantime = this answer is the old account's
+  const { data: nowSet, error: setErr } = await db.from("gmc_settings").select("merchant_id").eq("store", s.store).maybeSingle()
+  if (setErr) throw new Error(setErr.message)
+  if ((nowSet as { merchant_id: string | null } | null)?.merchant_id !== s.merchant_id) return { store: s.store, skipped: "Another Merchant Center was linked during the sync" }
 
   const productKeys: Record<string, 1> = {}
   const pendingKeys: Record<string, 1> = {}
@@ -239,23 +254,7 @@ export async function syncStore(s: GmcSettings) {
     }
   }
   // Close every open issue GMC no longer reports (also when it was still open at an earlier sync today)
-  const goneByCode: Record<string, string[]> = {}
-  for (const k of Object.keys(openSince)) {
-    if (current[k]) continue
-    const i = k.lastIndexOf("|")
-    const code = k.slice(i + 1)
-    if (!goneByCode[code]) goneByCode[code] = []
-    goneByCode[code].push(k.slice(0, i))
-  }
-  const resolved: { offer_id: string }[] = []
-  for (const [code, offers] of Object.entries(goneByCode)) {
-    for (let i = 0; i < offers.length; i += 200) {
-      const { data, error: resErr } = await db.from("gmc_issues").update({ resolved_on: today })
-        .eq("store", s.store).eq("issue_code", code).in("offer_id", offers.slice(i, i + 200)).is("resolved_on", null).select("offer_id")
-      if (resErr) throw new Error(resErr.message)
-      resolved.push(...(data || []))
-    }
-  }
+  const resolved = await closeIssues(s.store, Object.keys(openSince).filter((k) => !current[k]), today)
 
   // New or closed issues: the cached disapproved list and GMC Health rows are read again
   if (rows.length || resolved.length) { try { revalidateTag(GMC_ISSUES_TAG) } catch { /* outside a request */ } forget("gmc-") }
@@ -303,6 +302,47 @@ export async function syncStore(s: GmcSettings) {
     open_issues: rows.length, new_issues: rows.filter((r) => r.first_seen === today && !openSince[`${r.offer_id}|${r.issue_code}`]).length,
     resolved: (resolved || []).length, price_suggestions: insights, price_suggestions_error: insightsError,
   }
+}
+
+// Close open issues, keys "offer|code". In parts of 200: one update over thousands of rows runs into the database's time limit
+async function closeIssues(store: string, keys: string[], today: string): Promise<{ offer_id: string }[]> {
+  const goneByCode: Record<string, string[]> = {}
+  for (const k of keys) {
+    const i = k.lastIndexOf("|")
+    const code = k.slice(i + 1)
+    if (!goneByCode[code]) goneByCode[code] = []
+    goneByCode[code].push(k.slice(0, i))
+  }
+  const resolved: { offer_id: string }[] = []
+  for (const [code, offers] of Object.entries(goneByCode)) {
+    for (let i = 0; i < offers.length; i += 200) {
+      const { data, error: resErr } = await getServiceClient().from("gmc_issues").update({ resolved_on: today })
+        .eq("store", store).eq("issue_code", code).in("offer_id", offers.slice(i, i + 200)).is("resolved_on", null).select("offer_id")
+      if (resErr) throw new Error(resErr.message)
+      resolved.push(...(data || []))
+    }
+  }
+  return resolved
+}
+
+// The store's Merchant Center was unlinked, or another one was linked: what the old account said is no longer about this
+// store (owner, 27 Dec 2026: "uncouple the old Helen Downey parts"; the old account's 66 rejections kept counting).
+// Its rejections are closed, not deleted. Its price suggestions and feed size go; the next sync fills them again.
+export async function clearMerchantData(store: string): Promise<{ closed: number }> {
+  const db = getServiceClient()
+  const open = await selectAll<{ offer_id: string; issue_code: string }>(db, "gmc_issues", "offer_id,issue_code",
+    (q) => q.eq("store", store).is("resolved_on", null).order("offer_id").order("issue_code"))
+  const closed = await closeIssues(store, open.map((r) => `${r.offer_id}|${r.issue_code}`), amsterdamDay())
+  const steps = [
+    await db.from("gmc_price_insights").delete().eq("store", store),
+    await db.from("gmc_settings").update({ feed_products: null, feed_items: null, last_sync_at: null, last_sync_error: null }).eq("store", store),
+    await db.from("sync_status").upsert({ key: `gmc-pending:${store}`, ran_at: new Date().toISOString(), ok: true, result: { products: 0 } }, { onConflict: "key" }),
+  ]
+  for (const { error } of steps) if (error) throw new Error(error.message)
+  try { revalidateTag(GMC_ISSUES_TAG) } catch { /* outside a request */ }
+  forget("gmc-")
+  forget("store-summary")
+  return { closed: closed.length }
 }
 
 export async function markSyncError(store: string, message: string) {
@@ -754,6 +794,30 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
       if (partly) u.products[c.product_id] = 1
       out.push({ product_id: c.product_id, status: "failed", error: msg })
     }
+  }
+  return out
+}
+
+// Every hour: a waiting draft whose product is off in Shopify already has nothing left to do, so it stops waiting (27 Dec
+// 2026: the range swap was finished in Shopify itself, and 189 drafts of Maeve & Shelby kept waiting for "tomorrow").
+// Not a feed change. A product Shopify doesn't name is left to the normal run: a short answer isn't a deleted product.
+export async function closeDoneDrafts(): Promise<{ closed: number; errors: string[] }> {
+  const db = getServiceClient()
+  const waiting = await selectAll<{ id: number; store: string; product_id: string }>(db, "feed_changes", "id,store,product_id", (q) => q.eq("status", "queued").eq("kind", "draft"), "id")
+  const out = { closed: 0, errors: [] as string[] }
+  for (const store of Array.from(new Set(waiting.map((w) => w.store)))) {
+    try {
+      const mine = waiting.filter((w) => w.store === store)
+      const status = await productStatuses(store, Array.from(new Set(mine.map((w) => w.product_id))))
+      for (const off of ["draft", "archived"]) {
+        const ids = mine.filter((w) => status[w.product_id] === off).map((w) => w.id)
+        for (let i = 0; i < ids.length; i += 200) {
+          const { error } = await db.from("feed_changes").update({ status: "cancelled", planned_for: amsterdamDay(), error: offText(off) }).in("id", ids.slice(i, i + 200)).eq("status", "queued")
+          if (error) throw new Error(error.message)
+          out.closed += ids.slice(i, i + 200).length
+        }
+      }
+    } catch (e) { out.errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   return out
 }

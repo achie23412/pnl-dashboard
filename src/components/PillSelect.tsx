@@ -40,7 +40,7 @@ export function PillSelect({
   const [hi, setHi] = useState(-1)
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const opts: PillOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : o)), [options])
+  const opts: PillOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : !o.label || o.label === o.value ? { ...o, label: storeLabel(o.value) } : o)), [options])
   const current = opts.find((o) => o.value === value)
   const shown = q ? opts.filter((o) => (o.label || o.value).toLowerCase().includes(q.toLowerCase())) : opts
 

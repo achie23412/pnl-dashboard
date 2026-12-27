@@ -52,7 +52,7 @@ export function FilterSelect({
   const [q, setQ] = useState("")
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const opts: FilterOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : o)), [options])
+  const opts: FilterOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : !o.label || o.label === o.value ? { ...o, label: storeLabel(o.value) } : o)), [options])
   const nameOf = (v: string) => opts.find((o) => o.value === v)?.label || v
 
   useEffect(() => {

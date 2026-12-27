@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { merchantConfigured } from "@/lib/merchant-api"
-import { getSettings, syncStore, markSyncError, processQueue } from "@/lib/gmc-health"
+import { getSettings, syncStore, markSyncError, processQueue, closeDoneDrafts } from "@/lib/gmc-health"
 import { watchAllStores } from "@/lib/feed-watch"
 import { cronLogged } from "@/lib/cron-health"
 
@@ -18,6 +18,7 @@ async function run(req: NextRequest) {
   // Every hour: find product changes made outside the dashboard (they count toward the 15%) and
   // refresh each product's status (alerts close by themselves once a product is drafted)
   out.watch = await watchAllStores().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  out.done_drafts = await closeDoneDrafts().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
   if (merchantConfigured()) {
     const settings = (await getSettings()).filter((s) => s.merchant_id)
     out.sync = await Promise.all(settings.map((s) => syncStore(s).catch(async (e) => {
