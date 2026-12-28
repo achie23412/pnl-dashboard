@@ -1,15 +1,18 @@
 // What a product without a USAdrop quote will probably cost us (owner, 26 Dec 2026: "make this work with our product launch
-// so we know what it might cost cog"). Two kinds:
+// so we know what it might cost cog"). Three kinds, the best one first:
+//   - from another country: USAdrop already priced the same product link for another store. That price, with what they add
+//     more or less for this store's country (owner, 28 Dec 2026, on what USAdrop adds per country and kind of product:
+//     "take it into account for estimating cogs"). On 21 products with both: 90% within 25%, from 1688 62%
 //   - from 1688: the exact same product found there, its middle price plus what USAdrop normally adds for that kind of
 //     product and country (cheaper-rules.ts)
 //   - rough: not looked up yet, or no exact match. The middle 1688 price of all our products of that kind
 // Checked against USAdrop's own invoice of 12-26 Dec 2026: half are within 12% (rough: 16%), three out of four within 25%
 // (rough: 7 out of 10). Never a COGS in the P&L, never a price by itself, never what gets ticked. One button uses it: "Set to
 // 28-32%" on Product Launch puts drafts without a quote at the price it gives (estPriceFix), after a yes on the list.
-import { costOf, isMatch, kindOf, type Facts, type Found, type Kind, type Offer } from "./cheaper-rules"
+import { costOf, fromCountry, isMatch, kindOf, type Facts, type Found, type Kind, type Offer } from "./cheaper-rules"
 import { cogsPctOf, cogsPrice, inCogsBand } from "./sale-cap"
 import { STORE_CURRENCY } from "./currency"
-import { STORE_MARKET } from "./quote-countries"
+import { QUOTE_COUNTRIES, STORE_MARKET, type CountryPrices, type QuoteCountry } from "./quote-countries"
 
 // Middle 1688 price in yuan per kind, over our 1,420 live products of 26 Dec 2026
 const TYPICAL: Record<Kind, number> = { coat: 63.5, jacket: 47.5, dress: 42, top: 26.5, shoes: 38.6, bottoms: 35, knit: 33, set: 48 }
@@ -21,30 +24,48 @@ export type LaunchCost = {
   rough: boolean
   searched: boolean // looked up on 1688 (rough + searched = no exact match there)
   link?: { offer: string; cny: number; n: number; facts?: Facts }
+  from?: Priced[] // USAdrop's own prices for this product to other countries: the estimate comes from these, not from 1688
+}
+export type Priced = { country: QuoteCountry; usd: number }
+type Quote = { store: string; status: string; unit_usd?: number | null; prices?: CountryPrices; in_stock?: boolean | null }
+// Every country USAdrop gave a price for, over all stores' quotes of one product link. Not in stock = not a price
+export function pricedFor(quotes: Quote[]): Priced[] {
+  const out: CountryPrices = {}
+  for (const q of quotes) {
+    if (q.in_stock === false || q.status === "no_stock") continue
+    const own = STORE_MARKET[q.store]
+    const all: CountryPrices = { ...(q.prices || {}), ...(own && q.status === "quoted" && q.unit_usd ? { [own]: q.unit_usd } : {}) }
+    for (const c of QUOTE_COUNTRIES) if (Number(all[c]) > 0) out[c] = Number(all[c])
+  }
+  return QUOTE_COUNTRIES.filter((c) => out[c]).map((c) => ({ country: c, usd: out[c]! }))
 }
 type Rates = { all: Record<string, number> }
 export const canEstimate = (store: string): boolean => costOf("top", 1, STORE_MARKET[store], 1) != null
 
-export function launchCost(store: string, title: string, found: Found | undefined, rates: Rates): LaunchCost | null {
+export function launchCost(store: string, title: string, found: Found | undefined, rates: Rates, priced: Priced[] = []): LaunchCost | null {
   const m = isMatch(found) ? found : null
   const type = kindOf(title)
   const rate = rates.all[STORE_CURRENCY[store] || "USD"]
-  const usd = type ? costOf(type, m ? m.mid : TYPICAL[type], STORE_MARKET[store], rates.all.CNY) : null
+  const to = STORE_MARKET[store]
+  const from = priced.filter((p) => p.country !== to && fromCountry(type, p.usd, p.country, to) != null)
+  const usd = from.length ? from.reduce((sum, p) => sum + fromCountry(type, p.usd, p.country, to)!, 0) / from.length
+    : type ? costOf(type, m ? m.mid : TYPICAL[type], to, rates.all.CNY) : null
   if (usd == null || !rate) return null // Australia (USAdrop has given no price there), an unclear title or no rate
   const cogs = Math.round(usd * rate * 100) / 100
   return {
-    usd: Math.round(usd * 100) / 100, cogs, sale: cogsPrice(cogs, TARGET), rough: !m, searched: !!found,
+    usd: Math.round(usd * 100) / 100, cogs, sale: cogsPrice(cogs, TARGET), rough: !m && !from.length, searched: !!found,
+    ...(from.length ? { from } : {}),
     ...(m ? { link: { offer: m.offer, cny: m.cny, n: m.n, ...(m.facts ? { facts: m.facts } : {}) } } : {}),
   }
 }
 // A draft without a USAdrop quote whose price isn't 28-32% COGS on this estimate, and the price that is (owner, 28 Dec 2026:
 // "the prices should sync to 28-32% go make button to fix that"; until then the price was the competitor's). Up and down.
-// null = nothing to change: no estimate, not looked up on 1688 yet (it can still move), a price that isn't known, already in
+// null = nothing to change: no estimate, not looked up on 1688 yet and no USAdrop price elsewhere (it can still move), a price that isn't known, already in
 // the band, or already the nearest …4.95/…9.95 to it (cheap items can end just under 28%, never over 32%).
 export type EstFix = { from: number; to: number; pct: number; newPct: number }
 export function estPriceFix(j: { cost_est?: LaunchCost | null; shop_price?: { min: number; max: number } | null; price?: number | null }): EstFix | null {
   const c = j.cost_est, from = j.shop_price?.min ?? j.price
-  if (!c?.searched || !from || !(from > 0)) return null
+  if (!c || !(c.searched || c.from) || !from || !(from > 0)) return null
   const mixed = !!j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 // sizes with different prices
   if (!mixed && (inCogsBand(c.cogs, from) || Math.abs(from - c.sale) < 0.005)) return null
   return { from, to: c.sale, pct: cogsPctOf(c.cogs, from), newPct: cogsPctOf(c.cogs, c.sale) }

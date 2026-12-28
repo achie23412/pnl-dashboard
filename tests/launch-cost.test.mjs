@@ -12,7 +12,7 @@ fake("@/lib/product-quotes", {
 })
 fake("@/lib/links-1688", { findMatch: async (p, choose, n) => { world.asked.push(p.key); return world.find(p, choose, n) } })
 process.env.ANTHROPIC_API_KEY = "test"
-const { launchCost, costTone, bestSupplier, canEstimate, estPriceFix } = await import("../src/lib/launch-cost.ts")
+const { launchCost, costTone, bestSupplier, canEstimate, estPriceFix, pricedFor } = await import("../src/lib/launch-cost.ts")
 const { findLaunchCosts, loadLaunchCosts } = await import("../src/lib/launch-costs.ts")
 
 const rates = { all: { USD: 1, EUR: 0.9, GBP: 0.8, AUD: 1.5, CNY: 7 } }
@@ -40,6 +40,33 @@ test("never guessed: Australia, an unclear title, no rate", () => {
   assert.equal(canEstimate(AU), false)
   assert.equal(launchCost(US, "Gift Card", undefined, rates), null)
   assert.equal(launchCost(US, "Women's Wool Coat", match(), { all: { USD: 1 } }), null)
+})
+
+// Owner, 28 Dec 2026, on what USAdrop adds per country and kind of product: "take it into account for estimating cogs"
+const q = (store, unit_usd, o = {}) => ({ store, status: "quoted", unit_usd, in_stock: true, ...o })
+test("already priced for another country: that price with this country's extra, before 1688", () => {
+  const c = launchCost(UK, "Women's Wool Coat", match(), rates, pricedFor([q(US, 34.31)]))
+  assert.equal(c.usd, 25.47) // item 34.31 - 24.56 × 0.99 = 9.9956, plus 24.56 × 0.63
+  assert.equal(c.cogs, 20.37)
+  assert.deepEqual([c.rough, c.from, c.link.offer], [false, [{ country: "US", usd: 34.31 }], "111"]) // the 1688 link stays
+  assert.equal(launchCost(IE, "Women's Wool Coat", undefined, rates, pricedFor([q(US, 34.31)])).usd, 41.43)
+  assert.equal(launchCost(IE, "Women's Wool Coat", undefined, rates, pricedFor([q(US, 34.31)])).rough, false) // USAdrop's own price, no 1688 needed
+  // two countries = the middle of both
+  const two = launchCost(IE, "Women's Wool Coat", undefined, rates, pricedFor([q(US, 34.31), q(UK, 30)]))
+  assert.equal(two.usd, Math.round(((41.4324 + 45.964) / 2) * 100) / 100)
+  // cheaper than what they normally add: all of it is extra, never under 0
+  assert.equal(launchCost(UK, "Women's Wool Coat", undefined, rates, pricedFor([q(IE, 12.8)])).usd, 6.3)
+})
+
+test("only real USAdrop prices of other countries count", () => {
+  assert.deepEqual(pricedFor([q(US, 20, { in_stock: false }), q(US, 20, { status: "no_stock", in_stock: null, prices: { UK: 18 } }), q(US, null), { store: IE, status: "waiting", unit_usd: 99 }]), [])
+  // a price per country on a row that still waits for its own, and USAdrop's own price wins over an older one in the list
+  assert.deepEqual(pricedFor([{ store: IE, status: "waiting", prices: { UK: 18 } }, q(US, 21, { prices: { US: 19 } })]), [{ country: "US", usd: 21 }, { country: "UK", usd: 18 }])
+  const from1688 = launchCost(US, "Women's Wool Coat", match(), rates)
+  assert.deepEqual(launchCost(US, "Women's Wool Coat", match(), rates, [{ country: "US", usd: 99 }]), from1688) // its own country is a quote, not an estimate
+  assert.deepEqual(launchCost(US, "Women's Wool Coat", match(), rates, [{ country: "AU", usd: 99 }]), from1688) // Australia: not known what they add
+  assert.equal(launchCost(AU, "Women's Wool Coat", undefined, rates, [{ country: "US", usd: 30 }]), null)
+  assert.equal(launchCost(UK, "Gift Card", undefined, rates, [{ country: "US", usd: 30 }]), null)
 })
 
 test("green to 32%, orange to 40%, red above", () => assert.deepEqual([32, 33, 40, 41].map(costTone), ["green", "orange", "orange", "red"]))
@@ -117,6 +144,7 @@ test("nothing to change: inside the band, no estimate, not looked up on 1688 yet
   assert.equal(estPriceFix(at(29.95, est(8.14, 29.95))), null) // 27.2%, the nearest that isn't over 32%
   assert.equal(estPriceFix(at(34.95, null)), null)
   assert.equal(estPriceFix(at(34.95, est(27.17, 89.95, { searched: false, rough: true }))), null)
+  assert.equal(estPriceFix(at(34.95, est(27.17, 89.95, { searched: false, from: [{ country: "US", usd: 34 }] }))).to, 89.95) // USAdrop's own price elsewhere is enough
   assert.equal(estPriceFix({ price: null, shop_price: null, cost_est: est(27.17, 89.95) }), null)
 })
 

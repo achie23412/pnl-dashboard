@@ -19,7 +19,7 @@ import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
 import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, linkKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadLaunchCosts } from "@/lib/launch-costs"
-import { launchCost } from "@/lib/launch-cost"
+import { launchCost, pricedFor } from "@/lib/launch-cost"
 import type { Found } from "@/lib/cheaper-rules"
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
 import { dropDeletedQuotes } from "@/lib/deleted-quotes"
@@ -215,10 +215,15 @@ export async function GET(req: NextRequest) {
       }
       // What it will probably cost at USAdrop while there is no quote (owner, 26 Dec 2026: "so we know what it might cost")
       const costs = await loadLaunchCosts().catch((e) => { costErr = e instanceof Error ? e.message : String(e); return {} as Record<string, Found> })
+      // The same product link in any store: a price USAdrop gave for another country says more than 1688. Owner, 28 Dec
+      // 2026: "only for not live drafted new products we haven't launched yet", so never on one that is or was live
+      const byLink = new Map<string, ProductQuote[]>()
+      quotes.forEach((q, id) => { const k = linkKey(id.slice(id.indexOf("|") + 1)); byLink.set(k, [...(byLink.get(k) || []), q]) })
       for (const j of rates ? open : []) {
         const q = quotes.get(quoteKey(j.store, j.source_url))
         if (q && q.status !== "waiting") continue
-        const c = launchCost(j.store, j.after?.title || j.before?.title || "", costs[linkKey(j.source_url)], rates!)
+        const priced = j.status === "in_shopify" && !wasLive(j) ? pricedFor(byLink.get(linkKey(j.source_url)) || []) : []
+        const c = launchCost(j.store, j.after?.title || j.before?.title || "", costs[linkKey(j.source_url)], rates!, priced)
         if (c) (j as Job & { cost_est?: unknown }).cost_est = c
       }
     } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }

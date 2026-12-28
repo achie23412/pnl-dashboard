@@ -46,6 +46,7 @@ import type { SignalTone } from "@/lib/launch-mix"
 import { near495 } from "@/lib/sale-cap"
 import { costTone, estPriceFix } from "@/lib/launch-cost"
 import { link1688 } from "@/lib/cheaper-rules"
+import { COUNTRY_NAME } from "@/lib/quote-countries"
 import { ZoomThumb } from "@/components/PhotoZoom"
 import { checkListing } from "@/lib/gmc-check"
 import type { MixProduct } from "@/lib/sales-mix"
@@ -99,7 +100,8 @@ function EstCost({ job, currency }: { job: Job; currency: string }) {
     `Estimate, not a quote: USAdrop will probably ask about ${money(c.cogs, currency)} ($${c.usd.toFixed(2)}), shipping included.`,
     pct != null ? `That is ${pct}% of the price now (${money(price, currency)}).` : "",
     `At 30% COGS the price would be ${money(c.sale, currency)}.`,
-    c.link ? `Based on ${c.link.n === 1 ? "the same product" : `${c.link.n} listings of the same product`} on 1688. Usually within 25% of USAdrop's price.`
+    c.from ? `Based on USAdrop's own price for the same product: ${c.from.map((p) => `$${p.usd.toFixed(2)} to ${COUNTRY_NAME[p.country]}`).join(", ")}, changed by what they normally add for this store's country.`
+      : c.link ? `Based on ${c.link.n === 1 ? "the same product" : `${c.link.n} listings of the same product`} on 1688. Usually within 25% of USAdrop's price.`
       : `Rough: ${c.searched ? "the same product wasn't found on 1688" : "not looked up on 1688 yet"}, so this is what this kind of product normally costs.`,
     "Check all quotes replaces it once USAdrop answers.",
   ].filter(Boolean).join("\n")

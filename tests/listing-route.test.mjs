@@ -357,7 +357,45 @@ test("LAUNCH-COST: only a product without a quote has an estimate; its price and
   assert.deepEqual([est(1).cogs, est(1).rough, est(1).link.offer], [37.29, false, "111"])
   assert.equal(est(2), undefined)
   assert.equal(est(3).rough, true)
+  assert.deepEqual([est(1).from, est(3).from], [undefined, undefined]) // p2's own quote says nothing about p1 and p3
   assert.equal(r.cost_error, null)
   assert.deepEqual(db.tables.listing_jobs, before)
+  assert.deepEqual(calls.priced, [])
+})
+
+// Owner, 28 Dec 2026: "take it into account for estimating cogs"
+test("LAUNCH-COST: USAdrop's price for the same link in another store is used before 1688, only on that product", async () => {
+  const coat = { after: { title: "Women's Wool Coat", description: "d", features: [], fileNames: [] } }
+  db = fakeDb({
+    listing_jobs: [job(1, coat), job(2, coat)],
+    sync_status: [{ key: "launch-costs", result: { found: { "a.com/products/p1": { type: "coat", cny: 65, mid: 70, n: 2, offer: "111", on: "2026-12-26T09:00:00.000Z" } } } }],
+  })
+  for (const n of [1, 2]) shop.set(gid(n), product())
+  app.usdRates = async () => ({ date: "2026-12-22", EUR: 0.9, all: { EUR: 0.9, CNY: 7 } })
+  app.loadQuotes = async () => [
+    { id: `${WF}|https://a.com/products/p1`, store: WF, status: "waiting" },
+    { id: "Susan & Allen|https://a.com/products/p1", store: "Susan & Allen", status: "quoted", in_stock: true, unit_usd: 34.31 },
+  ]
+  const r = await route.GET(req(null, "?sync=1")).then((x) => x.json())
+  const est = (id) => r.jobs.find((j) => j.id === id).cost_est
+  assert.deepEqual([est(1).usd, est(1).from, est(1).rough], [41.43, [{ country: "US", usd: 34.31 }], false])
+  assert.deepEqual([est(2).from, est(2).rough], [undefined, true])
+  assert.deepEqual([calls.priced, r.jobs.find((j) => j.id === 1).quote.sale], [[], null]) // no price changed, and it isn't shown as a quote
+})
+
+test("LAUNCH-COST: only new drafts that were never launched get the estimate from another store's price", async () => {
+  const coat = { after: { title: "Women's Wool Coat", description: "d", features: [], fileNames: [] } }
+  db = fakeDb({
+    listing_jobs: [job(1, coat), job(2, { ...coat, published_at: "2026-12-10T09:00:00.000Z" }), job(3, { ...coat, notes: "Back to draft in Shopify." }), job(4, { ...coat, status: "published", published_at: "2026-12-27T09:00:00.000Z" }), job(5, { ...coat, status: "approved", shopify_product_id: null })],
+    sync_status: [],
+  })
+  for (const n of [1, 2, 3]) shop.set(gid(n), product())
+  shop.set(gid(4), product({ status: "ACTIVE" }))
+  app.usdRates = async () => ({ date: "2026-12-22", EUR: 0.9, all: { EUR: 0.9, CNY: 7 } })
+  app.loadQuotes = async () => [1, 2, 3, 4, 5].map((n) => ({ id: `Susan & Allen|https://a.com/products/p${n}`, store: "Susan & Allen", status: "quoted", in_stock: true, unit_usd: 34.31 }))
+  const r = await route.GET(req(null, "?sync=1")).then((x) => x.json())
+  const est = (id) => r.jobs.find((j) => j.id === id).cost_est
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => !!est(n)?.from), [true, false, false, false, false])
+  assert.deepEqual([est(4), r.jobs.find((j) => j.id === 4).status], [undefined, "published"]) // a live product has no estimate at all
   assert.deepEqual(calls.priced, [])
 })

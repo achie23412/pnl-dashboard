@@ -29,6 +29,14 @@ export function costOf(type: Kind | null, mid: number, country: string | undefin
   const f = country ? FACTOR[country] : undefined
   return type && f && cny && cny > 0 ? mid / cny + EXTRA[type] * f : null
 }
+// USAdrop's price for the same product to another country, turned into this one: what they add on top of the item changes
+// with the country, the item doesn't. A price under what they normally add counts as all extra, so it never ends below 0
+export function fromCountry(type: Kind | null, usd: number, from: string, to: string | undefined): number | null {
+  const a = FACTOR[from], b = to ? FACTOR[to] : undefined
+  if (!type || !a || !b || !(usd > 0)) return null
+  const item = Math.max(0, usd - EXTRA[type] * a)
+  return item + ((usd - item) * b) / a
+}
 export const fresh = (on: string, now: number): boolean => now - Date.parse(on) < FRESH_DAYS * 86_400_000
 
 export const link1688 = (offer: string): string => `https://detail.1688.com/offer/${offer}.html`
