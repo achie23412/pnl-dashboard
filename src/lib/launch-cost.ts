@@ -4,9 +4,10 @@
 //     product and country (cheaper-rules.ts)
 //   - rough: not looked up yet, or no exact match. The middle 1688 price of all our products of that kind
 // Checked against USAdrop's own invoice of 12-26 Dec 2026: half are within 12% (rough: 16%), three out of four within 25%
-// (rough: 7 out of 10). Only shown: never a COGS in the P&L, never a price rule, never what gets ticked.
+// (rough: 7 out of 10). Never a COGS in the P&L, never a price by itself, never what gets ticked. One button uses it: "Set to
+// 28-32%" on Product Launch puts drafts without a quote at the price it gives (estPriceFix), after a yes on the list.
 import { costOf, isMatch, kindOf, type Facts, type Found, type Kind, type Offer } from "./cheaper-rules"
-import { cogsPrice } from "./sale-cap"
+import { cogsPctOf, cogsPrice, inCogsBand } from "./sale-cap"
 import { STORE_CURRENCY } from "./currency"
 import { STORE_MARKET } from "./quote-countries"
 
@@ -35,6 +36,18 @@ export function launchCost(store: string, title: string, found: Found | undefine
     usd: Math.round(usd * 100) / 100, cogs, sale: cogsPrice(cogs, TARGET), rough: !m, searched: !!found,
     ...(m ? { link: { offer: m.offer, cny: m.cny, n: m.n, ...(m.facts ? { facts: m.facts } : {}) } } : {}),
   }
+}
+// A draft without a USAdrop quote whose price isn't 28-32% COGS on this estimate, and the price that is (owner, 28 Dec 2026:
+// "the prices should sync to 28-32% go make button to fix that"; until then the price was the competitor's). Up and down.
+// null = nothing to change: no estimate, not looked up on 1688 yet (it can still move), a price that isn't known, already in
+// the band, or already the nearest …4.95/…9.95 to it (cheap items can end just under 28%, never over 32%).
+export type EstFix = { from: number; to: number; pct: number; newPct: number }
+export function estPriceFix(j: { cost_est?: LaunchCost | null; shop_price?: { min: number; max: number } | null; price?: number | null }): EstFix | null {
+  const c = j.cost_est, from = j.shop_price?.min ?? j.price
+  if (!c?.searched || !from || !(from > 0)) return null
+  const mixed = !!j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 // sizes with different prices
+  if (!mixed && (inCogsBand(c.cogs, from) || Math.abs(from - c.sale) < 0.005)) return null
+  return { from, to: c.sale, pct: cogsPctOf(c.cogs, from), newPct: cogsPctOf(c.cogs, c.sale) }
 }
 // Green up to 32% (the COGS band), orange up to 40%: an estimate can be a quarter off, red above that
 export const costTone = (pct: number): "green" | "orange" | "red" => (pct <= 32 ? "green" : pct <= 40 ? "orange" : "red")

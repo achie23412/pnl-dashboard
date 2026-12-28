@@ -12,7 +12,7 @@ fake("@/lib/product-quotes", {
 })
 fake("@/lib/links-1688", { findMatch: async (p, choose, n) => { world.asked.push(p.key); return world.find(p, choose, n) } })
 process.env.ANTHROPIC_API_KEY = "test"
-const { launchCost, costTone, bestSupplier, canEstimate } = await import("../src/lib/launch-cost.ts")
+const { launchCost, costTone, bestSupplier, canEstimate, estPriceFix } = await import("../src/lib/launch-cost.ts")
 const { findLaunchCosts, loadLaunchCosts } = await import("../src/lib/launch-costs.ts")
 
 const rates = { all: { USD: 1, EUR: 0.9, GBP: 0.8, AUD: 1.5, CNY: 7 } }
@@ -90,4 +90,38 @@ test("one failure is kept for 6 hours and is no error; nothing reachable stops t
 test("a list that can't be read is an error, never an empty one", async () => {
   start([job(IE, "a")]); db.fail = (t) => (t === "sync_status" ? { message: "down" } : null)
   await assert.rejects(loadLaunchCosts(), /down/)
+})
+
+// Set to 28-32% on Product Launch (owner, 28 Dec 2026: "the prices should sync to 28-32% go make button to fix that")
+const est = (cogs, sale, o = {}) => ({ usd: cogs, cogs, sale, rough: false, searched: true, ...o })
+const at = (p, cost_est, o = {}) => ({ price: p, shop_price: { min: p, max: p }, cost_est, ...o })
+
+test("a price outside 28-32% of the estimate gets the one inside it, up or down", () => {
+  assert.deepEqual(estPriceFix(at(34.95, est(27.17, 89.95))), { from: 34.95, to: 89.95, pct: 77.7, newPct: 30.2 })
+  assert.deepEqual(estPriceFix(at(59.95, est(9.93, 34.95))), { from: 59.95, to: 34.95, pct: 16.6, newPct: 28.4 })
+  assert.equal(estPriceFix(at(34.95, est(25.11, 84.95, { rough: true }))).to, 84.95) // a rough one too
+})
+
+test("the price it gives is the estimate's own, on 4.95/9.95 and never over 32%", () => {
+  for (const store of [US, UK, IE]) for (const t of ["Women's Wool Coat", "Men's Leather Sneakers", "Women's Cotton T-Shirt", "Men's Knit Cardigan"]) for (const mid of [8, 30, 70, 160]) {
+    const c = launchCost(store, t, match({ mid }), rates), f = estPriceFix(at(1.95, c))
+    assert.equal(f.to, c.sale)
+    assert.equal(Math.round(f.to * 100) % 500, 495)
+    assert.ok(f.newPct <= 32, `${store} ${t} ${mid}: ${f.newPct}`)
+    assert.equal(estPriceFix(at(f.to, c)), null) // done after one click, also when a cheap item ends just under 28%
+  }
+})
+
+test("nothing to change: inside the band, no estimate, not looked up on 1688 yet, no price known", () => {
+  assert.equal(estPriceFix(at(89.95, est(28.18, 94.95))), null) // 31.3%
+  assert.equal(estPriceFix(at(29.95, est(8.14, 29.95))), null) // 27.2%, the nearest that isn't over 32%
+  assert.equal(estPriceFix(at(34.95, null)), null)
+  assert.equal(estPriceFix(at(34.95, est(27.17, 89.95, { searched: false, rough: true }))), null)
+  assert.equal(estPriceFix({ price: null, shop_price: null, cost_est: est(27.17, 89.95) }), null)
+})
+
+test("Shopify's price counts, not the saved one; sizes with different prices get one price", () => {
+  assert.equal(estPriceFix({ price: 34.95, shop_price: { min: 89.95, max: 89.95 }, cost_est: est(27.17, 89.95) }), null)
+  assert.equal(estPriceFix({ price: 34.95, shop_price: null, cost_est: est(27.17, 89.95) }).from, 34.95)
+  assert.equal(estPriceFix({ price: 89.95, shop_price: { min: 89.95, max: 99.95 }, cost_est: est(27.17, 89.95) }).to, 89.95)
 })
