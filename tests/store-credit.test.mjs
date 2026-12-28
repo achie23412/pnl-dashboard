@@ -45,7 +45,7 @@ fake("@/lib/refund-link", { findOrder: async () => { if (order instanceof Error)
 fake("@/lib/refund-control", { approvalFor: () => "not_needed", openDisputes: async () => disputes, openDisputesByNumber: async () => disputes })
 fake("@/lib/whop", { whopAccounts: () => [] })
 
-const { makeCode, setCode, checkUsedCredits, codeKind, notStacking, newCode } = await import("../src/lib/store-credit.ts")
+const { makeCode, setCode, checkUsedCredits, codeKind, notStacking, combinesFor, newCode } = await import("../src/lib/store-credit.ts")
 const { isOurCode } = await import("../src/lib/cs-log.ts")
 const route = await import("../src/app/api/cs-log/route.ts")
 
@@ -85,6 +85,14 @@ test("a code: CREDIT- and 8 letters without look-alikes, never the same", () => 
   for (const c of ["CREDIT", "SAVE10", "", null, "xCREDIT-2222-2222", "CREDIT-2222-22222"]) assert.equal(isOurCode(c), false)
 })
 
+test("combines with the discount that runs by itself, never with a second credit code", () => {
+  assert.deepEqual(combinesFor(TIERS(true)), COMBI(true, false)) // Google stores: a credit is a product code
+  assert.deepEqual(combinesFor(TIERS(false)), COMBI(true, false))
+  assert.deepEqual(combinesFor([KACHING]), COMBI(false, true)) // Lumé: a credit is an order code
+  assert.deepEqual(combinesFor([]), COMBI(false, false))
+  assert.deepEqual(combinesFor([KACHING, ...TIERS(true)]), COMBI(true, true))
+})
+
 test("the code works once, never expires, takes the amount off the order once and combines", async () => {
   const r = await call("POST", "", body())
   assert.equal(r.status, 200)
@@ -96,7 +104,8 @@ test("the code works once, never expires, takes the amount off the order once an
   assert.equal(d.endsAt, null)
   assert.ok(Date.parse(d.startsAt) < Date.now())
   assert.deepEqual(d.context, { all: "ALL" })
-  assert.deepEqual(d.combinesWith, { orderDiscounts: true, productDiscounts: true, shippingDiscounts: true })
+  assert.equal(d.appliesOncePerCustomer, true)
+  assert.deepEqual(d.combinesWith, { orderDiscounts: true, productDiscounts: false, shippingDiscounts: true })
   assert.deepEqual(d.customerGets.value, { discountAmount: { amount: "19.20", appliesOnEachItem: false } })
   assert.deepEqual(d.customerGets.items, { collections: { add: ["g/men", "g/women"] } })
   assert.equal(db.tables.cs_store_credits[0].code, r.row.code)
@@ -107,6 +116,7 @@ test("Lumé: an order code on everything, in dollars", async () => {
   shop.running = [KACHING]; shop.currency = "USD"; order.currency = "USD"
   const r = await call("POST", "", body({ store: "LUMEGLASSES" }))
   assert.deepEqual(input().customerGets.items, { all: true })
+  assert.deepEqual(input().combinesWith, { orderDiscounts: false, productDiscounts: true, shippingDiscounts: true })
   assert.equal(r.row.currency, "USD")
   assert.deepEqual(r.blocked, [])
 })
@@ -145,7 +155,7 @@ test("no answer after making it: read back, so the code isn't lost or made twice
 })
 
 test("made differently than asked: switched off, not given out", async () => {
-  for (const different of [{ usageLimit: null }, { status: "SCHEDULED" }, { endsAt: "2027-01-01" }, { discountClasses: ["ORDER"] }, { combinesWith: COMBI(false, true) }, { customerGets: { value: { amount: { amount: "192.0", currencyCode: "EUR" } } } }, { customerGets: { value: { amount: { amount: "19.2", currencyCode: "USD" } } } }]) {
+  for (const different of [{ usageLimit: null }, { status: "SCHEDULED" }, { endsAt: "2027-01-01" }, { discountClasses: ["ORDER"] }, { combinesWith: COMBI(false, false) }, { combinesWith: COMBI(true, true) }, { combinesWith: { ...COMBI(true, false), shippingDiscounts: false } }, { customerGets: { value: { amount: { amount: "192.0", currencyCode: "EUR" } } } }, { customerGets: { value: { amount: { amount: "19.2", currencyCode: "USD" } } } }]) {
     shop.different = different; shop.codes = {}
     const r = await call("POST", "", body())
     assert.equal(r.status, 502, JSON.stringify(different))

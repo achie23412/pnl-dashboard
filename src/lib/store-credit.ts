@@ -1,6 +1,7 @@
 // A real discount code in the store for every store credit (owner, 28 Dec 2026: "make a actual code for a discount one
 // time use and compatible with stack discount. and then the made code put it in the page"). The code takes a fixed amount
-// off, works once, never expires (owner, 13 Dec 2026) and combines with the store's running bundle discount.
+// off, works once, never expires (owner, 13 Dec 2026) and combines with the store's running bundle discount, not with
+// other codes (owner, 28 Dec 2026: "not unlimited or combinable with some things").
 import { randomInt } from "node:crypto"
 import { gql } from "@/lib/variant-images"
 import { getServiceClient } from "@/lib/supabase"
@@ -27,6 +28,15 @@ export const notStacking = (running: Running[], kind: Kind): string[] =>
     .filter((d) => d.discountClasses.some((c) => c === "ORDER" || c === "PRODUCT"))
     .filter((d) => !(kind === "order" ? d.combinesWith.orderDiscounts : d.combinesWith.productDiscounts))
     .map((d) => d.title)
+
+// Only the kinds of discount that run by themselves in this store, so a second credit code never goes on the same order. In
+// the Google stores that is every order discount: a code of the store's own stays out only while its own "Product
+// discounts" is off in Shopify. Free shipping always goes with it.
+export const combinesFor = (running: Running[]): Required<Combines> => ({
+  orderDiscounts: running.some((d) => d.discountClasses.includes("ORDER")),
+  productDiscounts: running.some((d) => d.discountClasses.includes("PRODUCT")),
+  shippingDiscounts: true,
+})
 
 // Shopify's own words for a missing permission are no use to customer service
 export function plainError(store: string, e: unknown): Error {
@@ -73,12 +83,13 @@ export async function makeCode(store: string, c: { amount: number; currency: str
   const kind = codeKind(running)
   const items = kind === "order" ? { all: true } : { collections: { add: await allProducts(store) } }
   const code = newCode()
+  const combinesWith = combinesFor(running)
   const input = {
     title: `Store credit ${c.order}`, code,
     startsAt: new Date(Date.now() - 60_000).toISOString(), endsAt: null,
     usageLimit: 1, appliesOncePerCustomer: true, context: { all: "ALL" },
     customerGets: { items, value: { discountAmount: { amount: c.amount.toFixed(2), appliesOnEachItem: false } } },
-    combinesWith: { orderDiscounts: true, productDiscounts: true, shippingDiscounts: true },
+    combinesWith,
   }
   // No answer doesn't mean no code: the read-back decides
   const failed = await ask(store, `mutation($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message } } }`, { d: input })
@@ -88,7 +99,8 @@ export async function makeCode(store: string, c: { amount: number; currency: str
   const got = made.customerGets?.value?.amount
   const w = made.combinesWith
   const right = made.status === "ACTIVE" && made.usageLimit === 1 && !made.endsAt && Number(got?.amount) === c.amount && got?.currencyCode === c.currency
-    && made.discountClasses.includes(kind.toUpperCase()) && w.orderDiscounts && w.productDiscounts && w.shippingDiscounts
+    && made.discountClasses.includes(kind.toUpperCase())
+    && w.orderDiscounts === combinesWith.orderDiscounts && w.productDiscounts === combinesWith.productDiscounts && w.shippingDiscounts === true
   if (!right) {
     await setCode(store, code, false)
     throw new Error(`Shopify made code ${code} differently than asked, so it is switched off again. Nothing is saved.`)
