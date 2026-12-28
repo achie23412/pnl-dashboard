@@ -129,6 +129,11 @@ export const REFUND_TYPES = [
   { value: "full_after_return", label: "Full refund after return" },
 ] as const
 
+// A code the dashboard made itself in Shopify (store-credit.ts). No 0/O or 1/I/L, so a customer can't mistype it. Any other
+// code (a gift card, a code made by hand) is only written down here and never touched in Shopify.
+export const CODE_LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+export const isOurCode = (code: string | null | undefined): boolean => new RegExp(`^CREDIT-[${CODE_LETTERS}]{4}-[${CODE_LETTERS}]{4}$`).test(code || "")
+
 export interface CsStoreCredit {
   id: number
   created_at: string

@@ -7,6 +7,7 @@ import { syncProductCatalog } from "@/lib/shipgoods"
 import { checkRefunds } from "@/lib/refund-control"
 import { refreshRecentRefunds } from "@/lib/refund-pnl"
 import { linkAndMergeRefunds } from "@/lib/refund-link"
+import { checkUsedCredits } from "@/lib/store-credit"
 import { cronLogged } from "@/lib/cron-health"
 import { checkClaudeKey } from "@/lib/claude-key"
 import { syncStoreOrders } from "@/lib/store-sales-server"
@@ -34,7 +35,7 @@ async function run(req: NextRequest) {
   // Plus what opening Refunds did (owner, 17 Dec 2026: the page waited ~8 s for it): yesterday's and today's Shopify
   // refunds into the P&L and refunds linked to their orders, so the page can skip its own check when this ran
   const capped = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<{ error: string }>((r) => setTimeout(() => r({ error: `still running after ${ms / 1000} s` }), ms))])
-  const [sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders] = await Promise.all([
+  const [sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, credits] = await Promise.all([
     syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     syncProductCatalog().catch((e) => ({ synced: 0, error: e instanceof Error ? e.message : String(e) })),
     checkRefunds(60, { olderThanMin: 30 }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
@@ -42,6 +43,7 @@ async function run(req: NextRequest) {
     capped(linkAndMergeRefunds(25), 20_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     checkClaudeKey().catch((e) => `not checked (${e instanceof Error ? e.message : String(e)})`), // the to-do when the key stops working
     capped(syncStoreOrders(Date.now() + 18_000), 24_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })), // one order copy per store, shared by every period below (owner, 20 Dec 2026)
+    capped(checkUsedCredits(), 20_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })), // store credit codes used at the checkout (owner, 28 Dec 2026)
   ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
@@ -82,7 +84,7 @@ async function run(req: NextRequest) {
   // One product an hour looked up on 1688 (at most ~165 s; the steps above take ~65 s), for the link on the price messages
   // (owner, 25 Dec 2026). Reads only; not needed most hours
   const links1688 = await findNextLink().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-  return NextResponse.json({ links1688, sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, warmed: results })
+  return NextResponse.json({ links1688, sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, credits, warmed: results })
 }
 
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)

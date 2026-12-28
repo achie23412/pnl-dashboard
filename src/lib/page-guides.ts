@@ -1241,15 +1241,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "CS logs, the Owner refunds",
   },
   "/store-credit": {
-    what: "The log of every store credit we gave instead of money back. Store credit keeps the money in the company. This page tracks each credit and whether the customer used it.",
+    what: "Makes a discount code for a customer who takes store credit instead of money back, and keeps the list of every credit. Store credit keeps the money in the company.",
     steps: [
-      "First make the gift card or discount code in Shopify.",
       "Pick the Store and the Date. Type the order number and click Find: the customer email and order total fill in.",
       "Pick the Reason: what exactly went wrong.",
       "Pick the Percentage of purchase. The buttons 60%, 80% and 100% are the store credit side of the goodwill ladder. The Credit amount is worked out for you.",
-      "Type the gift card or code, paste the CommsLayer conversation link and write the exact problem and what was agreed.",
-      "Write your name and click Log store credit.",
-      "Later, when the customer has used it, set the Status in the list to Used.",
+      "Leave Code empty, paste the CommsLayer conversation link and write the exact problem and what was agreed.",
+      "Write your name and click Make code. The code is made in the store's Shopify and shown under the form.",
+      "Click Copy code and send it to the customer. In the list, click a code to copy it again.",
     ],
     parts: [
       {
@@ -1258,7 +1257,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Logged (last 30 days), with the total value under it: to see only those credits, set Period to Last 30 days.",
           "Not used yet: credits the customer still has, with their value. To see only those, use the Status filter.",
           "Used: credits the customer spent (Status filter: Used).",
-          "Filter the list by Store or Status (Not used yet, Used, Expired). Change a credit's status with the pill in the Status column.",
+          "Filter the list by Store or Status (Not used yet, Used, Expired). A code that was used at the checkout goes to Used by itself within the hour. Expired switches the code off in Shopify, Not used yet switches it on again.",
         ],
       },
     ],
@@ -1266,9 +1265,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage. Go up only after a no. Beyond Stage 3 needs the Owner.",
       "Never use the ladder for defects, wrong items, non-delivery, legal remedies or open disputes. Those get the full remedy on Refunds.",
       "The percentage is of the whole order total, not of one product.",
-      "Make the code in Shopify before you log it here. The dashboard does not make codes.",
+      "A code works once, on one order, and has no end date. If the new order is cheaper than the credit, the rest is lost: tell the customer.",
+      "The code goes together with the bundle discount (Buy more, save more). If it doesn't yet in a store, the page says so when the code is made.",
+      "One order, one code. A second one asks first. Together with refunds it never goes above what the customer paid, except by the Owner. No code during an open bank dispute.",
+      "Made a gift card or code in Shopify yourself (e.g. an order older than 60 days)? Type it in Code and click Log store credit.",
       "The amounts are in the store's own currency, not in EUR.",
-      "Delete removes the row at once, with no \"are you sure\".",
+      "Delete is for the Owner. It asks first and switches the code off in Shopify.",
     ],
     connects: [
       { label: "Refunds", href: "/refunds", why: "when the customer wants money back instead" },
@@ -1279,7 +1281,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/store-credit-1.jpg",
         caption: "Store Credit, top of the page.",
-        marks: [{ n: 2, x: 3.6, y: 44.5 }, { n: 3, x: 3.6, y: 55.9 }, { n: 4, x: 35.7, y: 56 }, { n: 5, x: 73.2, y: 56 }, { n: 6, x: 3.6, y: 75.4 }, { n: 7, x: 76.6, y: 96.6 }],
+        marks: [{ n: 1, x: 3.6, y: 38.8 }, { n: 2, x: 3.6, y: 48.8 }, { n: 3, x: 26.8, y: 48.9 }, { n: 4, x: 73.2, y: 48.9 }, { n: 5, x: 3.6, y: 67.9 }, { n: 6, x: 21, y: 74.8 }],
       },
     ],
     when: "After every store credit",

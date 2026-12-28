@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { casesNow } from "@/lib/case-run"
 import { getServiceClient } from "@/lib/supabase"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
-import { REFUND_REASONS } from "@/lib/cs-log"
+import { REFUND_REASONS, isOurCode, money } from "@/lib/cs-log"
+import { makeCode, setCode } from "@/lib/store-credit"
 import { fetchEurRates, toEur } from "@/lib/currency"
 import { approvalFor, openDisputes, openDisputesByNumber } from "@/lib/refund-control"
 import { findOrder } from "@/lib/refund-link"
@@ -13,6 +14,7 @@ import { getRole } from "@/lib/auth-role"
 import { safeHref } from "@/lib/safe-href"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 60 // making a code asks Shopify a few things in a row
 
 // One route for both logs: ?kind=refund (cs_refunds) or ?kind=credit (cs_store_credits).
 const TABLE = { refund: "cs_refunds", credit: "cs_store_credits" } as const
@@ -142,6 +144,38 @@ async function refundProblem(
   return null
 }
 
+// The checks for a store credit that gets a real code: it is money, so the order has to be real, not credited twice, never
+// above what the customer paid, and never during a bank dispute (CS playbook: more than 100% only by the Owner). null = fine.
+async function creditProblem(row: Record<string, unknown>, body: Record<string, unknown>): Promise<NextResponse | null> {
+  const no = (error: string, status = 400, code?: string) => NextResponse.json({ error, ...(code ? { code } : {}) }, { status })
+  const store = String(row.store)
+  const digits = String(row.order_number || "").replace(/\D/g, "")
+  if (!digits) return no("Enter the order number: the code is made for that order.")
+  if (!(Number(row.amount) >= 0.01)) return no("Enter the amount.")
+  row.amount = Math.round(Number(row.amount) * 100) / 100
+  const o = await findOrder(store, digits).catch((e) => (e instanceof Error ? e : new Error(String(e))))
+  if (o instanceof Error) return no(`Could not check order ${row.order_number}: ${o.message}. Nothing is saved: try again in a minute.`, 503)
+  if (!o) return no(`Order ${row.order_number} isn't in ${store} in Shopify, or it's older than 60 days (Shopify doesn't show us those). Check the number, or make the code in Shopify and type it in the code field.`)
+  Object.assign(row, { order_number: o.name, currency: o.currency, customer_email: row.customer_email || o.email })
+  const db = getServiceClient()
+  const [credits, refunds] = await Promise.all([
+    db.from("cs_store_credits").select("issue_date,amount,code,status").eq("store", store).eq("order_number", o.name).neq("status", "expired"),
+    db.from("cs_refunds").select("amount").eq("store", store).eq("order_number", o.name).neq("approval_status", "rejected"),
+  ])
+  const bad = credits.error || refunds.error
+  if (bad) return no(`Could not check what order ${o.name} already got (${setupHint(bad.message)}). Nothing is saved: try again.`, 500)
+  const given = (credits.data || []) as { issue_date: string; amount: number; code: string | null }[]
+  if (given.length && body.extra_credit !== true) {
+    return no(`Order ${o.name} already has store credit: ${given.map((c) => `${c.issue_date} ${money(Number(c.amount), o.currency)}${c.code ? ` (${c.code})` : ""}`).join(", ")}.`, 409, "duplicate")
+  }
+  const over = tooMuch(Number(row.amount), [...given, ...((refunds.data || []) as { amount: number }[])], o.total, o.currency)
+  if (over && (await getRole()) !== "owner") return no(`${over} Only the Owner can give more.`)
+  return refundProblem(
+    { store, order_number: o.name, shopify_order_id: o.id, amount: Number(row.amount), currency: o.currency, total: o.total },
+    { duplicate: false, amount: false, dispute: true }, body,
+  )
+}
+
 export async function POST(req: Request) {
   const kind = kindOf(req)
   if (!kind) return NextResponse.json({ error: "kind must be refund or credit" }, { status: 400 })
@@ -192,15 +226,32 @@ export async function POST(req: Request) {
     row.approval_status = approvalFor(row.amount_eur as number, !!row.threat)
     row.shopify_status = row.shopify_order_id ? "checking" : "no_order"
   }
+  // No code typed in = the dashboard makes one in Shopify (owner, 28 Dec 2026). Shopify first, so a code on the page always works
+  let blocked: string[] | undefined
+  if (kind === "credit" && !row.code) {
+    const problem = await creditProblem(row, body)
+    if (problem) return problem
+    try {
+      const made = await makeCode(String(row.store), { amount: Number(row.amount), currency: String(row.currency), order: String(row.order_number) })
+      row.code = made.code
+      blocked = made.blocked
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 })
+    }
+  }
   const res = await db.from(TABLE[kind]).insert(row).select("*").single()
-  if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
+  if (res.error) {
+    // Not saved: a code nobody sees must not stay live
+    const off = blocked ? await setCode(String(row.store), String(row.code), false).then(() => "", () => ` Code ${row.code} is still live in Shopify: delete it there under Discounts.`) : ""
+    return NextResponse.json({ error: setupHint(res.error.message) + off }, { status: 500 })
+  }
   if (kind === "refund") await history(res.data.id, String(row.logged_by || "") || null, "created", { amount: row.amount, approval: row.approval_status, threat: row.threat })
   // Dashboard → Slack right away: a supplier problem (quality, size, delivery, out of stock) is posted now, not at the next run
   await casesNow("cslog", new URL(req.url).origin, {}).catch(() => null)
-  return NextResponse.json({ row: res.data })
+  return NextResponse.json({ row: res.data, ...(blocked ? { blocked } : {}) })
 }
 
-// PATCH ?kind=credit&id=3 { status: "used" }  (a store credit's status)
+// PATCH ?kind=credit&id=3 { status: "used" }  (a store credit's status; Expired switches our own code off in Shopify)
 // PATCH ?kind=refund&id=3 { action: "approve" | "reject", by }  (Owner only)
 // PATCH ?kind=refund&id=3 { action: "edit", by, ...fields }  (every change is kept in cs_refund_history)
 export async function PATCH(req: Request) {
@@ -211,6 +262,15 @@ export async function PATCH(req: Request) {
   const db = getServiceClient()
   if (kind === "credit") {
     if (!["issued", "used", "expired"].includes(b.status)) return NextResponse.json({ error: "Bad status." }, { status: 400 })
+    const cur = await db.from(TABLE.credit).select("*").eq("id", id).single()
+    if (cur.error || !cur.data) return NextResponse.json({ error: setupHint(cur.error?.message || "Store credit not found") }, { status: 404 })
+    if (isOurCode(cur.data.code) && (b.status === "expired") !== (cur.data.status === "expired")) {
+      try {
+        await setCode(String(cur.data.store), String(cur.data.code), b.status !== "expired")
+      } catch (e) {
+        return NextResponse.json({ error: `Nothing is changed. ${e instanceof Error ? e.message : String(e)}` }, { status: 502 })
+      }
+    }
     const res = await db.from(TABLE.credit).update({ status: b.status }).eq("id", id).select("*").single()
     if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
     return NextResponse.json({ row: res.data })
@@ -348,6 +408,18 @@ export async function DELETE(req: Request) {
   const kind = kindOf(req)
   const id = Number(new URL(req.url).searchParams.get("id"))
   if (!kind || !id) return NextResponse.json({ error: "kind and id required" }, { status: 400 })
+  if (kind === "credit") {
+    // A deleted credit's code stops working too
+    const cur = await getServiceClient().from(TABLE.credit).select("store,code").eq("id", id).single()
+    if (cur.error || !cur.data) return NextResponse.json({ error: setupHint(cur.error?.message || "Store credit not found") }, { status: 404 })
+    if (isOurCode(cur.data.code)) {
+      try {
+        await setCode(String(cur.data.store), String(cur.data.code), false)
+      } catch (e) {
+        return NextResponse.json({ error: `Not deleted. ${e instanceof Error ? e.message : String(e)}` }, { status: 502 })
+      }
+    }
+  }
   const res = await getServiceClient().from(TABLE[kind]).delete().eq("id", id)
   if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
   return NextResponse.json({ ok: true })

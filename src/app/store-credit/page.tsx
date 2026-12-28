@@ -1,6 +1,7 @@
 "use client"
 // Customer Service → Store Credit: a log of store credits given instead of a refund.
-// Issue the credit (gift card / code) in Shopify, then log it here.
+// The code is made in Shopify when the credit is logged: one use, no end date, next to the bundle discount (owner, 28 Dec
+// 2026). A gift card or code made by hand can still be typed in.
 import { LineIcon } from "@/components/icons"
 import { useCallback, useEffect, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
@@ -12,7 +13,8 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { reasonShort, PICK_REASONS, GOODWILL_LADDER, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
+import { reasonShort, PICK_REASONS, GOODWILL_LADDER, isOurCode, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
+import { DISPUTE_QUESTION } from "@/components/RefundDetail"
 
 const STORES = Object.keys(SHOPIFY_STORES)
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
@@ -27,6 +29,17 @@ function Field({ label, children, hint, hintError }: { label: string; children: 
       {children}
       {hint && <span className="block text-[10.5px] mt-1" style={{ color: hintError ? "var(--red)" : "var(--text-dim)" }}>{hint}</span>}
     </div>
+  )
+}
+
+function CopyCode({ code, button }: { code: string; button?: boolean }) {
+  const [done, setDone] = useState(false)
+  const copy = () => navigator.clipboard.writeText(code).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) }).catch(() => {})
+  if (button) return <Button size="sm" variant="primary" onClick={copy}>{done ? "Copied" : "Copy code"}</Button>
+  return (
+    <button type="button" onClick={copy} title="Copy this code" className="whitespace-nowrap hover:underline tabular-nums" style={{ color: done ? "var(--green)" : "var(--text)" }}>
+      {done ? "Copied" : code}
+    </button>
   )
 }
 
@@ -54,6 +67,9 @@ export default function StoreCreditPage() {
   const [findError, setFindError] = useState<string | null>(null)
   const [amountTouched, setAmountTouched] = useState(false)
   const [saveMsg, setSaveMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null)
+  // The code that was just made, big on the page to copy. blocked = running discounts it doesn't combine with yet
+  const [made, setMade] = useState<{ row: CsStoreCredit; blocked: string[] } | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
 
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fStatus, setFStatus] = useState<FilterValue>(EMPTY_FILTER)
@@ -142,6 +158,7 @@ export default function StoreCreditPage() {
 
   const save = async () => {
     setSaveMsg(null)
+    setMade(null)
     setSaving(true)
     try {
       try {
@@ -149,15 +166,32 @@ export default function StoreCreditPage() {
       } catch {
         // optional
       }
-      const r = await fetch("/api/cs-log?kind=credit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ store, issue_date: date, order_number: orderNo, customer_email: email, amount, currency, percentage: pct, reason, reason_note: note, code, conversation_url: convo, logged_by: loggedBy }),
-      })
-      const j = await r.json()
-      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
-      setRows((x) => [j.row, ...x])
-      setSaveMsg({ tone: "success", text: `Logged ${money(Number(j.row.amount), j.row.currency)} store credit${j.row.order_number ? ` for ${j.row.order_number}` : ""}.` })
+      const flags: Record<string, boolean> = {}
+      const send = async () => {
+        const r = await fetch("/api/cs-log?kind=credit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ store, issue_date: date, order_number: orderNo, customer_email: email, amount, currency, percentage: pct, reason, reason_note: note, code, conversation_url: convo, logged_by: loggedBy, ...flags }),
+        })
+        return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }
+      }
+      let a = await send()
+      // A question from the check: asked once, then sent again with the answer
+      if (a.j.code === "duplicate") {
+        if (!window.confirm(`${a.j.error}\n\nMake a second code on top of that?`)) throw new Error("this order already has a code. Nothing is made.")
+        flags.extra_credit = true
+        a = await send()
+      }
+      if (a.j.code === "dispute_unknown") {
+        if (!window.confirm(DISPUTE_QUESTION)) throw new Error("look at Disputes first, or try again in a minute.")
+        flags.dispute_checked = true
+        a = await send()
+      }
+      if (!a.ok) throw new Error(a.j.error || `HTTP ${a.status}`)
+      const row = a.j.row as CsStoreCredit
+      setRows((x) => [row, ...x])
+      if (isOurCode(row.code)) setMade({ row, blocked: a.j.blocked || [] })
+      else setSaveMsg({ tone: "success", text: `Logged ${money(Number(row.amount), row.currency)} store credit${row.order_number ? ` for ${row.order_number}` : ""}.` })
       reset()
     } catch (e: unknown) {
       setSaveMsg({ tone: "error", text: `Couldn't save the store credit: ${e instanceof Error ? e.message : String(e)}` })
@@ -167,14 +201,19 @@ export default function StoreCreditPage() {
   }
 
   const setStatus = async (id: number, status: CsStoreCredit["status"]) => {
+    setListError(null)
     const r = await fetch(`/api/cs-log?kind=credit&id=${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) })
-    const j = await r.json()
+    const j = await r.json().catch(() => ({}))
     if (r.ok) setRows((x) => x.map((y) => (y.id === id ? j.row : y)))
+    else setListError(j.error || `HTTP ${r.status}`)
   }
-  const remove = async (id: number) => {
-    if (!window.confirm("Delete this store credit? This can't be undone.")) return
-    const r = await fetch(`/api/cs-log?kind=credit&id=${id}`, { method: "DELETE" })
-    if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
+  const remove = async (row: CsStoreCredit) => {
+    if (!window.confirm(`Delete this store credit?${isOurCode(row.code) ? ` Code ${row.code} stops working.` : ""} This can't be undone.`)) return
+    setListError(null)
+    const r = await fetch(`/api/cs-log?kind=credit&id=${row.id}`, { method: "DELETE" })
+    const j = await r.json().catch(() => ({}))
+    if (r.ok) { setRows((x) => x.filter((y) => y.id !== row.id)); setMade((m) => (m?.row.id === row.id ? null : m)) }
+    else setListError(j.error || `HTTP ${r.status}`)
   }
 
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
@@ -191,7 +230,7 @@ export default function StoreCreditPage() {
     <PageShell
       title="Store Credit"
       breadcrumb="Customer Service → Store Credit"
-      description="Store credit we gave instead of a refund. 1. Make the credit (gift card or code) in Shopify. 2. Log it here."
+      description="Store credit instead of a refund. Fill in the form: the code is made in Shopify and shown here to send to the customer."
       stats={[
         { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length), sub: loading ? undefined : sumBy(rows.filter((r) => r.issue_date >= since)) },
         { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : sumBy(open) },
@@ -200,7 +239,7 @@ export default function StoreCreditPage() {
     >
       {loadError && <Notice tone="error">Couldn&apos;t load the store credit log: {loadError}</Notice>}
 
-      <Panel title="Log a store credit" sub="Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage." className="mb-4">
+      <Panel title="Make a store credit code" sub="Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage." className="mb-4">
         <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Store">
             <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null) }} options={STORES} placeholder="Pick store" />
@@ -246,8 +285,8 @@ export default function StoreCreditPage() {
           <Field label={`Credit amount (${currency})`}>
             <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" placeholder={order ? "Pick a percentage first" : ""} />
           </Field>
-          <Field label="Gift card / code">
-            <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} style={inputStyle} placeholder="Optional" />
+          <Field label="Code" hint="Only type one if you already made it in Shopify.">
+            <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} style={inputStyle} placeholder="Made for you" />
           </Field>
         </div>
         <div className="grid md:grid-cols-4 gap-std">
@@ -264,12 +303,29 @@ export default function StoreCreditPage() {
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-3">
-          <Button variant="primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Log store credit"}</Button>
+          <Button variant="primary" onClick={save} disabled={saving}>{saving ? (code.trim() ? "Saving…" : "Making the code…") : code.trim() ? "Log store credit" : "Make code"}</Button>
           <Button variant="ghost" onClick={reset}>Clear</Button>
           {saveMsg && <span className="text-[12.5px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
         </div>
+        {made && (
+          <div className="mt-4 rounded-lg px-4 py-3" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)" }}>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[20px] font-semibold tracking-wide select-all" style={{ color: "var(--text)" }}>{made.row.code}</span>
+              <CopyCode code={made.row.code || ""} button />
+            </div>
+            <p className="text-[12.5px] mt-1.5" style={{ color: "var(--text-muted)" }}>
+              {money(Number(made.row.amount), made.row.currency)} off one order at {storeLabel(made.row.store)}, for {made.row.order_number}. Works once: if the new order is cheaper, the rest is lost.
+            </p>
+            {made.blocked.length > 0 && (
+              <p className="text-[12.5px] mt-1" style={{ color: "var(--orange)" }} title={made.blocked.join(", ")}>
+                Doesn&apos;t combine with the bundle discount yet: the customer gets the better of the two. The Owner switches on &quot;Product discounts&quot; under Combinations of that discount in Shopify.
+              </p>
+            )}
+          </div>
+        )}
       </Panel>
 
+      {listError && <Notice tone="error">{listError}</Notice>}
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits{onlyRecent ? " · last 30 days" : ""}</span>}>
         <FilterSelect label="Store" options={STORES} value={fStore} onChange={setFStore} />
         <FilterSelect label="Status" options={[{ value: "issued", label: "Not used yet" }, { value: "used", label: "Used" }, { value: "expired", label: "Expired" }]} value={fStatus} onChange={setFStatus} />
@@ -309,7 +365,7 @@ export default function StoreCreditPage() {
                   <td className={TD} style={{ color: "var(--text)" }} title={r.reason_note || undefined}>{reasonShort(r.reason)}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                   <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>{money(Number(r.amount), r.currency)}</td>
-                  <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.code || "—"}</td>
+                  <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.code ? <CopyCode code={r.code} /> : "—"}</td>
                   <td className={TD}>
                     <PillSelect
                       value={r.status}
@@ -321,7 +377,7 @@ export default function StoreCreditPage() {
                     {r.conversation_url && (
                       <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[11.5px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
                     )}
-                    <button type="button" className="row-icon align-middle" data-danger onClick={() => remove(r.id)} title="Delete this store credit line" aria-label="Delete"><LineIcon name="trash" /></button>
+                    <button type="button" className="row-icon align-middle" data-danger onClick={() => remove(r)} title="Delete this store credit line" aria-label="Delete"><LineIcon name="trash" /></button>
                   </td>
                 </tr>
               ))}
