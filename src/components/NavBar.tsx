@@ -309,6 +309,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/": "home overview pnl profit roas revenue spend kpi alerts today",
   "/daily-report": "day yesterday coach report profit %",
   "/coach-report": "coach slack daily post screenshot day by day profit loss kevin ascend",
+  "/slack-overview": "slack overview messages answered not answered open no reply supplier replies credits money back refund usadrop shipgoods",
   "/calendar": "events todo to-do tasks must do season holiday black friday shipping cutoff",
   "/opportunities": "competitor products launch season approve research trends new products",
   "/product-launch": "launch publish put live go live batch batches ready drafts per store schedule plan days",
@@ -380,6 +381,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/inbox-queue", label: "Inbox Queue", icon: <InboxIcon /> },
       { href: "/supplier-chats", label: "Supplier Chats", icon: <InboxIcon /> },
+      { href: "/slack-overview", label: "Slack Overview", icon: <InboxIcon /> },
       { href: "/refunds", label: "Refunds", icon: <RefundCSIcon /> },
       { href: "/store-credit", label: "Store Credit", icon: <StoreCreditIcon /> },
       { href: "/cs-reports", label: "Reports", icon: <ReportsIcon /> },

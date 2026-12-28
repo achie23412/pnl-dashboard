@@ -461,6 +461,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Every working day, after the Inbox Queue.",
     connects: [{ label: "USAdrop Issues", href: "/supplier-issues", why: "size, stock and quality questions from USAdrop" }],
   },
+  "/slack-overview": {
+    what: "Everything we asked USAdrop and ShipGoods in Slack in the last 30 days, per order or product on one line: answered or not, really done or not, and the money they still owe us. It only reads: it never posts.",
+    steps: [
+      "Start with Waiting for us: the supplier asked something and nobody answered. Click the chat's name on that line to open the message in Slack and answer there.",
+      "No answer: we asked and heard nothing. Longest waiting first.",
+      "Not done yet: they answered, but Shopify or their bill doesn't show it's done.",
+      "Money back: every amount we asked back, what they said and what came back.",
+    ],
+    watch: [
+      "Done means Shopify or the bill shows it, not that the supplier said so.",
+      "USAdrop pays back to its wallet, which the dashboard can't read. Check Wallet → Top Up History in USAdrop, then press Credit received on Supplier Chats.",
+      "Not read yet = Slack didn't give that thread in time. Press Refresh for the rest.",
+    ],
+    connects: [{ label: "Supplier Chats", href: "/supplier-chats", why: "the open cases with their buttons" }, { label: "COGS Invoices", href: "/cogs-invoices", why: "the invoices the money is checked on" }],
+    when: "Every working day, before you message a supplier.",
+    who: "Owner",
+  },
   "/season-board": {
     what: "Step 3 of 7 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
