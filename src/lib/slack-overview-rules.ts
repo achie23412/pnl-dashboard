@@ -39,7 +39,7 @@ export const slackUrl = (channel: string, ts: string) => `https://app.slack.com/
 // Slack's own codes out of a message: links keep their label, people become @, one line
 export function plain(text: string): string {
   if (/passw(or|oo)r?d|wachtwoord|\blog\s?in\s*:/i.test(text)) return "(login details, not shown here)"
-  return text.replace(/<(https?:[^|>]*)\|([^>]*)>/g, "$2").replace(/<https?:[^>]*>/g, "[link]").replace(/<!\w+>/g, "@channel").replace(/<@\w+>/g, "@")
+  return text.replace(/<((?:https?|tel|mailto):[^|>]*)\|([^>]*)>/g, "$2").replace(/<(?:tel|mailto):([^>]*)>/g, "$1").replace(/<https?:[^>]*>/g, "[link]").replace(/<!\w+>/g, "@channel").replace(/<@\w+>/g, "@")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[*`]/g, "").replace(/:[a-z0-9_+-]+:/g, "").replace(/\s*\n+\s*/g, " / ").replace(/\s{2,}/g, " ").trim()
 }
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
@@ -99,7 +99,7 @@ const TRACKING = /\b(tracking|wnbaa|ul\d|yq\b|yp\b|sfcaa|gfus)/i
 export const asksUs = (text: string) => { const t = words(text); return ASKS.test(t) && !TRACKING.test(t) && !(t.length < 60 && !/\?|？/.test(t) && /please check\W*(thanks?|thank you)?\W*$/i.test(t)) }
 
 // ---- What is really true ----
-export type Verdict = { done: "yes" | "no" | "unknown"; fact: string }
+export type Verdict = { done: "yes" | "no" | "unknown"; fact: string; refund?: boolean } // refund = cancelled at the supplier, but our customer has no money back yet
 const ago = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / DAY)
 const shipsBy = (o: OrderFact, f: Facts) => supplierByNumber(f.firstUsadrop[o.store] ?? null, o.number) as Supplier | null
 export function orderVerdict(intent: Intent, store: string | null, number: string, f: Facts, supplier: Supplier, now: number, said: Msg | null = null): Verdict {
@@ -113,23 +113,26 @@ export function orderVerdict(intent: Intent, store: string | null, number: strin
   const wrong = ships && ships !== supplier && o.billed == null ? `${ships === "usadrop" ? "USAdrop" : "ShipGoods"} ships this order, asked in the wrong chat. ` : ""
   const where = o.delivered ? `Delivered ${day(o.delivered)}` : o.shipped ? `Shipped ${day(o.shipped)}, not delivered yet` : `Not shipped, ordered ${day(o.ordered)} (${ago(o.ordered, now)} days ago)`
   const say = (done: Verdict["done"], fact: string): Verdict => ({ done, fact: wrong + fact })
+  // Cancelled there is only done when the customer has the money back too (owner, 29 Dec 2026: W&F #1129 and C&C #1057 were
+  // cancelled on 15 Dec and not refunded two weeks later)
+  const cancelled = (fact: string): Verdict => (o.refunded ? say("yes", fact) : { ...say("no", `${fact}. The customer isn't refunded in Shopify`), refund: true })
   if (intent === "cancel") {
     const who = supplier === "usadrop" ? "USAdrop" : "ShipGoods"
     if (o.billed != null) {
       const left = Math.round((o.billed - o.back) * 100) / 100
-      if (left <= 0.5) return say("yes", `${money(o.back)} paid back on their bill`)
-      if (o.back > 0) return say("yes", `${money(o.back)} of ${money(o.billed)} paid back on their bill`) // one product of the order was cancelled
+      if (left <= 0.5) return cancelled(`${money(o.back)} paid back on their bill`)
+      if (o.back > 0) return cancelled(`${money(o.back)} of ${money(o.billed)} paid back on their bill`) // one product of the order was cancelled
       if (supplier === "usadrop") return say("unknown", `Billed ${money(o.billed)}. ${where}. USAdrop pays back to its wallet, which the dashboard can't read`)
       return say("no", `Billed ${money(o.billed)}, nothing paid back. ${where}`)
     }
     if (!(supplier === "usadrop" ? f.invoicesRead : f.billsRead)) return say("unknown", `${who}'s bills couldn't be read. ${where}`)
-    if (!o.shipped) return said && saysCancelled(said.text) ? say("yes", `Cancelled, and on no bill of ${who}`) : say("no", `${where}. They haven't said it's cancelled`)
+    if (!o.shipped) return said && saysCancelled(said.text) ? cancelled(`Cancelled, and on no bill of ${who}`) : say("no", `${where}. They haven't said it's cancelled`)
     // ShipGoods bills within days and their bills are read live: not on one after two weeks = nothing was paid
-    if (supplier === "shipgoods" && ago(o.ordered, now) >= 14) return say("yes", `Never billed by ${who}, so nothing to get back. ${where}`)
+    if (supplier === "shipgoods" && ago(o.ordered, now) >= 14) return cancelled(`Never billed by ${who}, so nothing to get back. ${where}`)
     return say("no", `Not cancelled. ${where}. Not on a bill we have`)
   }
   if (o.refunded === "full") return say("yes", "The customer is refunded in full")
-  if (!o.shipped && said && saysCancelled(said.text)) return say("no", `They cancelled it${o.refunded === "part" ? ", the customer is refunded in part" : ", the customer isn't refunded in Shopify"}. ${where}`)
+  if (!o.shipped && said && saysCancelled(said.text)) return { ...say("no", `They cancelled it${o.refunded === "part" ? ", the customer is refunded in part" : ", the customer isn't refunded in Shopify"}. ${where}`), refund: !o.refunded }
   if (intent === "ship") return o.delivered || o.shipped ? say("yes", where) : say("no", where)
   if (intent === "track") return o.delivered ? say("yes", where) : say("no", where)
   if (intent === "address") {
@@ -137,7 +140,7 @@ export function orderVerdict(intent: Intent, store: string | null, number: strin
     if (!o.shipped) return say("no", where)
     const ok = said && /\b(updated?|upddated|done|got it|changed|yes)\b/i.test(said.text) && !asksUs(said.text)
     if (ok && o.shipped > said.at) return say("yes", `Shipped ${day(o.shipped)}, after they changed the address`)
-    return say("unknown", ok ? `Shipped ${day(o.shipped)}, but they only said "changed" on ${day(said.at)}: check where it goes` : `Shipped ${day(o.shipped)} without an answer: check where it goes`)
+    return say("unknown", ok ? `Shipped ${day(o.shipped)}, but they only said "changed" on ${day(said.at)}: check where it goes` : `Shipped ${day(o.shipped)}, they never said the address was changed: check where it goes`)
   }
   if (intent === "change") return o.shipped ? say("unknown", `${where}. Which item went out can't be seen in Shopify`) : say("no", where)
   return say("unknown", where)
@@ -167,6 +170,8 @@ function caseVerdict(c: CaseIn, intent: Intent, reply: Msg | null, f: Facts, now
     const o = caseOrder(c)
     const v = orderVerdict(intent, o.store, o.number, f, c.supplier, now, reply)
     if (v.done !== "unknown") return v
+    // An address case closes by itself when the parcel leaves: that says nothing about where it goes
+    if (intent === "address" && /^shipped/i.test(note) && !/address is right/i.test(note)) return v
     return CLOSED.includes(c.status) && c.status !== "unverified" ? { done: "yes", fact: `${v.fact}. Closed on Supplier Chats${note ? `: ${note}` : ""}` } : v
   }
   if (CLOSED.includes(c.status) && c.status !== "unverified") return { done: "yes", fact: note || "Closed on Supplier Chats" }
@@ -269,11 +274,11 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     const answered = !!said && said.at > askedAt
     const no = !!said && refused(said.text), late = !!said && intent === "cancel" && TOO_LATE.test(low(said.text))
     const talkOnly = v.done === "unknown" && !last.number && !c // a question that has its answer: nothing left to do
-    const tab: Tab = v.done === "yes" ? "done" : waitsForUs ? "us" : answered || tick ? (talkOnly ? "done" : "open") : "none"
+    const tab: Tab = v.done === "yes" ? "done" : waitsForUs || v.refund ? "us" : answered || tick ? (talkOnly ? "done" : "open") : "none"
     const notRead = tab === "none" && list.some((a) => a.root?.unread)
     const wait = ago(askedAt, now)
     const label = notRead ? "Not read yet" : tab === "done" ? (v.done === "yes" ? (c?.status === "unverified" ? "Done, not closed right" : "Done") : loose ? "Probably answered" : "Answered")
-      : tab === "us" ? "They ask us" : tab === "none" ? (said ? "No new answer" : `No answer${wait > 0 ? `, ${wait} d` : ""}`)
+      : tab === "us" ? (waitsForUs ? "They ask us" : "Customer not refunded") : tab === "none" ? (said ? "No new answer" : `No answer${wait > 0 ? `, ${wait} d` : ""}`)
       : no ? "They said no" : late ? "Too late, shipped" : said && promised(said.text) ? "Promised, not done" : v.done === "unknown" ? "Can't be checked" : intent === "track" && /^Shipped/.test(v.fact) ? "On its way" : "Answered, not done"
     rows.push({
       id: key, tab, topic: TOPIC[intent], supplier: last.supplier, channel: last.ch?.name || "", url: last.ch && last.root ? slackUrl(last.ch.id, last.root.ts) : c?.channel && c.ts ? slackUrl(c.channel, c.ts) : null,

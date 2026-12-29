@@ -68,14 +68,14 @@ test("a thread Slack didn't give is 'not read yet', never 'no answer'", () => {
 test("done = Shopify or the bill shows it, not their word", () => {
   const said = msg("supplier", 16, "Okay, cancelled and refunded")
   const v = (intent, o, s = "shipgoods", x = said, more) => orderVerdict(intent, o[1].store, o[1].number, facts([o], more), s, NOW, x)
-  assert.equal(v("cancel", order(WF, "1040", { shipped: T(3), billed: 20, back: 20 })).done, "yes")
+  assert.equal(v("cancel", order(WF, "1040", { shipped: T(3), billed: 20, back: 20, refunded: "full" })).done, "yes")
   assert.equal(v("cancel", order(WF, "1040", { shipped: T(3), billed: 20, back: 0 })).done, "no")
   assert.match(v("cancel", order(WF, "1040", { shipped: T(3), billed: 51.2, back: 24.6 })).fact, /\$24\.60 of \$51\.20/)
-  assert.equal(v("cancel", order(WF, "1040", { shipped: T(3) })).done, "yes", "never billed in two weeks")
-  assert.equal(v("cancel", order(WF, "1040", { ordered: T(25), shipped: T(26) })).done, "no", "could still be billed")
+  assert.equal(v("cancel", order(WF, "1040", { shipped: T(3), refunded: "full" })).done, "yes", "never billed in two weeks")
+  assert.equal(v("cancel", order(WF, "1040", { ordered: T(25), shipped: T(26), refunded: "full" })).done, "no", "could still be billed")
   assert.equal(v("cancel", order(WF, "1040", { shipped: T(3) }), "shipgoods", said, { billsRead: false }).done, "unknown")
   assert.equal(v("cancel", order(SA, "51090", { shipped: T(20), billed: 25 }), "usadrop").done, "unknown", "its wallet can't be read")
-  assert.equal(v("cancel", order(SA, "51090"), "usadrop").done, "yes")
+  assert.equal(v("cancel", order(SA, "51090", { refunded: "part" }), "usadrop").done, "yes")
   assert.equal(v("cancel", order(SA, "51090"), "usadrop", msg("supplier", 16, "ok")).done, "no")
   assert.equal(v("ship", order(WF, "1040", { shipped: T(3) })).done, "yes")
   assert.match(v("ship", order(WF, "1040")).fact, /They cancelled it, the customer isn't refunded in Shopify/)
@@ -90,7 +90,7 @@ test("an address counts as changed only when the parcel left after they changed 
   const v = (o, x) => orderVerdict("address", "LUMEGLASSES", "120900", facts([o]), "shipgoods", NOW, x)
   assert.equal(v(order("LUMEGLASSES", "120900", { shipped: T(19) }), upd).done, "yes")
   assert.equal(v(order("LUMEGLASSES", "120900", { shipped: T(16) }), upd).done, "unknown")
-  assert.match(v(order("LUMEGLASSES", "120900", { shipped: T(16) }), null).fact, /without an answer/)
+  assert.match(v(order("LUMEGLASSES", "120900", { shipped: T(16) }), null).fact, /never said the address was changed/)
   assert.equal(v(order("LUMEGLASSES", "120900"), upd).done, "no")
 })
 
@@ -198,7 +198,7 @@ test("reading Slack: waits when it's too fast, keeps unchanged threads, says wha
 test("the whole read: Slack, the cases, Shopify and both suppliers' bills together; nothing is posted or changed", async () => {
   const gql = []
   const shop = (name, sent, back = 0) => ({ legacyResourceId: `7${name}`, name: `#${name}`, createdAt: T(2), displayFulfillmentStatus: sent ? "FULFILLED" : "UNFULFILLED", totalPriceSet: { shopMoney: { amount: "50" } }, totalRefundedSet: { shopMoney: { amount: String(back) } }, fulfillments: sent ? [{ status: "SUCCESS", createdAt: T(3), displayStatus: "IN_TRANSIT", deliveredAt: null }] : [] })
-  fake("@/lib/gmc-health", { shopifyGql: async (store, _q, v) => { gql.push([store, v.q]); if (store === SA) throw new Error("down"); return { orders: { nodes: store === WF ? [shop("1085", true), shop("1086", false)] : store === "LUMEGLASSES" ? [shop("120298", true)] : [] } } } })
+  fake("@/lib/gmc-health", { shopifyGql: async (store, _q, v) => { gql.push([store, v.q]); if (store === SA) throw new Error("down"); return { orders: { nodes: store === WF ? [shop("1085", true, 50), shop("1086", false)] : store === "LUMEGLASSES" ? [shop("120298", true)] : [] } } } })
   fake("@/lib/refund-cancel", { shipgoodsBills: async () => new Map([["71085", [{ shop_admin_id: 18253, order_id_in_shop: "1085", amount: -29.72, items: [] }, { shop_admin_id: 18253, order_id_in_shop: "1085", amount: 29.72, items: [] }]], ["9", [{ shop_admin_id: 16918, order_id_in_shop: "20496", amount: -12.27, items: [] }, { shop_admin_id: 16918, order_id_in_shop: "20496", amount: 12.27, items: [] }]]]) })
   fake("@/lib/usadrop-invoices", { readInvoiceOrders: async () => { throw new Error("no invoices") } })
   fake("@/lib/usadrop-switch", { loadUsadropSwitch: async () => ({ [WF]: { order: 1133 }, [SA]: { order: 51037 } }) })
@@ -217,4 +217,22 @@ test("the whole read: Slack, the cases, Shopify and both suppliers' bills togeth
   assert.ok(slack.calls.every((x) => /^conversations\.(history|replies)$/.test(x.method)))
   assert.ok(gql.every(([, q]) => /^name:/.test(q)))
   assert.ok(db)
+})
+
+test("cancelled at the supplier but the customer has no refund = waiting for us, not done", () => {
+  const f = facts([order(WF, "1040", { shipped: T(3), billed: 20, back: 20 }), order(WF, "1041", { shipped: T(3), billed: 20, back: 20, refunded: "full" }), order(WF, "1042", { shipped: T(3), billed: 40, back: 20 }), order(WF, "1043", { shipped: T(3) })])
+  const rows = buildRows([chat("open-orders", ...["1040", "1041", "1042", "1043"].map((no) => msg("team", 15, `<@USUP> ${no} - cancel order, walsh and farley`, { replies: [msg("supplier", 15, "Hello friend，will cancel and refund")] })))], [], f, NOW)
+  const by = (no) => rows.find((r) => r.what.includes(no))
+  for (const no of ["1040", "1042", "1043"]) { assert.equal(by(no).tab, "us", no); assert.equal(by(no).label, "Customer not refunded"); assert.match(by(no).fact, /The customer isn't refunded in Shopify/) }
+  assert.equal(by("1041").tab, "done")
+})
+
+test("an address case that closed because the parcel left is not done", () => {
+  const f = facts(["120901", "120902", "120903", "120904"].map((no) => order("LUMEGLASSES", no, { shipped: T(14) })))
+  const m = (no, replies = []) => msg("bot", 13, `*ADDRESS PROBLEM* · Order ${no} (Lumé)`, { replies })
+  const a = m("120901"), b = m("120902", [msg("supplier", 17, "Updated")]), c = m("120903"), d = m("120904")
+  const cs = (x, no, note) => kase(x, { kind: "address", store: "LUMEGLASSES", order_number: `#${no}`, status: "resolved", closed_at: T(18), channel: "C_address-errors", data: { note } })
+  const rows = buildRows([chat("address-errors", a, b, c, d)], [cs(a, "120901", "shipped, Other AB1"), cs(b, "120902", "shipped, Other AB2"), cs(c, "120903", "shipped, the address is right"), cs(d, "120904", "customer confirmed the address")], f, NOW)
+  assert.deepEqual(rows.map((r) => [r.what.match(/\d+/)[0], r.tab]).sort(), [["120901", "none"], ["120902", "open"], ["120903", "done"], ["120904", "done"]])
+  assert.equal(plain("<tel:+31612345678|+31 6 12345678> <mailto:a@b.test>"), "+31 6 12345678 a@b.test")
 })

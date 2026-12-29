@@ -464,7 +464,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/slack-overview": {
     what: "Everything we asked USAdrop and ShipGoods in Slack in the last 30 days, per order or product on one line: answered or not, really done or not, and the money they still owe us. It only reads: it never posts.",
     steps: [
-      "Start with Waiting for us: the supplier asked something and nobody answered. Click the chat's name on that line to open the message in Slack and answer there.",
+      "Start with Waiting for us: the supplier asked something and nobody answered, or they cancelled an order and the customer isn't refunded in Shopify yet. Click the chat's name on that line to open the message in Slack and answer there.",
       "No answer: we asked and heard nothing. Longest waiting first.",
       "Not done yet: they answered, but Shopify or their bill doesn't show it's done.",
       "Money back: every amount we asked back, what they said and what came back.",
