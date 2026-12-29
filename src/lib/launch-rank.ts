@@ -8,22 +8,27 @@
 //    or high visitors or high MoM they should get picked")
 //  - the store's own Google results for this product type, last 30 days (from €20 spend): ROAS ≥ 2.5 ×1.4,
 //    ROAS under 1.8 ×0.5, spend without a sale ×0.4 (OAK Google Ads SOP thresholds: 2.5 target, under 1.8 excluded).
-//    Was ×0.8 / ×0.5 (as the planner): season's ×1.6 then put types this store loses money on above types that sell
-//    (owner, 19 Dec 2026: "fix the most optimal ranking"; S&A tops at ROAS 1.3 above a jumper that sells)
+//    Season's ×1.6 may never put types this store loses money on above types that sell (owner, 19 Dec 2026: "fix the
+//    most optimal ranking"; S&A tops at ROAS 1.3 above a jumper that sells). From €60 spend = held
+//  - how products around its price do here (±15%, from €60 spend): 20%+ better than the store's average ×1.4, 20%+
+//    worse ×0.7 (lib/own-results.ts, with the test on 804 products; owner, 29 Dec 2026)
 //  - what sells in the store: this gender + type's share of the store's units sold, last 30 days (sellsBoost ×1 to ×1.9,
 //    from 3 units)
 //    ROAS and what sells are per gender + type when that has €20 spend, else per type (22 Dec 2026: W&F men's trousers
 //    3.09, women's 0.58)
 //  - season (lib/launch-fit.ts, 22 Dec 2026): the searches for this exact kind of product; no search data for it = the
 //    season of its type (Seasons page)
-//  - held: not from a validated competitor, or (lib/launch-fit.ts) out of season, season over or a price far above what sells here = at the bottom with a red
-//    label and never ticked by itself
+//  - held: not from a validated competitor, a type with ROAS under 1.8 here, or (lib/launch-fit.ts) out of season, season
+//    over or a price far above what sells here = at the bottom with a red label and never ticked by itself. The first pick
+//    (UploadPlanner) leaves the same products out
+//  - all open drafts of the store in one list, whatever batch they came from (owner, 29 Dec 2026: "overall and not per batch")
 //  - a tie = the one more competitors sell first (the evidence score stops counting at 4 competitors)
 //  - then mixed (lib/launch-mix.ts): the next product of a type already higher up counts ×0.6 per earlier one, so the
 //    day's 10 aren't all jackets (owner, 19 Dec 2026: "still mix and match")
 // Missing data is left out, never guessed: a product without a Product Ideas record has no idea score and is ranked
 // after the ones that have one (by the other signals).
-import { salesMix, sellsBoost, exactType, productGender, GENDER_LABEL, type MixProduct, type MixGender } from "@/lib/sales-mix"
+import { salesMix, sellsBoost, exactType, productGender, GENDER_LABEL, type MixGender } from "@/lib/sales-mix"
+import { ownResults, typeFit, typeLine, priceBand, TARGET_ROAS, LOW_ROAS, type OwnProduct } from "@/lib/own-results"
 import { seasonWeight, type CategorySeason } from "@/lib/season-keywords"
 import { mixOrder, signalTone, type SignalTone } from "@/lib/launch-mix"
 import { seasonFit, priceFit, PRICE_TIMES, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
@@ -39,23 +44,12 @@ export type LaunchIdea = {
 // hold = why it isn't ticked by itself (null = fine)
 export type LaunchRank = { idea: number | null; mult: number; score: number; category: string; competitors: number; hold: string | null; why: { tag: string; text: string; tone: SignalTone; tip?: string }[] }
 
-const TARGET_ROAS = 2.5
 const x = (n: number) => `×${n.toFixed(1).replace(/\.0$/, "")}`
 
-export function rankLaunch(a: { store: string; items: { id: number; title: string; price?: number | null; idea?: LaunchIdea | null }[]; catalog: MixProduct[] | null; seasons: CategorySeason[] | null; kinds: SearchKind[] | null; dates: SeasonDates; today: string }): Map<number, LaunchRank> {
+export function rankLaunch(a: { store: string; items: { id: number; title: string; price?: number | null; idea?: LaunchIdea | null }[]; catalog: OwnProduct[] | null; prices?: Map<string, number> | null; seasons: CategorySeason[] | null; kinds: SearchKind[] | null; dates: SeasonDates; today: string }): Map<number, LaunchRank> {
   const out = new Map<number, LaunchRank>()
   const rows = (a.catalog || []).filter((p) => p.store === a.store)
-  // Own Google results per product type (EUR when the catalog has it)
-  const own = new Map<string, { spend: number; revenue: number }>()
-  for (const p of rows) {
-    const c = exactType(p.product_name)
-    for (const k of [c, `${productGender(p.product_name)}|${c}`]) {
-      const o = own.get(k) || { spend: 0, revenue: 0 }
-      o.spend += p.eur?.ad_spend ?? p.ad_spend ?? 0
-      o.revenue += p.eur?.revenue ?? p.sales_revenue ?? 0
-      own.set(k, o)
-    }
-  }
+  const own = ownResults(rows, a.prices)
   const mix = salesMix(rows, a.store, exactType)
   // The price each product sold at (before discount), in the store's own currency (as the draft's price)
   const sold = rows.filter((p) => p.units_sold > 0).map((p) => ({ price: soldListPrice(p), units: p.units_sold }))
@@ -81,20 +75,25 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     const category = byTitle !== "Other" ? byTitle : o?.category || byTitle
     const g: MixGender = o?.gender === "men" || o?.gender === "women" ? o.gender : productGender(it.title)
     let mult = 1
-    const og = g === "unknown" ? undefined : own.get(`${g}|${category}`)
-    const exact = !!og && og.spend >= 20
-    const ow = exact ? og : own.get(category)
-    const name = exact ? `${GENDER_LABEL[g]}'s ${category.toLowerCase()}` : category
-    if (ow && ow.spend >= 20) {
-      const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
-      if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ tag: "Good ROAS here", text: `${name}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: signalTone(1.4), tip: `Your Google results for ${name.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
-      else if (ow.revenue === 0) { mult *= 0.4; why.push({ tag: "No sales here", text: `${name}: €${Math.round(ow.spend)} spent, no sales ${x(0.4)}`, tone: signalTone(0.4), tip: `Last 30 days in ${a.store}` }) }
-      else if (roas != null && roas < 1.8) { mult *= 0.5; why.push({ tag: "Low ROAS here", text: `${name}: ROAS ${roas.toFixed(1)} here ${x(0.5)}`, tone: signalTone(0.5), tip: `Last 30 days in ${a.store}: under 1.8, the SOP's exclude line` }) }
+    const t = typeFit(own, g, category)
+    if (t) {
+      const tip = `Your Google results for ${t.name.toLowerCase()} in ${a.store}, last 30 days: €${Math.round(t.spend)} spent, ROAS ${t.roas.toFixed(2)} (target ${TARGET_ROAS}, under ${LOW_ROAS} is too low)`
+      if (t.mult > 1) why.push({ tag: "Good ROAS here", text: `${t.name}: ROAS ${t.roas.toFixed(1)} here ${x(t.mult)}`, tone: signalTone(t.mult), tip })
+      else if (t.mult < 1) {
+        why.push({ tag: t.revenue <= 0 ? "No sales here" : "Low ROAS here", text: `${typeLine(t)} ${x(t.mult)}`, tone: signalTone(t.mult), tip: t.weak ? `${tip}\nNot ticked by itself. Delete it, or tick it yourself if you still want it.` : tip })
+        if (t.weak) hold = hold || `Too low here. ${typeLine(t)}`
+      }
+      mult *= t.mult
     }
     const sells = mixRow.get(`${g}|${category}`)
     const boost = sellsBoost(sells)
     if (boost > 1 && sells) { mult *= boost; why.push({ tag: "Sells well here", text: `Sells: ${sells.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: signalTone(boost), tip: `${Math.round(sells.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
     const fit = seasonFit({ title: it.title, kinds: a.kinds, dates: a.dates, today: a.today })
+    const pb = priceBand(own, it.price)
+    if (pb && pb.mult !== 1) {
+      mult *= pb.mult
+      why.push({ tag: pb.mult > 1 ? "Price sells well here" : "Price does worse here", text: `Products of ${pb.from.toFixed(0)} to ${pb.to.toFixed(0)}: ROAS ${pb.roas.toFixed(1)} here, ${pb.avg.toFixed(1)} on average ${x(pb.mult)}`, tone: signalTone(pb.mult), tip: `${pb.products} products around this price in ${a.store}, last 30 days` })
+    }
     const pf = priceFit(it.price, sold)
     if (pf?.hold) { hold = "Price far above what sells here"; why.unshift({ tag: "Price too high here", text: `${Number(it.price).toFixed(2)}, the highest price sold here in 30 days is ${pf.top.toFixed(2)}`, tone: "red", tip: `Over ${PRICE_TIMES}x that price: not ticked by itself. Tick it yourself if you want to try it.` }) }
     if (fit?.hold) { hold = fit.text; why.unshift({ tag: fit.tag, text: fit.text, tone: "red", tip: "Not ticked by itself. Tick it yourself if you want it live anyway." }) }

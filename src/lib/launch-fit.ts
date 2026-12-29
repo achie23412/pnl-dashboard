@@ -6,6 +6,8 @@
 // hold = never picked or ticked by itself; the owner can still tick it. A product is held when:
 //  1. a summer or winter word in its title says its season isn't open (coach: "no summer items in winter"). Open = from
 //     5 weeks before the season's "list by" date (Seasons calendar) until the next season's "list by" date
+//     A holiday in its title counts the same way: open from 12 to 2 weeks before the day (our own choice: Google needs
+//     weeks to learn, a parcel 1-2 weeks). Found 30 Dec 2026: a Halloween blazer stood 1st at W&F and 3rd at C&C
 //  2. its season is over: 30%+ fewer searches for this kind of product next month (Kevin's rule, SEASON_FALL in
 //     product-alerts.ts) AND next month below a normal month. Without the second part every jumper was held in December:
 //     searches halve after Christmas, but January is still a normal month and jumpers sold at ROAS 3.79 (W&F)
@@ -88,6 +90,23 @@ export function seasonWord(title: string): "summer" | "winter" | null {
   const s = SUMMER.test(title), w = WINTER.test(title)
   return s === w ? null : s ? "summer" : "winter"
 }
+// Easter moves every year, so it isn't here
+const HOLIDAYS: { name: string; re: RegExp; month: number; day: number }[] = [
+  { name: "Valentine's", re: /\bvalentine/i, month: 2, day: 14 },
+  { name: "St Patrick's", re: /\b(st\.?|saint) patrick/i, month: 3, day: 17 },
+  { name: "Halloween", re: /\bhalloween\b/i, month: 10, day: 31 },
+  { name: "Christmas", re: /\b(christmas|xmas|santa)\b/i, month: 12, day: 25 },
+]
+export const HOLIDAY_DAYS = { from: 84, to: 14 }
+export function holidayWindow(title: string, today: string): { name: string; open: boolean; opens: string } | null {
+  const h = HOLIDAYS.find((x) => x.re.test(title))
+  if (!h) return null
+  const day = (y: number, minus: number) => new Date(Date.UTC(y, h.month - 1, h.day - minus)).toISOString().slice(0, 10)
+  const y = Number(today.slice(0, 4))
+  const yr = today < day(y, HOLIDAY_DAYS.to) ? y : y + 1
+  const opens = day(yr, HOLIDAY_DAYS.from)
+  return { name: h.name, open: today >= opens, opens }
+}
 export type SeasonDates = { key: string; listMonth: number; listDay: number }[]
 export const OPEN_BEFORE_DAYS = 35 // the "launch within 5 weeks" of the Product Ideas score
 const WEATHER = ["spring", "summer", "autumn", "winter"]
@@ -116,6 +135,8 @@ export const NORMAL_MONTH = 0.9 // under this share of an average month = below 
 export type Fit = { hold: boolean; mult: number; tag: string; text: string }
 
 export function seasonFit(a: { title: string; kinds: SearchKind[] | null | undefined; dates: SeasonDates; today: string }): Fit | null {
+  const h = holidayWindow(a.title, a.today)
+  if (h && !h.open) return { hold: true, mult: 1, tag: `${h.name} item: from ${nice(h.opens)}`, text: `${h.name} product: list it from ${nice(h.opens)}` }
   const word = seasonWord(a.title)
   if (word) {
     const w = seasonWindow(word, a.dates, a.today)

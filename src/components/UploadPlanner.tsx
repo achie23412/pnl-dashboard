@@ -18,8 +18,10 @@ import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } from "@/lib/opportunity-engine"
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { salesMix, exactType, productGender, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
+import { ownResults, typeFit, typeLine, TARGET_ROAS } from "@/lib/own-results"
+import { soldListPrice } from "@/lib/list-price"
 import { SalesMixTable } from "@/components/SalesMixTable"
-import { seasonFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
+import { seasonFit, priceFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
@@ -55,7 +57,6 @@ export const PLANNER_STORES: Record<string, string[]> = {
 }
 export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 export const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
-const TARGET_ROAS = 2.5 // OAK Google Ads SOP
 
 type CatPlan = {
   category: string
@@ -293,7 +294,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   )
 }
 
-type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
+type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; list_revenue?: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
 type JobBrief = { store: string; source_url: string; status: string; title: string | null }
 export const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
@@ -340,6 +341,10 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
   const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
   const gone = new Map<number, string>()
+  // The competitor's price now, in this store's currency: over 2x the highest price sold here = not picked (the same rule
+  // as Product Launch; owner, 29 Dec 2026). A price that isn't known never leaves a product out
+  const soldAt = base.catalog.filter((x) => x.store === store && x.units_sold > 0).map((x) => ({ price: soldListPrice(x), units: x.units_sold }))
+  const tooDear = new Set<number>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
   let p = makePlan({ opps, ...base })
@@ -347,17 +352,20 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
     const ids = p.picks.filter((o) => !ok.has(o.id)).map((o) => o.id)
     if (!ids.length) break
     step(`Checking ${ids.length} product link${ids.length === 1 ? "" : "s"} at the competitors…`)
-    const r = await fetch("/api/opportunities/check-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
+    const r = await fetch("/api/opportunities/check-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, store }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
     if (!Array.isArray(r.results)) throw new Error(`The product links couldn't be checked: ${r.error || "no answer"}. Nothing was picked; try again.`)
     let dead = 0
-    for (const c of r.results as { id: number; title: string; state: string }[]) {
-      if (c.state === "gone") { gone.set(c.id, c.title); dead++ } else { ok.add(c.id); if (c.state === "unknown") unclear++ }
+    for (const c of r.results as { id: number; title: string; state: string; price?: number | null }[]) {
+      if (c.state === "gone") { gone.set(c.id, c.title); dead++ }
+      else if (priceFit(c.price, soldAt)?.hold) { tooDear.add(c.id); dead++ }
+      else { ok.add(c.id); if (c.state === "unknown") unclear++ }
     }
     if (!dead) break
-    p = makePlan({ opps: opps.filter((o) => !gone.has(o.id)), ...base })
+    p = makePlan({ opps: opps.filter((o) => !gone.has(o.id) && !tooDear.has(o.id)), ...base })
   }
   const unchecked = p.picks.filter((o) => !ok.has(o.id)).length
   if (unchecked) throw new Error(`${unchecked} picked products couldn't be checked at the competitor. Nothing was picked; try again.`)
+  if (tooDear.size) p.notes.unshift(`Left out ${tooDear.size} product${tooDear.size === 1 ? "" : "s"} priced over 2x the highest price sold in ${storeLabel(store)} in 30 days.`)
   if (gone.size) p.notes.unshift(`Left out ${gone.size} product${gone.size === 1 ? "" : "s"} no competitor sells any more (every product link is offline, checked just now; set to Rejected): ${Array.from(gone.values()).map((t) => t.slice(0, 40)).join(" · ")}.`)
   if (p.picks.length) p.notes.unshift(`Every product below was checked at the competitor just now: the page is there.${unclear ? ` ${unclear} store${unclear === 1 ? "" : "s"} didn't answer clearly; the Product Importer checks those again and reads the product from another competitor if needed.` : ""}`)
   return p
@@ -406,6 +414,8 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => { const t = exactType(title); return t !== "Other" ? t : detectCategory(tokenize(title), pt || null) || "Other" }
 
+  const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
+
   // Capacity vs pipeline
   const capacity = PUBLISH_PER_DAY * days
   const pipeline = opps.filter((o) => o.target_store === store && PIPELINE.includes(o.status)).length
@@ -443,6 +453,11 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   // A bestseller from the other half of the world is in ITS season (a US wool coat in December for Helen Downey): only
   // when the searches here say this product is in season or sells all year. No search data = not picked.
   let otherSeason = 0
+  // Your own results per type, men and women apart (last 30 days, EUR). A type with ROAS under 1.8 from €60 spend isn't
+  // picked at all: Product Launch would hold it in red anyway (lib/own-results.ts; owner, 29 Dec 2026: "filters out
+  // products that are not as optimal … that should already be done first time when choosing")
+  const own = ownResults(a.catalog.filter((p) => p.store === store), null, (t) => catOf(t))
+  const weakTypes = new Map<string, number>()
   const seasonOfIdea = new Map<number, number>() // in season ×1.4, starting ×1.6, searches falling ×0.7
   const cands: PlannerOpp[] = []
   for (const o of fits) {
@@ -450,8 +465,11 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
     else if (far) otherSeason++
     else {
+      const category = catOf(o.title) === "Other" ? o.category : catOf(o.title)
+      const t = typeFit(own, genderOf(o) === "unknown" ? productGender(o.title) : genderOf(o), category || "")
+      if (t?.weak) { weakTypes.set(typeLine(t), (weakTypes.get(typeLine(t)) || 0) + 1); continue }
       seasonOfIdea.set(o.id, f?.mult ?? 1)
-      cands.push({ ...o, category: catOf(o.title) === "Other" ? o.category : catOf(o.title) })
+      cands.push({ ...o, category })
     }
   }
   // One number per product: its score, high priority ×1.5, its own searches this month
@@ -460,6 +478,10 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   if (noneRead) notes.push("The bestsellers of the validated competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
   if (otherSeason) notes.push(`Left out ${otherSeason} bestseller${otherSeason === 1 ? "" : "s"} from the other half of the world: not searched for more here now.`)
   if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
+  if (weakTypes.size) {
+    const l = Array.from(weakTypes).sort((x, y) => y[1] - x[1])
+    notes.push(`Left out ${l.reduce((n, x) => n + x[1], 0)} products of types that do badly in ${storeLabel(store)} (ROAS under 1.8, last 30 days): ${l.slice(0, 4).map((x) => x[0]).join(" · ")}${l.length > 4 ? ` and ${l.length - 4} more types` : ""}.`)
+  }
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (noneRead) { /* said above, once */ }
@@ -467,17 +489,6 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   else if (pipeline >= capacity) notes.push(`${pipeline} products for ${storeLabel(store)} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
   if (!noneRead && a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${storeLabel(store)}. Only bestsellers of validated competitors count. Add more of those to get more.`)
 
-  // Your own results per category, and per gender + category (last 30 days, EUR)
-  const own = new Map<string, { spend: number; revenue: number }>()
-  for (const p of a.catalog.filter((p) => p.store === store)) {
-    const c = catOf(p.product_name)
-    for (const k of [c, `${productGender(p.product_name)}|${c}`]) {
-      const o = own.get(k) || { spend: 0, revenue: 0 }
-      o.spend += p.eur?.ad_spend ?? p.ad_spend ?? 0
-      o.revenue += p.eur?.revenue ?? p.sales_revenue ?? 0
-      own.set(k, o)
-    }
-  }
   if (a.salesMissing) notes.push(`Shopify didn't give all sales of ${storeLabel(store)} just now, so your own results and "what sells" are not used this time. Plan again in a minute to use them.`)
   else if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
   // Live coverage per category
@@ -496,7 +507,6 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     t.share += r.share
     typeSold.set(r.category, t)
   }
-  const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
   if (a.salesMissing) { /* said above */ }
   else if (!mix.units) notes.push(`No sales in ${storeLabel(store)} in the last 30 days, so "what sells" is not used this time.`)
   else {
@@ -515,17 +525,15 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   byCat.forEach((list, category) => {
     const demand = list.reduce((s, o) => s + ((o.commercial_score || 0) / 100) * ((o.evidence_score || 0) / 100) * (o.priority === "high" ? 1.5 : 1), 0)
     // This gender's own results when it has enough spend, else the type's
-    const og = g ? own.get(`${g}|${category}`) : undefined
-    const ow = (og && og.spend >= 20 ? og : own.get(category)) || { spend: 0, revenue: 0 }
+    const t = typeFit(own, g || "unknown", category)
+    const ow = t || own.types.get(category) || { spend: 0, revenue: 0 }
     const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
     const live = liveCount.get(category) || 0
     const why: string[] = []
     let mult = 1
-    if (ow.spend >= 20) {
-      if (roas !== null && roas >= TARGET_ROAS) { mult *= 1.4; why.push(`your ROAS ${roas.toFixed(1)}x ≥ ${TARGET_ROAS} target → more`) }
-      else if (ow.revenue === 0) { mult *= 0.5; why.push(`${eur(ow.spend)} spent, no sales → fewer`) }
-      else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
-      else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
+    if (t) {
+      mult *= t.mult
+      why.push(t.mult > 1 ? `your ROAS ${t.roas.toFixed(1)}x ≥ ${TARGET_ROAS} target → more` : t.revenue <= 0 ? `${eur(t.spend)} spent, no sales → fewer` : t.mult < 1 ? `your ROAS ${t.roas.toFixed(1)}x below 1.8 → fewer` : `your ROAS ${t.roas.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
     // what sells: for one gender, this type's share of THAT gender's units (e.g. men trousers 54 of 245 men units)
     const gRow = g ? mixRow.get(`${g}|${category}`) : null

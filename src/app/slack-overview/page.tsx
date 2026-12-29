@@ -20,7 +20,7 @@ const EMPTY: Record<Tab, string> = { none: "Everything has an answer", us: "Noth
 const HELP: Record<View, string> = {
   none: "We asked, they didn't answer. Longest waiting first.",
   us: "They asked us something and nobody answered yet, or they cancelled an order and our customer isn't refunded.",
-  open: "They answered, but Shopify or their bill doesn't show it's done.",
+  open: "They answered or put 👀 on it (working on it), but Shopify or their bill doesn't show it's done.",
   done: "Shown by Shopify, their bill or their answer. Newest first.",
   money: "Got back = seen on ShipGoods' own bill. USAdrop pays back to its wallet, which only you can see: Wallet → Top Up History. Then press Credit received on Supplier Chats.",
 }

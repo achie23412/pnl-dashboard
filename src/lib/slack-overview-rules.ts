@@ -6,7 +6,7 @@
 import { orderNumbersIn, saysCancelled, supplierByNumber } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
-export type Msg = { ts: string; at: string; who: string; side: string; subtype?: string; text: string; files: string[]; tick?: boolean; reply_count?: number; replies?: Msg[]; unread?: boolean } // unread = Slack didn't give the thread: not known, never "no answer"
+export type Msg = { ts: string; at: string; who: string; side: string; subtype?: string; text: string; files: string[]; tick?: boolean; eyes?: boolean; reply_count?: number; replies?: Msg[]; unread?: boolean } // unread = Slack didn't give the thread: not known, never "no answer"; eyes = they put 👀 on it: working on it, not an answer and not done (owner, 29 Dec 2026)
 const real = (m: Msg) => !m.subtype || m.subtype === "file_share" || m.subtype === "bot_message"
 export type Channel = { name: string; id: string; messages: Msg[]; error?: string }
 export type CaseIn = {
@@ -261,6 +261,9 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     }
     const said = heard[heard.length - 1] || null
     const tick = list.some((a) => a.root?.tick)
+    // 👀 on our last question, or on what we or the dashboard wrote after it. On an earlier one it says nothing about now
+    const ourWords = [...list.flatMap((a) => (a.root ? [{ at: a.at, eyes: a.root.eyes }] : [])), ...talk.filter((r) => r.side !== "supplier")]
+    const looked = ourWords.some((m) => m.eyes), eyes = ourWords.some((m) => m.eyes && m.at >= askedAt)
     const v: Verdict = c ? caseVerdict(c, intent, inThread.filter(qcAnswered).pop() || said, f, now)
       : last.number ? orderVerdict(intent, last.store, last.number, f, last.supplier, now, said)
       : intent === "qc" ? (qcAnswered(inThread.filter(qcAnswered).pop()) ? { done: "yes", fact: `Answered in Slack ${day(inThread.filter(qcAnswered).pop()!.at)}` } : { done: "no", fact: "No photos, video or answers" })
@@ -271,21 +274,21 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     const toldThem = (at: string) => !!last.number && ours.some((o) => o.supplier === last.supplier && o.orders.has(last.number!) && o.m.at > at)
     const wantsAnswer = !!lastSaid && asksUs(lastSaid.text) && !toldThem(lastSaid.at) && !inThread.some((m) => m.at > lastSaid.at) && !talk.some((r) => r.side === "team" && r.at > lastSaid.at)
     const waitsForUs = wantsAnswer || !!back && back.side === "supplier" && !toldThem(back.at) && asksUs(back.text) && !qcAnswered(back) && !talk.some((r) => r.side === "bot" && r.at > back.at && !/still waiting|please confirm the credit/i.test(r.text))
-    const answered = !!said && said.at > askedAt
+    const answered = !!said && said.at > askedAt, working = eyes && !answered
     const no = !!said && refused(said.text), late = !!said && intent === "cancel" && TOO_LATE.test(low(said.text))
     const talkOnly = v.done === "unknown" && !last.number && !c // a question that has its answer: nothing left to do
-    const tab: Tab = v.done === "yes" ? "done" : waitsForUs || v.refund ? "us" : answered || tick ? (talkOnly ? "done" : "open") : "none"
+    const tab: Tab = v.done === "yes" ? "done" : waitsForUs || v.refund ? "us" : answered || tick ? (talkOnly ? "done" : "open") : eyes ? "open" : "none"
     const notRead = tab === "none" && list.some((a) => a.root?.unread)
     const wait = ago(askedAt, now)
     const label = notRead ? "Not read yet" : tab === "done" ? (v.done === "yes" ? (c?.status === "unverified" ? "Done, not closed right" : "Done") : loose ? "Probably answered" : "Answered")
-      : tab === "us" ? (waitsForUs ? "They ask us" : "Customer not refunded") : tab === "none" ? (said ? "No new answer" : `No answer${wait > 0 ? `, ${wait} d` : ""}`)
-      : no ? "They said no" : late ? "Too late, shipped" : said && promised(said.text) ? "Promised, not done" : v.done === "unknown" ? "Can't be checked" : intent === "track" && /^Shipped/.test(v.fact) ? "On its way" : "Answered, not done"
+      : tab === "us" ? (waitsForUs ? "They ask us" : "Customer not refunded") : tab === "none" ? (said || looked ? "No new answer" : `No answer${wait > 0 ? `, ${wait} d` : ""}`)
+      : working ? `Working on it${wait > 0 ? `, ${wait} d` : ""}` : no ? "They said no" : late ? "Too late, shipped" : said && promised(said.text) ? "Promised, not done" : v.done === "unknown" ? "Can't be checked" : intent === "track" && /^Shipped/.test(v.fact) ? "On its way" : "Answered, not done"
     rows.push({
       id: key, tab, topic: TOPIC[intent], supplier: last.supplier, channel: last.ch?.name || "", url: last.ch && last.root ? slackUrl(last.ch.id, last.root.ts) : c?.channel && c.ts ? slackUrl(c.channel, c.ts) : null,
       what: `${LABEL[intent]} · ${last.number ? `#${last.number}${last.store ? ` (${brand(last.store)})` : ""}` : last.subject}`, full: last.full,
       by: last.by, at: askedAt, times: list.length + again.length,
-      said: said ? { who: said.who, at: said.at, text: plain(said.text) || (said.files.length ? `${said.files.length} picture${said.files.length > 1 ? "s" : ""}` : "") } : tick ? { who: "Supplier", at: last.at, text: "ticked it in Slack" } : null,
-      label, tone: notRead ? "grey" : tab === "done" ? (loose && v.done !== "yes" ? "grey" : "green") : tab === "none" || no || late ? "red" : "amber",
+      said: said ? { who: said.who, at: said.at, text: plain(said.text) || (said.files.length ? `${said.files.length} picture${said.files.length > 1 ? "s" : ""}` : "") } : tick || looked ? { who: "Supplier", at: last.at, text: tick ? "ticked it in Slack" : "put 👀 on it: working on it" } : null,
+      label, tone: notRead ? "grey" : tab === "done" ? (loose && v.done !== "yes" ? "grey" : "green") : tab === "none" || ((no || late) && !working) ? "red" : "amber",
       fact: loose ? `They wrote this in the chat, not under the question. ${v.fact}` : v.fact,
     })
   })
@@ -323,7 +326,8 @@ const cents = (n: number) => Math.round(n * 100) / 100
 // "let me check" and "future orders" are not a promise to pay
 export function moneyLines(cases: CaseIn[], channels: Channel[], bills: Map<string, Bill>, billed: (c: CaseIn | null, store: string, number: string) => { id: string | null; usd: number | null }): MoneyLine[] {
   const out: MoneyLine[] = []
-  const thread = (c: CaseIn) => channels.find((x) => x.id === c.channel)?.messages.find((m) => m.ts === c.ts)?.replies || []
+  const post = (c: CaseIn) => channels.find((x) => x.id === c.channel)?.messages.find((m) => m.ts === c.ts)
+  const thread = (c: CaseIn) => post(c)?.replies || []
   const push = (c: CaseIn, x: { id: string; what: string; store: string | null; order: string | null; asked: number | null; back: number }) => {
     const talk = thread(c), mine = talk.filter((r) => r.side === "supplier")
     const about = (t: string) => !!x.order && (t.includes(x.order) || (x.order.length === 6 && t.includes(x.order.slice(1))))
@@ -355,6 +359,7 @@ export function moneyLines(cases: CaseIn[], channels: Channel[], bills: Map<stri
       : no && (!yes || no.at > yes.at) ? ["refused", "They said no", "red", no]
       : yes ? ["promised", "Said yes, not seen", "amber", yes]
       : asks ? ["us", "They ask us first", "amber", asks]
+      : post(c)?.eyes ? ["none", "Working on it", "amber", last]
       : last ? ["none", "No yes yet", "red", last] : ["none", "No answer", "red", undefined]
     const proof = !isBack && mine.find((r) => r.files.length && !r.text.trim())
     out.push({ id: x.id, supplier: c.supplier, store: x.store, what: x.what, order: x.order, asked: x.asked, askedAt: c.opened_at, back: got, state, label: proof && state === "promised" ? "They sent a picture as proof" : label, tone, said: from ? plain(lineOf(from)) : "", url: c.channel && c.ts ? slackUrl(c.channel, c.ts) : null, group: c.kind === "credits" ? `Supplier credits, week ${c.key.split("-W")[1] || ""}` : "Cancelled orders" })
