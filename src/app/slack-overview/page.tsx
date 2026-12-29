@@ -65,7 +65,7 @@ export default function SlackOverviewPage() {
   return (
     <PageShell
       title="Slack Overview"
-      breadcrumb="Customer Service → Slack Overview"
+      breadcrumb="Slack → Slack Overview"
       description="Everything we asked USAdrop and ShipGoods in Slack in the last 30 days: what has no answer, what they answered, what is really done, and the money they still owe us."
       stats={data ? [
         { label: "No answer", value: String(n("none")), color: n("none") ? "#ff453a" : undefined },

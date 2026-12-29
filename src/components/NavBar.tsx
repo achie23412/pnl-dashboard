@@ -212,6 +212,15 @@ function InboxIcon() {
     </svg>
   )
 }
+function ChatIcon() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 4H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3v4l5-4h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z" />
+      <line x1="7" y1="9" x2="17" y2="9" />
+      <line x1="7" y1="13" x2="13" y2="13" />
+    </svg>
+  )
+}
 function RefundCSIcon() {
   return (
     <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
@@ -339,6 +348,13 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // On its own, not between the customer service pages (owner, 29 Dec 2026: "make it its own page")
+    label: "SLACK",
+    items: [
+      { href: "/slack-overview", label: "Slack Overview", icon: <ChatIcon /> },
+    ],
+  },
+  {
     label: "FRONT END",
     items: [
       // In the order you work: find → list → check → measure → act.
@@ -381,7 +397,6 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/inbox-queue", label: "Inbox Queue", icon: <InboxIcon /> },
       { href: "/supplier-chats", label: "Supplier Chats", icon: <InboxIcon /> },
-      { href: "/slack-overview", label: "Slack Overview", icon: <InboxIcon /> },
       { href: "/refunds", label: "Refunds", icon: <RefundCSIcon /> },
       { href: "/store-credit", label: "Store Credit", icon: <StoreCreditIcon /> },
       { href: "/cs-reports", label: "Reports", icon: <ReportsIcon /> },
