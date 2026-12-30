@@ -19,7 +19,7 @@ import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } f
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { salesMix, exactType, productGender, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
-import { seasonFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
+import { seasonFit, unclearSet, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
@@ -56,6 +56,7 @@ export const PLANNER_STORES: Record<string, string[]> = {
 export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 export const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
 const TARGET_ROAS = 2.5 // OAK Google Ads SOP
+const LOSS_SPEND = 100 // EUR in 30 days
 
 type CatPlan = {
   category: string
@@ -384,7 +385,7 @@ export async function sentBefore(store: string, waiting: { id: number; url: stri
   const links = new Set<string>()
   const write = waiting.flatMap((w) => {
     const o = by.get(w.id)
-    if (!o || !isStrongPick(o.priority_reason) || links.has(normUrl(w.url))) return []
+    if (!o || !isStrongPick(o.priority_reason) || unclearSet(o.title) || links.has(normUrl(w.url))) return []
     const { fit, far } = seasonHere(o, { store, kinds: (s?.kinds || []) as SearchKind[], dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
     if (fit?.hold || far) return []
     links.add(normUrl(w.url))
@@ -440,12 +441,14 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   // picked in December because trousers sell all year). Judged on the last publishing day; the type comes from the product
   // itself (a dress + jacket set is a dress)
   const outOfSeason: string[] = []
+  const unclear: string[] = [] // a set that doesn't say what it is: its season can't be checked
   // A bestseller from the other half of the world is in ITS season (a US wool coat in December for Helen Downey): only
   // when the searches here say this product is in season or sells all year. No search data = not picked.
   let otherSeason = 0
   const seasonOfIdea = new Map<number, number>() // in season ×1.4, starting ×1.6, searches falling ×0.7
   const cands: PlannerOpp[] = []
   for (const o of fits) {
+    if (unclearSet(o.title)) { unclear.push(o.title.slice(0, 40)); continue }
     const { fit: f, far } = seasonHere(o, { store, kinds: a.kinds, dates: a.dates, day: windowEnd })
     if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
     else if (far) otherSeason++
@@ -460,6 +463,7 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   if (noneRead) notes.push("The bestsellers of the validated competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
   if (otherSeason) notes.push(`Left out ${otherSeason} bestseller${otherSeason === 1 ? "" : "s"} from the other half of the world: not searched for more here now.`)
   if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
+  if (unclear.length) notes.push(`Left out ${unclear.length} set${unclear.length === 1 ? "" : "s"} with a title that doesn't say what it is, so the season can't be checked: ${unclear.slice(0, 5).join(" · ")}${unclear.length > 5 ? ` and ${unclear.length - 5} more` : ""}.`)
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (noneRead) { /* said above, once */ }
@@ -523,8 +527,8 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     let mult = 1
     if (ow.spend >= 20) {
       if (roas !== null && roas >= TARGET_ROAS) { mult *= 1.4; why.push(`your ROAS ${roas.toFixed(1)}x ≥ ${TARGET_ROAS} target → more`) }
-      else if (ow.revenue === 0) { mult *= 0.5; why.push(`${eur(ow.spend)} spent, no sales → fewer`) }
-      else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
+      else if (ow.revenue === 0) { mult *= 0.4; why.push(`${eur(ow.spend)} spent, no sales → fewer`) }
+      else if (roas !== null && roas < 1.8) { mult *= 0.5; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
     // what sells: for one gender, this type's share of THAT gender's units (e.g. men trousers 54 of 245 men units)
@@ -553,6 +557,9 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     const late = !!c.season && !c.season.inSeason && c.season.status !== "evergreen"
     c.cap = late ? lateCap : cap
     if (late) c.why.push(`max ${lateCap} (late in the season)`)
+    // A type this store clearly loses money on: at most 10% of the batch, also when it sells a lot (half the weight is
+    // units sold, which says nothing about profit). Under LOSS_SPEND is too little to call it (our own number)
+    if (c.ownSpend >= LOSS_SPEND && c.ownRoas !== null && c.ownRoas < 1.8) { c.cap = Math.min(c.cap, lateCap); c.why.push(`max ${lateCap} (loses money here)`) }
   }
   // Slots per type follow demand × your results × what sells × season. Deadline items no longer get
   // a slot up front (that used the whole batch on seasonal types and left the best sellers out,

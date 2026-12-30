@@ -131,3 +131,33 @@ test("only the key's own error is called the key, and a store behind a password 
   globalThis.fetch = async () => new Response("", { status: 401 })
   await assert.rejects(fetchSourceProduct("https://a.com/products/x"), /^Error: This store is closed: it is behind a password page/)
 })
+
+// ---- 30 Dec 2026: a set picked on the competitor's title turned out to be a maxi skirt, season over ----
+test("our own title is out of season: no draft, it waits on Ready to check; no season data holds nothing", async () => {
+  const kinds = [{ terms: ["maxi skirt"], size: 5, status: "off_season", growth: -0.35, next: 0.7 }]
+  const ours = "Women's Floral Mesh Two Piece Set – Off Shoulder Top Maxi Skirt"
+  const { STORE_COUNTRY } = await import("@/lib/usadrop-quote-sheet") // the stub
+  STORE_COUNTRY[CC] = "UK"
+  const go = async (season, { listing_jobs = [], title = ours, after = { title } } = {}) => {
+    const calls = []
+    db = fakeDb({ listing_jobs, sync_status: [start("", { items: [{ opp_id: 1, store: CC, url: "https://a.com/products/p1", title: "Mesh Set", state: "waiting" }] })] })
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("/api/season")) return season()
+      const b = JSON.parse(init.body)
+      calls.push(b.action || init.method)
+      return Response.json(init.method === "POST" ? { id: 5, status: "review", after } : { id: 5, status: "in_shopify" })
+    }
+    await workRound("https://dash.test", "Bearer x")
+    return [run().items[0].state, calls.join(), run().items[0].note || ""]
+  }
+  const data = () => Response.json({ kinds })
+  const [state, calls, note] = await go(data)
+  assert.deepEqual([state, calls], ["needs_check", "POST"])
+  assert.match(note, /^Season over: Searches for "maxi skirt" next month: -35%/)
+  // Picked up from a cut-off round: the title comes from the saved listing
+  const saved = [{ id: 5, store: CC, source_url: "https://a.com/products/p1", status: "review", error: null, updated_at: ago(5), after: { title: ours } }]
+  assert.deepEqual((await go(data, { listing_jobs: saved })).slice(0, 2), ["needs_check", ""])
+  assert.deepEqual((await go(data, { title: "Women's Wool Coat" })).slice(0, 2), ["draft", "POST,approve"])
+  assert.deepEqual((await go(() => new Response("busy", { status: 500 }))).slice(0, 2), ["draft", "POST,approve"])
+  delete STORE_COUNTRY[CC]
+})
