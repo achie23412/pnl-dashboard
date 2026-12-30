@@ -15,6 +15,7 @@ import { More, FoldLine } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, TITLE_FIX, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { chartRead, isCountry, letterOrNone, listed, matchSizes, rowName } from "@/lib/issue-chart"
 import { SlidingTabs } from "@/components/motion"
 import { materialsIn } from "@/lib/title-materials"
 import { changesFor, isEmpty, partsOf, slugMaterials, slugOf, stillNames, wantedProblem, type Changes, type Wanted } from "@/lib/listing-materials"
@@ -585,12 +586,14 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
 // Product fixes found in the issues (owner only): what to change on our own product page. Approve applies the fixes
 // the dashboard can do (offline, size, size chart, page without materials) in Shopify at once and reads them back; Put back
 // online / Put everything back / Undo reverses it. Photos stay a to-do done by hand. Disapprove = not needed.
-// Rows: every fix of an open issue, plus approved fixes of closed issues that aren't done in Shopify yet.
+// Rows: every fix of an open issue, plus approved fixes of closed issues that aren't done in Shopify yet. USAdrop's size
+// chart goes on by itself when it has every size we sell (owner, 30 Dec 2026); else it waits here with the match filled in.
 function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; links: Links; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; open: (id: number) => void }) {
   const [tab, setTab] = useState<"todo" | "approved" | "rejected">("todo")
   const rows = issues.flatMap((it) => productFixes(it).map((f) => ({ it, f, st: it.product_fixes?.[f.key] })))
     .filter((r) => r.st || r.f.key !== "pause" || !r.it.auto_off) // turned off by itself: nothing to decide
-    .filter((r) => r.it.status !== "resolved" || (r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied))
+    .filter((r) => r.it.status !== "resolved" || (r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied)
+      || (r.f.key === "size-chart" && !!chartRead(r.it) && (!r.st || (!!r.st.auto && Date.now() - Date.parse(r.st.at) < 7 * 86400000)))) // a chart that waits for you, or went on by itself this week
   const pick = rows.filter((r) => (tab === "todo" ? !r.st : r.st?.status === tab))
   if (!rows.length) return null
   const n = (t: typeof tab) => rows.filter((r) => (t === "todo" ? !r.st : r.st?.status === t)).length
@@ -610,16 +613,17 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
             {pick.map(({ it, f, st }) => {
               const u = storeUrl(it, links)
               return (
-                <WithTitle key={`${it.id}-${f.key}`} it={it} f={f} st={st}>{(title) => (
-                <tr style={title ? { ...ROW_BORDER, verticalAlign: "top" } : ROW_BORDER}>
+                <WithTitle key={`${it.id}-${f.key}`} it={it} f={f} st={st}>{(title, chart) => (
+                <tr style={title || chart ? { ...ROW_BORDER, verticalAlign: "top" } : ROW_BORDER}>
                   <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                   <td className={TD} style={{ minWidth: 220 }}>
                     {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : it.product_name}
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button>{it.status === "resolved" ? " (closed)" : ""}</div>
                   </td>
-                  <td className={TD} style={{ color: "var(--text)", minWidth: title ? "min(340px, 76vw)" : undefined }}>{f.title}{title && <TitleBox t={title} store={it.store} />}</td>
-                  <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 380 }}>{f.why}</td>
-                  <td className={TD} style={{ minWidth: 250 }}><FixButtons it={it} f={f} st={st} patch={patch} title={title} /></td>
+                  {/* A size chart needs the room: the reason goes under the title instead of in its own column */}
+                  <td className={TD} colSpan={chart ? 2 : 1} style={{ color: "var(--text)", minWidth: chart ? "min(430px, 76vw)" : title ? "min(340px, 76vw)" : undefined }}>{f.title}{title && <TitleBox t={title} store={it.store} />}{chart && <><div className="text-[12px]" style={{ color: "var(--text-dim)" }}>{f.why}</div><ChartBox c={chart} /></>}</td>
+                  {!chart && <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 380 }}>{f.why}</td>}
+                  <td className={TD} style={{ minWidth: 250 }}><FixButtons it={it} f={f} st={st} patch={patch} title={title} chart={chart} /></td>
                 </tr>
                 )}</WithTitle>
               )
@@ -628,7 +632,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
         </table>
         </div>
       )}
-      <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart, page without materials); photos are done by hand. Put back online or Put everything back undoes it. A page without materials gets a new title, description, key features, URL, Google search text and photo texts in one Approve: one feed change. The old link sends shoppers to the new one and the size chart moves along. Photo file names stay as they are.</More>
+      <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart, page without materials); photos are done by hand. USAdrop&apos;s size chart goes on the product by itself when it has every size we sell; a chart that misses a size waits here with the match filled in. Put back online or Put everything back undoes it. A page without materials gets a new title, description, key features, URL, Google search text and photo texts in one Approve: one feed change. The old link sends shoppers to the new one and the size chart moves along. Photo file names stay as they are.</More>
     </Panel>
     </div>
   )
@@ -661,7 +665,8 @@ function wanted(d: TitleIdea, x: Draft): Wanted {
     ...(slugMaterials(d.page.handle).length ? { handle: x.handle ?? slugOf(title) } : {}),
   }
 }
-function WithTitle({ it, f, st, children }: { it: SupplierIssue; f: ProductFix; st?: FixState; children: (t: TitleState | null) => JSX.Element }) {
+function WithTitle({ it, f, st, children }: { it: SupplierIssue; f: ProductFix; st?: FixState; children: (t: TitleState | null, c: ChartState | null) => JSX.Element }) {
+  const chart = useChart(it, f, st)
   const on = f.key === TITLE_FIX && st?.status !== "rejected" && !st?.applied
   const [data, setData] = useState<TitleIdea | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -678,7 +683,56 @@ function WithTitle({ it, f, st, children }: { it: SupplierIssue; f: ProductFix; 
   return children(on ? {
     data, error, want, changes: data ? changesFor(data.page, want) : {}, problem: data ? wantedProblem(want, data.page) : null,
     done: !!data && !stillNames(data.page).length, features: typed.features ?? data?.text?.features.join("\n") ?? "", set: (d) => setTyped((x) => ({ ...x, ...d })), retry: () => setN((x) => x + 1),
-  } : null)
+  } : null, chart)
+}
+
+// USAdrop's size chart with the size match: filled in by the dashboard, Keano can change it before Approve. An issue from
+// before 30 Dec 2026 has no saved chart, only the two lists of sizes: the same letters are filled in.
+type ChartState = { ours: string[]; options: string[]; map: Record<string, string>; many: string[]; pick: (ours: string, theirs: string) => void; read: ReturnType<typeof chartRead>; photo: IssuePhoto | null; open: boolean; asks: boolean }
+function useChart(it: SupplierIssue, f: ProductFix, st?: FixState): ChartState | null {
+  const read = f.key === "size-chart" ? chartRead(it) : null
+  const old = f.key === "size-chart" && !read ? chartSizes(it) : null
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  if (!read && !old) return null
+  const m = read ? matchSizes(read, read.ours, it.store, it.product_name) : null
+  const first = m ? m.map : Object.fromEntries(old!.ours.flatMap((o) => { const x = old!.sup.find((s) => letterOrNone(s) && letterOrNone(s) === letterOrNone(o)); return x ? [[o, x]] : [] }))
+  const map = { ...first, ...(st?.mapping || {}), ...typed }
+  return {
+    ours: read ? read.ours : old!.ours, options: read ? read.rows.map((_, i) => rowName(read, i)) : old!.sup, map, read,
+    many: (m?.many || []).filter((o) => !map[o]), photo: it.photos.find((p) => p.path === read?.photo) || null,
+    open: !st || (st.status === "approved" && !st.applied), asks: !it.order_number, pick: (o, t) => setTyped((x) => ({ ...x, [o]: t })),
+  }
+}
+function ChartBox({ c }: { c: ChartState }) {
+  const dim = { color: "var(--text-dim)" }
+  const none = c.ours.filter((o) => !c.map[o] && !c.many.includes(o))
+  const row = (o: string) => c.read?.rows[c.options.indexOf(c.map[o])]
+  // Shoes: the USAdrop cell already names the countries' numbers, so those columns are left out here
+  const cols = (c.read?.columns || []).map((name, i) => ({ name, i })).filter((x) => !(isCountry(x.name) && c.options.some((o) => o.includes(" / "))))
+  const th = "text-left font-medium pr-3 pb-1 whitespace-nowrap", td = "pr-3 py-0.5 whitespace-nowrap"
+  return (
+    <div className="mt-1 text-[11.5px] leading-snug">
+      {c.many.length > 0 && <div style={{ color: "#ff9f0a" }}>Pick the row for {listed(c.many)}</div>}
+      <FoldLine plain defaultOpen={c.open && c.many.length > 0} title={<span className="text-[12px]">{c.read ? `See the chart: ${c.read.columns.join(", ")}` : "Which supplier size is each of ours?"}</span>}>
+        <div className="overflow-x-auto">
+          <table style={{ color: "var(--text)" }}>
+            <thead><tr style={dim}><th className={th}>Ours</th><th className={th}>USAdrop</th>{cols.map((x) => <th key={x.name} className={th}>{x.name}</th>)}</tr></thead>
+            <tbody>
+              {c.ours.map((o) => (
+                <tr key={o}>
+                  <td className={td}>{o}</td>
+                  <td className={td}>{c.open ? <PillSelect value={c.map[o] || ""} onChange={(v) => c.pick(o, v)} options={[{ value: "", label: "—" }, ...c.options.map((x) => ({ value: x, label: x }))]} /> : c.map[o] || "—"}</td>
+                  {cols.map((x) => <td key={x.name} className={td} style={row(o) ? undefined : dim}>{row(o)?.[x.i + 1] ?? "—"}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {none.length > 0 && c.open && <div className="mt-1" style={dim}>No row for {listed(none)}: left out of the chart{c.asks ? `, USAdrop is asked for ${none.length > 1 ? "them" : "it"}` : ""}.</div>}
+      </FoldLine>
+      {c.photo && <a href={photoUrl(c.photo)} target="_blank" rel="noopener noreferrer" style={{ color: "#64b5ff" }}>USAdrop&apos;s photo ↗</a>}
+    </div>
+  )
 }
 function TitleBox({ t, store }: { t: TitleState; store: string }) {
   const small = "text-[11.5px] leading-snug mt-1"
@@ -739,10 +793,9 @@ const askPage = (store: string, c: Changes) => [
 ].join("\n")
 
 // The buttons of one fix. Every button that changes Shopify says exactly what and asks first.
-function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: ProductFix; st?: FixState; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; title?: TitleState | null }) {
+function FixButtons({ it, f, st, patch, title, chart }: { it: SupplierIssue; f: ProductFix; st?: FixState; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; title?: TitleState | null; chart?: ChartState | null }) {
   const [busy, setBusy] = useState(false)
-  const [map, setMap] = useState<Record<string, string>>(st?.mapping || {})
-  const where = `${it.store} · ${it.product_name}`
+  const where = `${storeLabel(it.store)} · ${it.product_name}`
   const go = async (v: "approved" | "rejected" | null, extra: Record<string, unknown> = {}, ask?: string) => {
     if (ask && !window.confirm(ask)) return
     titleAsked.delete(it.id) // the page in Shopify changes: read again next time
@@ -751,8 +804,7 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
   const small = "text-[11.5px] leading-snug"
   const vars = issueVariants(it)
   const size = f.key.startsWith("remove-size:") ? f.key.slice("remove-size:".length) : null
-  const sizes = f.key === "size-chart" ? chartSizes(it) : null
-  const picked = sizes ? sizes.ours.filter((o) => map[o]).length : 0
+  const picked = chart ? chart.ours.filter((o) => chart.map[o]).length : 0
   const auto = autoFix(f.key)
 
   // What Approve does (for a fix the dashboard can do)
@@ -768,22 +820,14 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
       </span>
     ) : size ? (
       <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", {}, `Mark size ${size} (every colour) as sold out in Shopify now?\n\n${where}\n\n"Put back online" undoes it.`)}>{busy ? "Working…" : `Approve: size ${size} sold out`}</Button>
-    ) : sizes ? (
-      <div className="flex flex-col items-start gap-1.5">
-        <div className={small} style={{ color: "var(--text-dim)" }}>Which supplier size is each of ours? Leave empty when there is none.</div>
-        <div className="flex flex-wrap gap-x-2.5 gap-y-1">
-          {sizes.ours.map((o) => (
-            <label key={o} className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text)" }}>{o}
-              <PillSelect value={map[o] || ""} onChange={(v) => setMap((m) => ({ ...m, [o]: v }))}
-                options={[{ value: "", label: "—" }, ...sizes.sup.map((x) => ({ value: x, label: x }))]} />
-            </label>
-          ))}
-        </div>
-        <Button size="sm" variant="primary" disabled={busy || picked < 2} title={picked < 2 ? "Pick at least 2 sizes" : ""}
-          onClick={() => go("approved", { fix_mapping: map }, `Put the supplier's size chart on this product now?\n\n${where}\n\n${sizes.ours.map((o) => `${o} = ${map[o] || "no supplier size"}`).join("\n")}\n\nThe chart is read again from USAdrop's photo (numbers copied, never estimated). USAdrop gets this size mapping on the issue.`)}>
-          {busy ? "Reading the chart…" : "Approve: use this chart"}
-        </Button>
-      </div>
+    ) : chart ? (
+      <Button size="sm" variant="primary" disabled={busy || picked < 2 || chart.many.length > 0} title={chart.many.length ? `Pick the row for ${listed(chart.many)} first` : picked < 2 ? "Pick at least 2 sizes" : ""}
+        onClick={() => {
+          const none = chart.ours.filter((o) => !chart.map[o])
+          go("approved", { fix_mapping: Object.fromEntries(chart.ours.map((o) => [o, chart.map[o] || ""])) }, `Put USAdrop's size chart on this product now?\n\n${where}\n\n${chart.ours.filter((o) => chart.map[o]).map((o) => (o === chart.map[o] ? o : `${o} = ${chart.map[o]}`)).join("\n")}${none.length ? `\n\nNot in the chart: ${listed(none)}.${it.order_number ? "" : " USAdrop is asked for " + (none.length > 1 ? "them" : "it") + " on this issue."}` : ""}\n\nThe size buttons stay as they are, and it is no feed change.`)
+        }}>
+        {busy ? "Working…" : "Approve: use this chart"}
+      </Button>
     ) : null
   )
 
@@ -801,10 +845,10 @@ function FixButtons({ it, f, st, patch, title }: { it: SupplierIssue; f: Product
     const page = st.applied.undo?.listing || st.applied.undo?.title
     return (
       <div className="flex flex-col gap-1 items-start">
-        {st.applied.left?.length ? <Badge tone="amber">Partly done in Shopify</Badge> : <Badge tone="green">Done in Shopify</Badge>}
+        {st.applied.left?.length ? <Badge tone="amber">Partly done in Shopify</Badge> : <Badge tone="green">{st.auto ? "Done by itself" : "Done in Shopify"}</Badge>}
         <div className={small} style={{ color: "var(--text-dim)" }}>{st.applied.what} · {new Date(st.applied.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</div>
 {st.applied.left?.length ? <div className={small} style={{ color: "#ff9f0a" }}>Not done: {st.applied.left.join("; ")}</div> : null}
-        <Button size="sm" disabled={busy} onClick={() => go(null, {}, page ? `Put the old page back in Shopify?\n\n${where}\n\nEverything this Approve changed goes back. What was changed by hand since then stays. It counts as a feed change.` : back ? `Put it back online in Shopify?\n\n${where}\n${st.applied!.what}` : f.key === "size-chart" ? "Take the approval back? The chart on the store stays as it is." : "Take the approval back?")}>{busy ? "Working…" : page ? "Put everything back" : back ? "Put back online" : "Undo"}</Button>
+        <Button size="sm" disabled={busy} onClick={() => go(null, {}, page ? `Put the old page back in Shopify?\n\n${where}\n\nEverything this Approve changed goes back. What was changed by hand since then stays. It counts as a feed change.` : back ? `Put it back online in Shopify?\n\n${where}\n${st.applied!.what}` : f.key === "size-chart" ? "Pick other sizes for this chart? The chart on the store stays as it is until you approve again." : "Take the approval back?")}>{busy ? "Working…" : page ? "Put everything back" : back ? "Put back online" : chart ? "Change the match" : "Undo"}</Button>
       </div>
     )
   }
@@ -825,10 +869,10 @@ function FixRows({ it, fixes, patch }: { it: SupplierIssue; fixes: ProductFix[];
     <div className="rounded-lg px-3 py-2" style={{ border: "1px solid rgba(255,255,255,0.1)" }}>
       <div className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--text)" }}>Fixes for our product (only you see this)</div>
       {fixes.map((f) => (
-        <WithTitle key={f.key} it={it} f={f} st={it.product_fixes?.[f.key]}>{(title) => (
+        <WithTitle key={f.key} it={it} f={f} st={it.product_fixes?.[f.key]}>{(title, chart) => (
         <div className="flex flex-wrap items-start justify-between gap-3 py-1.5" style={ROW_BORDER}>
-          <div className={`text-[12.5px] ${title ? "flex-1 min-w-[240px]" : ""}`}><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div>{title && <TitleBox t={title} store={it.store} />}</div>
-          <FixButtons it={it} f={f} st={it.product_fixes?.[f.key]} patch={patch} title={title} />
+          <div className={`text-[12.5px] ${title || chart ? "flex-1 min-w-[240px]" : ""}`}><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div>{title && <TitleBox t={title} store={it.store} />}{chart && <ChartBox c={chart} />}</div>
+          <FixButtons it={it} f={f} st={it.product_fixes?.[f.key]} patch={patch} title={title} chart={chart} />
         </div>
         )}</WithTitle>
       ))}

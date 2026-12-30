@@ -128,7 +128,7 @@ export async function PATCH(req: NextRequest) {
       if (b.fix_decision === "rejected") { st.applied = null; st.error = null }
       if (b.fix_scope === "variants" || b.fix_scope === "product") st.scope = b.fix_scope
       if (b.fix_mapping && typeof b.fix_mapping === "object") {
-        st.mapping = Object.fromEntries(Object.entries(b.fix_mapping as Record<string, unknown>).slice(0, 20).map(([k, v]) => [clean(k, 20), clean(v, 20)]).filter(([k]) => k))
+        st.mapping = Object.fromEntries(Object.entries(b.fix_mapping as Record<string, unknown>).slice(0, 40).map(([k, v]) => [clean(k, 40), clean(v, 60)]).filter(([k]) => k))
       }
       if (typeof b.fix_title === "string") {
         // The page without materials: title, description + key features and URL (the last two only when they change)

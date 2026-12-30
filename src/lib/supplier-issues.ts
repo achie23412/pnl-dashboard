@@ -1,6 +1,7 @@
 // USAdrop Issues: shared types and lists (page + API). Table from supabase/supplier-issues.sql.
 import { materialsIn } from "./title-materials"
 import type { Changes } from "./listing-materials"
+import { chartRead, goesDown, listed, matchSizes } from "./issue-chart"
 
 export const ISSUE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"] as const
 export const ISSUE_DOMAINS: Record<string, string> = {
@@ -57,6 +58,7 @@ export type FixState = {
   new_title?: string; new_text?: { description: string; features: string[] } | null; new_handle?: string | null
   applied?: { at: string; what: string; left?: string[]; undo?: FixUndo } | null
   error?: string | null
+  auto?: boolean // the dashboard did it by itself (a supplier size chart that lines up with every size we sell)
 }
 // Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos)
 export const TITLE_FIX = "material-title"
@@ -79,6 +81,14 @@ export const issueVariants = (it: SupplierIssue) => (it.variant || "").split(/\s
 export type ProductFix = { key: string; title: string; why: string }
 const SIZE = /\b(XXS|XS|S|M|L|XL|XXL|XXXL|[2-6]XL)\b/
 const NOT_THERE = /(doesn'?t|does not|don'?t|do not|can'?t|cannot|no longer|not) (have|has|available|make|produce|stock|supply)|not available|out of stock|sold out/i
+function chartWhy(it: SupplierIssue): string {
+  const r = chartRead(it)!, m = matchSizes(r, r.ours, it.store, it.product_name), down = goesDown(r)
+  return [
+    ...(m.none.length ? [`Not in their chart: ${listed(m.none)}`] : []),
+    ...(m.many.length ? [`Two rows fit ${listed(m.many)}: pick one`] : []),
+    ...(down.length ? [`${listed(down)} gets smaller in a bigger size: check the photo`] : []),
+  ].join(". ") || "It has every size we sell"
+}
 export function productFixes(it: SupplierIssue): ProductFix[] {
   const out: ProductFix[] = []
   const add = (f: ProductFix) => { if (!out.some((x) => x.key === f.key)) out.push(f) }
@@ -93,9 +103,12 @@ export function productFixes(it: SupplierIssue): ProductFix[] {
     const size = ours.find((x) => new RegExp(`\\b${x}\\b`).test(m.text)) || (m.text.match(SIZE) || [])[1]
     if (size) add({ key: `remove-size:${size}`, title: `Take size ${size} offline on this product (all colours)`, why: `USAdrop (${day(m.at)}): "${m.text.slice(0, 160)}"` })
   }
-  // 2. The dashboard could not copy the supplier's size chart over ours → our chart needs a manual update
-  const chart = (it.messages || []).filter((m) => m.by === "Dashboard" && /^Size chart not changed/i.test(m.text)).pop()
-  if (chart) add({ key: "size-chart", title: "Update our size chart to the supplier's measurements", why: `Dashboard (${day(chart.at)}): "${chart.text.slice(0, 180)}"` })
+  // 2. USAdrop's size chart, read from its photo (issue-size-chart.ts): done by itself when it lines up with every size we
+  // sell, else Keano approves it here. Issues from before 30 Dec 2026 only have the dashboard's message.
+  const read = chartRead(it)
+  const chart = (it.messages || []).filter((m) => m.by === "Dashboard" && /^Size chart not changed: the supplier/i.test(m.text)).pop()
+  if (read) add({ key: "size-chart", title: "USAdrop's size chart on our product", why: chartWhy(it) })
+  else if (chart) add({ key: "size-chart", title: "Update our size chart to the supplier's measurements", why: `Dashboard (${day(chart.at)}): "${chart.text.slice(0, 180)}"` })
   // 3. The product can't be shipped at all
   const gone = said.filter((m) => /can'?t ship|cannot ship|can'?t be shipped|discontinued|no longer (available|produced)/i.test(m.text)).pop()
   if (gone || it.problem === "Out of stock") {

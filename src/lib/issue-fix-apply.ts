@@ -5,19 +5,18 @@
 //    tracks inventory (0 available) and doesn't sell when out of stock, so it shows sold out on the store and out of
 //    stock in the feed. Undo: its own policy and tracking back. A variant that still reads "available" after the change
 //    is put back and reported, never left half done.
-//  - "size-chart" with Keano's size match: the supplier's chart is read again from USAdrop's photo (numbers copied,
-//    never estimated) and written like the automatic copy (issue-size-chart.ts); USAdrop gets the size mapping.
+//  - "size-chart" with Keano's size match: the supplier's chart that the page shows (numbers copied from USAdrop's photo,
+//    never estimated) is written like the automatic copy (issue-size-chart.ts); USAdrop gets the size mapping.
 //  - "material-title": the new title, description, key features and URL without materials that Keano approved, and with
 //    them Google's search text and the photo texts (listing-apply.ts). Undo: every part that is still the way we wrote it
 //    goes back.
 // Offline / back online and page changes check and log the Google feed limit (15% target / 20% max) like the rest.
-import Anthropic from "@anthropic-ai/sdk"
-import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
 import { feedRoom, logFeedChange } from "./gmc-health"
 import { publishEverywhere } from "./product-settings"
-import { SIZE, validate, writeSupplierChart, useMetafield } from "./size-chart"
-import { readChart, addMessage, type Read } from "./issue-size-chart"
+import { SIZE } from "./size-chart"
+import { putChart, readPhotos, reader, saveIssue } from "./issue-size-chart"
+import { chartPhotos, chartRead, rowName } from "./issue-chart"
 import { TITLE_FIX, issueVariants, type FixState, type SupplierIssue } from "./supplier-issues"
 import { applyListing, undoListing } from "./listing-apply"
 
@@ -270,38 +269,26 @@ export async function undoFix(it: SupplierIssue, st: FixState): Promise<{ ok: tr
   }
 }
 
-// Size chart with Keano's size match (our size → the supplier's; "" = no supplier size)
+// Size chart with Keano's size match (our size → the supplier's row; "" = none). The chart the page shows; an issue from
+// before 30 Dec 2026 has no saved reading: read from the photo now.
 async function applyChart(it: SupplierIssue, gid: string, mapping: Record<string, string>): Promise<Result> {
   const picked = Object.entries(mapping).filter(([, s]) => s)
   if (picked.length < 2) return { error: "pick the supplier's size for at least 2 of our sizes" }
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "ANTHROPIC_API_KEY is not set" }
   const p = await readProduct(it.store, gid)
-  const sizeOpt = p.options.find((o) => SIZE.test(o.name.trim()))
-  if (!sizeOpt) return { error: "the product has no size option" }
-  const ours = sizeOpt.values
+  const ours = p.options.find((o) => SIZE.test(o.name.trim()))?.values
+  if (!ours) return { error: "the product has no size option" }
   const gone = picked.filter(([o]) => !ours.includes(o)).map(([o]) => o)
   if (gone.length) return { error: `not a size on the product any more: ${gone.join(", ")}` }
-  const db = getServiceClient()
-  const client = new Anthropic()
-  const photos = (it.photos || []).filter((x) => x.by === "USAdrop" && x.kind !== "alternative" && x.kind !== "rejected")
-  let read: Read | null = null
-  for (const ph of [...photos].reverse()) {
-    const { data: s } = await db.storage.from("supplier-issues").createSignedUrl(ph.path, 600)
-    if (s?.signedUrl) read = await readChart(client, s.signedUrl)
-    if (read) break
-  }
+  const saved = chartRead(it)
+  if (!saved && !process.env.ANTHROPIC_API_KEY) return { error: "ANTHROPIC_API_KEY is not set" }
+  const read = saved || await readPhotos(reader(), chartPhotos(it), p.title)
   if (!read) return { error: "no readable supplier size chart in USAdrop's photos" }
-  const lab = (s: string) => s.trim().toUpperCase().replace(/^XXL$/, "2XL").replace(/^XXXL$/, "3XL")
-  const rowOf = (sup: string) => read!.rows.find((r) => lab(r[0]) === lab(sup))
-  const lost = picked.filter(([, s]) => !rowOf(s)).map(([, s]) => s)
-  if (lost.length) return { error: `the supplier's chart now reads ${read.rows.map((r) => r[0]).join(", ")}: ${lost.join(", ")} isn't in it, pick again` }
-  const chart = validate({ found: true, columns: read.columns, rows: picked.map(([o, s]) => [o, ...rowOf(s)!.slice(1)]) }, ours)
-  if (!chart) return { error: "the supplier's chart has values that aren't plain numbers" }
-  const where = await writeSupplierChart(it.store, gid, p.handle, p.title, chart)
-  const ship = chart.rows.map((r) => `${r[0]} = ${mapping[r[0]]}`).join(", ")
-  const none = ours.filter((o) => !mapping[o])
-  const shown = where === "metaobject" || useMetafield(it.store)
+  const names = read.rows.map((_, i) => rowName(read, i))
+  const lost = picked.filter(([, s]) => !names.includes(s)).map(([, s]) => s)
+  if (lost.length) return { error: `the supplier's chart now reads ${names.join(", ")}: ${lost.join(", ")} isn't in it, pick again` }
+  const r = await putChart(it, { gid, handle: p.handle, title: p.title }, read, ours, Object.fromEntries(picked))
+  if ("error" in r) return r
   // Same wording as the automatic copy, so that job sees it as done and USAdrop ships by the mapping
-  await addMessage(it, `Size chart ${shown ? "updated to" : "saved from"} your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.${none.length ? ` We have no supplier size for ${none.join(", ")}.` : ""}`)
-  return { applied: { at: nowIso(), what: `Supplier chart ${shown ? "on the store" : "saved on the product, not shown yet (theme access missing)"}: ${ship}${none.length ? `; no supplier size for ${none.join(", ")}` : ""}` } }
+  await saveIssue(it.id, { text: r.text, status: r.status })
+  return { applied: { at: nowIso(), what: r.what } }
 }

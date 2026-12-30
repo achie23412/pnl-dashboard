@@ -119,7 +119,7 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const left = () => Date.now() - startedAt < OPTIONAL_BEFORE_MS
   // Product ID (the number) on every open product message (Cici, ShipGoods, 17 Dec 2026)
   const productIds = left() ? await addProductIds().catch(err) : skip
-  const sizeCharts = left() ? await syncIssueSizeCharts().catch(err) : skip // USAdrop size charts → our chart (before the issue sync, so its message goes out)
+  const sizeCharts = left() ? await syncIssueSizeCharts(startedAt + OPTIONAL_BEFORE_MS).catch(err) : skip // USAdrop size charts → our chart (before the issue sync, so its message goes out)
   const issues = left() ? await syncIssueCases(origin).catch(err) : skip
   const announcements = paused ? { skipped: "paused" } : left() ? await readSupplierAnnouncements().catch(err) : skip
   // Messages about an order outside its case thread (owner, 17 Dec 2026: "read slack back"): reading only, never posts

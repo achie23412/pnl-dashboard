@@ -80,8 +80,8 @@ function query(db, table) {
     lt: (c, v) => { q.filters.push((r) => r[c] < v); return api }, lte: (c, v) => { q.filters.push((r) => r[c] <= v); return api },
     like: (c, v) => { q.filters.push((r) => String(r[c] ?? "").startsWith(v.replace(/%$/, ""))); return api }, // "abc%" only
     or: (s) => { // "closed_at.is.null,closed_at.gte.2026-12-01T00:00:00Z"
-      const parts = s.split(",").map((x) => x.match(/^([^.]+)\.(is|eq|gte)\.(.*)$/)).map((x) => { if (!x) throw new Error(`fakeDb.or can't read: ${s}`); return x })
-      q.filters.push((r) => parts.some(([, c, op, v]) => (op === "is" ? (r[c] ?? null) === null : op === "eq" ? String(r[c]) === v : r[c] != null && r[c] >= v)))
+      const parts = s.split(",").map((x) => x.match(/^([^.]+)\.(is|eq|gte|neq)\.(.*)$/)).map((x) => { if (!x) throw new Error(`fakeDb.or can't read: ${s}`); return x })
+      q.filters.push((r) => parts.some(([, c, op, v]) => (op === "is" ? (r[c] ?? null) === null : op === "eq" ? String(r[c]) === v : op === "neq" ? r[c] != null && String(r[c]) !== v : r[c] != null && r[c] >= v)))
       return api
     },
     not: (c, op, v) => { q.filters.push((r) => (op === "is" ? (r[c] ?? null) !== v : true)); return api },
