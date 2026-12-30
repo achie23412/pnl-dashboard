@@ -131,7 +131,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         const wanted = fill(waiting) + (round ? 0 : batches * PUBLISH_PER_DAY)
         const early = await sentBefore(st, before[st] || [], ideas.opportunities) // sent before, never written: this run writes them
         const old = early.write.map((l) => ({ opp_id: l.id, url: l.url, title: l.title }))
-        const oldNote = [old.length ? `${old.length} sent earlier ${old.length === 1 ? "is" : "are"} written too.` : "", early.left ? `${early.left} sent earlier stay${early.left === 1 ? "s" : ""} in the Product Importer (out of season or no validated bestseller).` : ""].filter(Boolean).join(" ")
+        const oldNote = [old.length ? `${old.length} sent earlier ${old.length === 1 ? "is" : "are"} written too.` : "", early.left ? `${early.left} sent earlier stay${early.left === 1 ? "s" : ""} in the Product Importer (${early.unread ? "the season data didn't load, so their season couldn't be checked" : "out of season or no validated bestseller"}).` : ""].filter(Boolean).join(" ")
         const total = wanted + old.length
         try {
           if (!wanted) { await post({ action: "add", store: st, items: old, picked: 0, waiting, wanted: old.length, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}). ${oldNote}`.trim() }); continue }

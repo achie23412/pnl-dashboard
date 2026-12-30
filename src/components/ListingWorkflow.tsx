@@ -878,7 +878,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             <Button size="sm" variant="primary" onClick={() => saveThen("approve")} disabled={!!busy || !ready || !price} title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}>
               {busy === "approve" ? "Approving + Shopify draft…" : "Approve"}
             </Button>
-            {held && <Button size="sm" onClick={() => act("approve", { season_ok: true })} disabled={!!busy || dirty} title={dirty ? "You changed the text: click Approve, it checks the new title" : "Makes the Shopify draft although it is out of season (not live)"}>Approve anyway</Button>}
+            {held && <Button size="sm" onClick={() => act("approve", { season_ok: true })} disabled={!!busy || dirty} title={dirty ? "You changed the text: click Approve, it checks the new title" : "Makes the Shopify draft although it is out of season or its season couldn't be checked (not live)"}>Approve anyway</Button>}
           </>
         )}
         {job.status === "approved" && (

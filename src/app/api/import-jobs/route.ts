@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
     const rule: PriceRule = body.price_rule || { type: "keep" }
     // Out of season = not imported, unless the owner says so (Import anyway). Before the claim: the job stays as it was
     const hold = body.season_ok === true ? null : await seasonHold(req, job.store, body.product.title)
-    if (hold) return NextResponse.json({ error: hold, season_hold: true }, { status: 409 })
+    if (hold) return NextResponse.json({ error: hold.text, season_hold: true, season_unread: hold.unread }, { status: 409 })
 
     // Claim the job (guards against double clicks).
     const claimed = await db

@@ -933,7 +933,7 @@ export async function PATCH(req: NextRequest) {
         // Out of season on our own title = no draft, it stays on Ready to check; season_ok = the owner wants it anyway.
         // Already approved = said yes to before
         const hold = j.status === "approved" || body.season_ok === true ? null : await seasonHold(req, j.store, j.after.title)
-        if (hold) return NextResponse.json({ error: hold, season_hold: true }, { status: 409 })
+        if (hold) return NextResponse.json({ error: hold.text, season_hold: true, season_unread: hold.unread }, { status: 409 })
         // Already approved: its draft may be being made right now (the hourly job), so the claim in makeDraft decides
         const approved = j.status === "approved" ? j : (await update({ status: "approved", gmc })) as Job
         // Approve = also the Shopify draft (not live). When the draft can't be made yet (USAdrop: not in stock, no

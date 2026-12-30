@@ -13,6 +13,7 @@ const { bestsellerLine } = await load("src/lib/competitor-rules.ts")
 const WF = "Walsh & Farley", CC = "Carter & Collins", HD = "Helen Downey"
 const line = bestsellerLine(3, "grow.com", { visits: 93000, before: 1400 })
 
+const SEASON = () => Response.json({ kinds: [{ terms: ["parasol"], size: 3, status: "evergreen", growth: 0, next: 1 }], categories: [] })
 let db, gone
 const idea = (id, target_store, o = {}) => ({ id, status: "under_review", title: `Product ${id}`, target_store, source_url: `https://shop.com/products/p${id}`, evidence: [], competitor_count: 1, ...o })
 const post = async (url, body) => (await (url.endsWith("/bulk") ? bulk : send).POST(new Request(`https://dash.test${url}`, { method: "POST", body: JSON.stringify(body) }))).json()
@@ -63,7 +64,7 @@ test("an idea chosen by hand keeps its own store; an unknown store is refused", 
   assert.match((await post("/api/opportunities/bulk", { ids: [1], to: "approved", target_store: "Nope", move: true })).error, /Unknown store/)
 })
 test("sent earlier and never written: written too, except out of season, not a validated bestseller or twice the same link", async () => {
-  globalThis.fetch = async () => Response.json({ kinds: [] })
+  globalThis.fetch = async () => SEASON()
   const o = (id, title, priority_reason = line, markets = ["UK"]) => ({ id, title, priority_reason, markets, status: "queued" })
   const list = [o(1, "Men's Wool Coat"), o(2, "Women's Linen Summer Dress"), o(3, "Men's Leather Belt", "Evidence 100/100"), o(4, "Men's Wool Coat Navy")]
   const wait = [1, 2, 3, 4].map((id) => ({ id, url: `https://a.com/products/p${id === 4 ? 1 : id}` }))
@@ -85,7 +86,7 @@ test("a set whose title doesn't say what it is isn't picked, and the plan says s
   const p = planOf([mesh, cand(2, "Women's Wool Coat", "Coats & Jackets")])
   assert.deepEqual(p.picks.map((x) => x.id), [2])
   assert.ok(p.notes.some((n) => /^Left out 1 set with a title that doesn't say what it is/.test(n)))
-  globalThis.fetch = async () => Response.json({ kinds: [] })
+  globalThis.fetch = async () => SEASON()
   assert.deepEqual((await sentBefore(CC, [{ id: 1, url: mesh.source_url }], [mesh])).write, []) // sent earlier: not written either
 })
 test("a type that clearly loses money gets at most 10% of the batch, also when it sells a lot", () => {
@@ -98,4 +99,14 @@ test("a type that clearly loses money gets at most 10% of the batch, also when i
   assert.deepEqual(skirts([row(300, 300)]), [1, 10]) // ROAS 1.0: capped, the places go to the other types
   assert.ok(skirts([row(300, 900)])[0] > 1) // ROAS 3.0: not capped
   assert.ok(skirts([row(60, 60)])[0] > 1) // too little spend to call it
+})
+
+test("season data not read: nothing is picked and nothing sent earlier is written (owner, 30 Dec 2026)", async () => {
+  const o = cand(1, "Women's Wool Coat", "Coats & Jackets")
+  const { pickChecked } = await load("src/components/UploadPlanner.tsx")
+  for (const [answer, why] of [[() => new Response("busy", { status: 500 }), /season data didn't load/], [() => Response.json({ kinds: [], categories: [] }), /no season data for this market/]]) {
+    globalThis.fetch = async (url) => (String(url).includes("/api/season") ? answer() : Response.json({ jobs: [], products: [], listings: [], opportunities: [] }))
+    await assert.rejects(pickChecked({ opps: [o], store: CC, days: 1, amount: 1 }), why)
+    assert.deepEqual(await sentBefore(CC, [{ id: 1, url: o.source_url }], [o]), { write: [], left: 1, unread: true })
+  }
 })

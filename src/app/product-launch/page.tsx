@@ -199,7 +199,7 @@ export default function ProductLaunchPage() {
         missing: completeSales<MixProduct>(cat).missing.filter((s) => STORES.includes(s)),
         seasons: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.categories?.length ? sea[i].categories : null])),
         kinds: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.kinds?.length ? sea[i].kinds : null])),
-        noSeason: STORES.filter((_, i) => !Array.isArray(sea[i]?.categories)), // the season check didn't load
+        noSeason: STORES.filter((_, i) => !sea[i]?.categories?.length || !sea[i]?.kinds?.length), // the season check didn't load, or has nothing to check with
       }))
   }, [])
   useEffect(() => { loadRanks() }, [loadRanks])

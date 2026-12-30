@@ -21,6 +21,7 @@ import { salesMix, exactType, productGender, GENDER_LABEL, type SalesMix, type M
 import { SalesMixTable } from "@/components/SalesMixTable"
 import { seasonFit, unclearSet, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
+import { loadSeason, NO_SEASON_DATA } from "@/lib/season-hold"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
 import { completeSales } from "@/lib/sales-complete"
@@ -328,7 +329,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   const [catRes, liveRes, seasonRes, jobRes, ownRes] = await Promise.all([
     usableSales(store),
     a.listings !== undefined ? Promise.resolve(a.listings as { listings?: LiveRow[] } | null) : fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
-    fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
+    loadSeason(PLANNER_STORES[store][0]),
     // Always (audit, 20 Dec 2026): the first store of a Full process and every Refill were planned without the Product
     // Importer's list, so a product already a Shopify draft there (under another idea or link) was picked again
     fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null),
@@ -337,9 +338,12 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   ])
   // Without the Product Importer's list, a draft in this store can't be ruled out
   if (!Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
+  // Without the season data, a product whose season is over can't be told apart (owner, 30 Dec 2026)
+  if (!seasonRes) throw new Error("The season data didn't load, so it can't be checked what is in season. Nothing was picked; try again in a minute.")
+  if (!seasonRes.kinds.length) throw new Error(`Nothing was picked: ${NO_SEASON_DATA}.`)
   const have = new Set(a.opps.map((o) => o.id))
   const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes.categories, kinds: seasonRes.kinds, dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
@@ -377,16 +381,17 @@ export function seasonHere(o: { title: string; markets: string[] | null }, a: { 
 
 // Sent to the Product Importer before, but no listing was ever written: counted as "coming", never made (owner, 22 Dec
 // 2026: "if i press run all get pushed"). The Full process writes them too: only validated bestsellers in season here.
-export async function sentBefore(store: string, waiting: { id: number; url: string }[], ideas: PlannerOpp[]): Promise<{ write: { id: number; url: string; title: string }[]; left: number }> {
+export async function sentBefore(store: string, waiting: { id: number; url: string }[], ideas: PlannerOpp[]): Promise<{ write: { id: number; url: string; title: string }[]; left: number; unread?: boolean }> {
   if (!waiting.length) return { write: [], left: 0 }
   const country = PLANNER_STORES[store][0]
-  const s = await fetch(`/api/season?country=${country}&view=categories`).then((r) => r.json()).catch(() => null)
+  const s = await loadSeason(country)
+  if (!s?.kinds.length) return { write: [], left: waiting.length, unread: true } // season not known: none written
   const by = new Map(ideas.map((o) => [o.id, o]))
   const links = new Set<string>()
   const write = waiting.flatMap((w) => {
     const o = by.get(w.id)
     if (!o || !isStrongPick(o.priority_reason) || unclearSet(o.title) || links.has(normUrl(w.url))) return []
-    const { fit, far } = seasonHere(o, { store, kinds: (s?.kinds || []) as SearchKind[], dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
+    const { fit, far } = seasonHere(o, { store, kinds: s.kinds, dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
     if (fit?.hold || far) return []
     links.add(normUrl(w.url))
     return [{ id: w.id, url: w.url, title: o.title }]

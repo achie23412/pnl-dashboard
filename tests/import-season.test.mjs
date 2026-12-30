@@ -19,7 +19,7 @@ test("out of season: nothing imported and the job stays queued; Import anyway im
     getServiceClient: () => db, handleFromUrl: () => "h", loadQuotes: async () => [], quoteKey: () => "k", sourceCurrency: async () => "EUR", applyPriceRule: (p) => p, usdRates: async () => ({ all: { EUR: 1, GBP: 0.85, USD: 1.1 } }),
     sourceSizePlan: async () => null, importToShopify: async () => { made++; return { productId: "9", adminUrl: "u", existed: true } },
   })
-  globalThis.fetch = async () => Response.json({ kinds: [{ terms: ["maxi skirt"], size: 5, status: "off_season", growth: -0.35, next: 0.7 }] })
+  globalThis.fetch = async () => Response.json({ kinds: [{ terms: ["maxi skirt"], size: 5, status: "off_season", growth: -0.35, next: 0.7 }], categories: [] })
   const go = async (title, o = {}) => {
     const r = new Request("https://dash.test/api/import-jobs", { method: "POST", body: JSON.stringify({ action: "run", source_url: `https://a.com/products/${title.length}`, store: "Carter & Collins", product: { handle: "h", title, variants: [{ price: "40" }], options: [] }, ...o }) })
     r.nextUrl = new URL(r.url)
@@ -32,4 +32,8 @@ test("out of season: nothing imported and the job stays queued; Import anyway im
   assert.deepEqual([made, db.tables.import_jobs[0].status], [1, "imported"])
   await go("Women's Wool Coat")
   assert.equal(made, 2)
+  db.tables.import_jobs[1].status = "queued"
+  globalThis.fetch = async () => { throw new Error("timeout") } // season not read = not imported
+  assert.equal((await go("Women's Wool Coat"))[1].season_unread, true)
+  assert.deepEqual([made, db.tables.import_jobs[1].status], [2, "queued"])
 })

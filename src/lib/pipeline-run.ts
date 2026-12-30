@@ -108,7 +108,7 @@ export async function retryFailed(r: PipelineRun): Promise<number> {
   return failed.length
 }
 
-type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null; season_hold?: boolean }
+type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null; season_hold?: boolean; season_unread?: boolean }
 
 // One listing: write it (or pick up the job that already exists), then approve it, which makes the Shopify draft
 async function doItem(origin: string, cookie: string, it: RunItem): Promise<Partial<RunItem>> {
@@ -141,6 +141,8 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
   if (job.status !== "review") return { job_id: job.id, title, state: "error", note: `status ${job.status}` }
   const a = await call("PATCH", { id: job.id, action: "approve" }, 125_000)
   // Out of season on our own title: Approve refuses it (lib/season-hold.ts)
+  // The season data didn't load = failed, so Try the failed ones again checks it again (the written listing is kept)
+  if (a.j?.season_unread) return { job_id: job.id, title, state: "error", note: "Season not checked: the season data didn't load. The listing is written; no draft made" }
   if (a.j?.season_hold) return { job_id: job.id, title, state: "needs_check", note: `${a.j.error}. No draft made: approve it on the Product Importer (Ready to check) if you want it anyway`.slice(0, 300) }
   if (a.j?.error && !a.j?.id) {
     const gmc = /critical GMC/i.test(String(a.j.error))
