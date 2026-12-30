@@ -17,8 +17,6 @@ import { loadQuotes, quoteKey } from "@/lib/product-quotes"
 import { addToQuoteSheet, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
 import { selectAll } from "@/lib/opportunity-db"
 import { isKeyError, KEY_REFUSED } from "@/lib/claude-key"
-import { seasonFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
-import { scheduleFor } from "@/lib/season-schedule"
 
 export const RUN_KEY = "pipeline-run"
 const ROUND_MS = 110_000 // a round stops starting new listings after this: writing (~60 s) + approving with the draft (~30 s)
@@ -110,19 +108,7 @@ export async function retryFailed(r: PipelineRun): Promise<number> {
   return failed.length
 }
 
-type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null }
-
-// The season again, on OUR title (owner, 30 Dec 2026): the planner only had the competitor's title, which may not say what
-// the product is. Season data not read = not held here; Product Launch checks it once more and never ticks it by itself.
-async function heldBySeason(origin: string, cookie: string, it: RunItem, title: string): Promise<string | null> {
-  const country = STORE_COUNTRY?.[it.store]
-  if (!country || !title) return null
-  const s = await fetch(`${origin}/api/season?country=${country}&view=categories`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(20_000) })
-    .then((x) => (x.ok ? x.json() : null)).catch(() => null) as { kinds?: SearchKind[] } | null
-  const today = now().slice(0, 10)
-  const fit = seasonFit({ title, kinds: s?.kinds, dates: scheduleFor(country) as SeasonDates, today: it.date && it.date > today ? it.date : today })
-  return fit?.hold ? `${fit.tag}: ${fit.text}` : null
-}
+type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null; season_hold?: boolean }
 
 // One listing: write it (or pick up the job that already exists), then approve it, which makes the Shopify draft
 async function doItem(origin: string, cookie: string, it: RunItem): Promise<Partial<RunItem>> {
@@ -153,15 +139,9 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
   if (job.status === "in_shopify" || job.status === "published") return { job_id: job.id, title, state: "draft", note: job.status === "published" ? "already live" : undefined }
   if (job.status === "approved") return { job_id: job.id, title, state: "approved", note: job.error || "approved; the hourly draft job makes its Shopify draft" }
   if (job.status !== "review") return { job_id: job.id, title, state: "error", note: `status ${job.status}` }
-  // A listing found from a round that was cut off comes without its text: read our title first
-  let ours = job.after?.title
-  if (!ours) {
-    const { data } = await db().from("listing_jobs").select("after").eq("id", job.id).maybeSingle()
-    ours = (data as Pick<Job, "after"> | null)?.after?.title
-  }
-  const held = await heldBySeason(origin, cookie, it, ours || title)
-  if (held) return { job_id: job.id, title: ours || title, state: "needs_check", note: `${held}. No draft made: approve it on the Product Importer (Ready to check) if you want it anyway` }
   const a = await call("PATCH", { id: job.id, action: "approve" }, 125_000)
+  // Out of season on our own title: Approve refuses it (lib/season-hold.ts)
+  if (a.j?.season_hold) return { job_id: job.id, title, state: "needs_check", note: `${a.j.error}. No draft made: approve it on the Product Importer (Ready to check) if you want it anyway`.slice(0, 300) }
   if (a.j?.error && !a.j?.id) {
     const gmc = /critical GMC/i.test(String(a.j.error))
     return { job_id: job.id, title, state: gmc ? "needs_check" : "error", note: gmc ? "critical GMC issue: check it on the Product Importer (Ready to check)" : String(a.j.error).slice(0, 300) }

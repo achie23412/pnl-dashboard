@@ -16,6 +16,7 @@ import { near495, launchCompareAt } from "@/lib/sale-cap"
 import { loadQuotes, quoteKey, usdRates, priceFromQuote, sourceCurrency } from "@/lib/product-quotes"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { sourceSizePlan } from "@/lib/source-sizes"
+import { seasonHold } from "@/lib/season-hold"
 
 // Launch price (owner, 15 Dec 2026: new products go in right in one go). One price and one compare-at for every
 // variant. USAdrop quoted it: 30% COGS (28-32%, ends in 4.95 / 9.95). Not quoted yet: the competitor's lowest variant
@@ -110,6 +111,7 @@ export async function POST(req: NextRequest) {
     store?: string
     product?: SourceProduct
     price_rule?: PriceRule
+    season_ok?: boolean
     admin_url?: string
   } | null
   if (!body?.action) return err("action required")
@@ -203,6 +205,9 @@ export async function POST(req: NextRequest) {
       return err(`Product data doesn't match the source URL (expected handle "${expectHandle}")`)
     }
     const rule: PriceRule = body.price_rule || { type: "keep" }
+    // Out of season = not imported, unless the owner says so (Import anyway). Before the claim: the job stays as it was
+    const hold = body.season_ok === true ? null : await seasonHold(req, job.store, body.product.title)
+    if (hold) return NextResponse.json({ error: hold, season_hold: true }, { status: 409 })
 
     // Claim the job (guards against double clicks).
     const claimed = await db
