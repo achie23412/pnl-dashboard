@@ -38,6 +38,8 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "pipeline", label: "Full process (Product Launch) watchdog", when: "every 10 minutes", href: "/product-launch", maxGapH: 1, todo: true },
   // What a product without a USAdrop quote will probably cost: looked up on 1688 (owner, 26 Dec 2026)
   { key: "launch-costs", label: "Estimated COGS on Product Launch (1688)", when: "every 10 minutes", href: "/product-launch", maxGapH: 1, todo: true },
+  // Every ShipGoods bill against the parcel, their price list and the P&L (owner, 30 Dec 2026: "so its standard and shown automatic")
+  { key: "shipgoods-check", label: "ShipGoods check (COGS Invoices)", when: "every hour at :50", href: "/cogs-invoices", maxGapH: 2.5, todo: true },
   // The Claude API key, checked by the hourly warm-up (lib/claude-key.ts). Anthropic mailed on 18 Dec 2026 that the key
   // "pnl-dashboard" expires on 25 Dec 2026; a dead key only showed as errors inside the tools that use it.
   {

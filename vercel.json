@@ -391,6 +391,10 @@
     {
       "path": "/api/cron/launch-costs",
       "schedule": "5-55/10 * * * *"
+    },
+    {
+      "path": "/api/cron/shipgoods-check",
+      "schedule": "50 * * * *"
     }
   ]
 }

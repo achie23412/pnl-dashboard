@@ -5,6 +5,7 @@
 import { fetchOrderCostItems } from "@/lib/shipgoods"
 import { fetchShipgoodsSheet, isOverQuote, isUnderQuote, type Quote } from "@/lib/quote-sheet"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { noteStore } from "@/lib/shipgoods-check-rules"
 import { getServiceClient } from "@/lib/supabase"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
 import { selectAll } from "@/lib/opportunity-db"
@@ -38,7 +39,9 @@ export async function quotedLineCosts(dateFrom: string, dateTo: string): Promise
 
   const out: QuotedLineCost[] = []
   for (const l of lines) {
-    const store = SHIPGOODS_SHOP_MAP[l.shop_admin_id]
+    // A charge for a resend has no shop, only order numbers in its note (2 so far, $13.61): it counts for that store (owner,
+    // 30 Dec 2026: "synced fully")
+    const store = SHIPGOODS_SHOP_MAP[l.shop_admin_id] || (l.row_type === "admin_deduction" ? noteStore(l.note || "") : null)
     if (!store) continue
     const billed = -(Number(l.amount) || 0)
     const row: QuotedLineCost = { order_id: l.order_id, order_no: l.order_id_in_shop ? String(l.order_id_in_shop) : undefined, store, bill_date: l.bill_date, billed: r2(billed), cogs: r2(billed), quoted_items: 0, unquoted_items: 0, over: 0, under: 0, over_usd: 0, under_usd: 0 }

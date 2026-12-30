@@ -1042,7 +1042,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/cogs-invoices": {
-    what: "Every supplier bill per order, checked against the quote. USAdrop (the Google stores now): upload USAdrop's invoice Excel every day; every line is read in, becomes that order's COGS and is compared with the product's USAdrop quote. ShipGoods (Lumé, and Google store orders from before USAdrop) is folded away below.",
+    what: "Every supplier bill per order, checked against the quote. USAdrop (the Google stores now): upload USAdrop's invoice Excel every day; every line is read in, becomes that order's COGS and is compared with the product's USAdrop quote. ShipGoods (Lumé, and Google store orders from before USAdrop) is checked by itself every hour in the ShipGoods check at the top; its invoices are folded away below.",
     steps: [
       "Drop today's USAdrop invoice (.xlsx) in the USAdrop invoices box. Every line is read; orders already on an earlier invoice are skipped, so nothing counts twice. Check what it found, then click Save.",
       "Read the tiles: Invoices (30 days), Total charged (30 days) and Charged above quote count USAdrop and ShipGoods together (the sub line splits them). ShipGoods balance is the money left at ShipGoods.",
@@ -1053,6 +1053,17 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Open ShipGoods invoices for Lumé and older Google store orders: same checks against the ShipGoods quotation sheet or launch sheet.",
     ],
     parts: [
+      {
+        title: "ShipGoods check",
+        steps: [
+          "Every bill is checked against the parcel, ShipGoods' price list and Profit & Loss, every hour. Refresh checks it right away.",
+          "Click a line to see what it is made of, down to the order. The rows always add up to the number.",
+          "Paid too much: clear mistakes = proven, claim it back. Ask first = could be right, ask before you claim.",
+          "In Slack shows if the order was asked back and what they answered. Click it to open the message.",
+          "What they pay back comes off by itself: on the order's bill, or as one amount on the balance for exactly your claim.",
+          "Lost on the euro rate: the euros you paid at the official rate (ECB) minus the dollars they counted. A payment without a known euro amount is not counted.",
+        ],
+      },
       {
         title: "ShipGoods table columns",
         steps: [
@@ -1065,6 +1076,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
+      "ShipGoods check: a bill without a parcel becomes a mistake after 30 days. Before that, or while the customer's address is asked, it stands under Not sent or not checked yet.",
       "The quote should always be right. Above quote: ask for the difference back. Below quote: ask which one is right, the quote or the bill.",
       "An item counts as above or below the quote only when it differs by more than $0.50 and more than 3% per unit.",
       "Orders charged above the quote are posted in Slack by themselves (#supplier-payments, each order once). Orders charged below the quote are never posted.",

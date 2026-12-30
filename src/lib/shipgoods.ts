@@ -107,6 +107,8 @@ export interface OrderCostItem {
   discount: number
   discount_label: string
   items: OrderCostItemLine[]
+  note?: string // a refund's reason, or the order numbers of an extra charge (row_type admin_deduction)
+  extra_fees?: { eu_fee?: number }
 }
 
 export interface SGProduct {
@@ -216,6 +218,46 @@ async function savedWeek(a: string, b: string): Promise<OrderCostItem[]> {
   const items = await loadOrderCostItems(a, b)
   if (Date.now() >= settledAt) await db.from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result: { items } }, { onConflict: "key" }).then(() => {}, () => {})
   return items
+}
+
+// ShipGoods read again now, never from a saved copy. Only the ShipGoods check calls this, for days whose balance moved
+// (shipgoods-check.ts). A finished week is saved again, so every page and the P&L get a bill that came in late: on 30 Dec
+// 2026 six bills of 13 to 82 dollars were missing, because a finished week was never read a second time
+export async function rereadBills(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
+  const items = await loadOrderCostItems(dateFrom, dateTo)
+  const from = Date.parse(dateFrom + "T00:00:00Z")
+  if (new Date(from).getUTCDay() === 1 && isoDay(from + 6 * DAY) === dateTo && Date.now() >= from + 9 * DAY) {
+    const { error } = await getServiceClient().from("sync_status").upsert({ key: `sg-cost-week:${dateFrom}`, ran_at: new Date().toISOString(), ok: true, result: { items } }, { onConflict: "key" })
+    if (error) throw new Error(`The bills of the week of ${dateFrom} couldn't be saved: ${error.message}`)
+    sgShared.set(`cost-week|${dateFrom}`, { at: Date.now(), p: Promise.resolve(items) })
+  }
+  return items
+}
+// What the balance moved per day: payments in minus bills. The sum of all days is the balance
+export async function fetchLedger(): Promise<Record<string, number>> {
+  const out: Record<string, number> = {}
+  for (let page = 1, last = 1; page <= last && page <= 40; page++) {
+    const res = await sgFetch(`${BASE}/analytics/payments?per_page=100&page=${page}`, sgHeaders())
+    if (!res.ok) throw new Error(`Shipgoods payments: ${res.status}`)
+    const j = await res.json()
+    for (const r of (j.data?.list ?? []) as { date: string; amount: number }[]) out[String(r.date).slice(0, 10)] = Math.round(((out[String(r.date).slice(0, 10)] || 0) + Number(r.amount)) * 100) / 100
+    last = j.data?.pagination?.total_pages ?? 1
+  }
+  if (!Object.keys(out).length) throw new Error("Shipgoods payments: no days in the answer")
+  return out
+}
+export interface SGListPrice { shop_admin_id: number; product_id: string; variant_id: string; country: string; price_usd: number; updated_at: string }
+// Their price list: per product, variant and country (one variant number can stand under several products, each with its own price)
+export async function fetchPriceList(): Promise<SGListPrice[]> {
+  const page = async (n: number): Promise<{ items: SGListPrice[]; total: number }> => {
+    const res = await sgFetch(`${BASE}/quotations?per_page=100&page=${n}`, sgHeaders())
+    if (!res.ok) throw new Error(`Shipgoods quotations: ${res.status}`)
+    const j = await res.json()
+    return { items: j.data?.list ?? [], total: j.data?.pagination?.total_pages ?? 1 }
+  }
+  const first = await page(1)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, Math.min(first.total, 100) - 1) }, (_, i) => page(i + 2)))
+  return [first, ...rest].flatMap((p) => p.items)
 }
 
 async function loadOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {

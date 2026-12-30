@@ -12,6 +12,7 @@ import { useLiveReload } from "@/lib/live"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
 import { CreditsBackcheck } from "@/components/CreditsBackcheck"
+import { ShipgoodsCheck } from "@/components/ShipgoodsCheck"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
 import type { BilledSummary } from "@/lib/finance-guards"
 import { tidyDay } from "@/lib/tidy-number"
@@ -76,6 +77,7 @@ export default function CogsInvoicesPage() {
   const [udOrders, setUdOrders] = useState<BilledOrder[] | null>(null)
   const [udSum, setUdSum] = useState<BilledSummary | null>(null)
   const [sgOpen, setSgOpen] = useState(false)
+  const [checkAgain, setCheckAgain] = useState(0) // the Refresh button also runs the ShipGoods check again
 
   // deep link: ?show=above (charged above quote) or ?show=mismatch (above or below quote)
   useEffect(() => {
@@ -159,7 +161,7 @@ export default function CogsInvoicesPage() {
         },
       ]}
       actions={
-        <Button onClick={() => fetchData(false, true)} disabled={loading} title="Reads ShipGoods now, about 30 seconds">
+        <Button onClick={() => { fetchData(false, true); setCheckAgain((n) => n + 1) }} disabled={loading} title="Reads ShipGoods now, about 30 seconds">
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -184,6 +186,7 @@ export default function CogsInvoicesPage() {
       </FilterBar>
 
       <div className="space-y-4 mb-6">
+        <ShipgoodsCheck fresh={checkAgain} />
         <UsadropInvoiceUpload />
         <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={(o, s) => { setUdOrders(o); setUdSum(s ?? null) }} onlyOffOutside={onlyAbove || showDiscrepancies} />
         <CreditsBackcheck />
