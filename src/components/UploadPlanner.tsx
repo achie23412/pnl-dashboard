@@ -19,8 +19,9 @@ import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } f
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { salesMix, exactType, productGender, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
-import { seasonFit, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
+import { seasonFit, unclearSet, type SearchKind, type SeasonDates } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
+import { loadSeason, NO_SEASON_DATA } from "@/lib/season-hold"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
 import { completeSales } from "@/lib/sales-complete"
@@ -56,6 +57,7 @@ export const PLANNER_STORES: Record<string, string[]> = {
 export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 export const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
 const TARGET_ROAS = 2.5 // OAK Google Ads SOP
+const LOSS_SPEND = 100 // EUR in 30 days
 
 type CatPlan = {
   category: string
@@ -327,7 +329,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   const [catRes, liveRes, seasonRes, jobRes, ownRes] = await Promise.all([
     usableSales(store),
     a.listings !== undefined ? Promise.resolve(a.listings as { listings?: LiveRow[] } | null) : fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
-    fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
+    loadSeason(PLANNER_STORES[store][0]),
     // Always (audit, 20 Dec 2026): the first store of a Full process and every Refill were planned without the Product
     // Importer's list, so a product already a Shopify draft there (under another idea or link) was picked again
     fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null),
@@ -336,9 +338,12 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   ])
   // Without the Product Importer's list, a draft in this store can't be ruled out
   if (!Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
+  // Without the season data, a product whose season is over can't be told apart (owner, 30 Dec 2026)
+  if (!seasonRes) throw new Error("The season data didn't load, so it can't be checked what is in season. Nothing was picked; try again in a minute.")
+  if (!seasonRes.kinds.length) throw new Error(`Nothing was picked: ${NO_SEASON_DATA}.`)
   const have = new Set(a.opps.map((o) => o.id))
   const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], kinds: (seasonRes?.kinds || []) as SearchKind[], dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes.categories, kinds: seasonRes.kinds, dates: scheduleFor(PLANNER_STORES[store][0]) as SeasonDates, shared: a.shared, jobs: [...(jobRes.jobs as JobBrief[]), ...(a.sent || []).map((x) => ({ store, source_url: x.url, status: "working", title: x.title }))] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
@@ -376,16 +381,17 @@ export function seasonHere(o: { title: string; markets: string[] | null }, a: { 
 
 // Sent to the Product Importer before, but no listing was ever written: counted as "coming", never made (owner, 22 Dec
 // 2026: "if i press run all get pushed"). The Full process writes them too: only validated bestsellers in season here.
-export async function sentBefore(store: string, waiting: { id: number; url: string }[], ideas: PlannerOpp[]): Promise<{ write: { id: number; url: string; title: string }[]; left: number }> {
+export async function sentBefore(store: string, waiting: { id: number; url: string }[], ideas: PlannerOpp[]): Promise<{ write: { id: number; url: string; title: string }[]; left: number; unread?: boolean }> {
   if (!waiting.length) return { write: [], left: 0 }
   const country = PLANNER_STORES[store][0]
-  const s = await fetch(`/api/season?country=${country}&view=categories`).then((r) => r.json()).catch(() => null)
+  const s = await loadSeason(country)
+  if (!s?.kinds.length) return { write: [], left: waiting.length, unread: true } // season not known: none written
   const by = new Map(ideas.map((o) => [o.id, o]))
   const links = new Set<string>()
   const write = waiting.flatMap((w) => {
     const o = by.get(w.id)
-    if (!o || !isStrongPick(o.priority_reason) || links.has(normUrl(w.url))) return []
-    const { fit, far } = seasonHere(o, { store, kinds: (s?.kinds || []) as SearchKind[], dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
+    if (!o || !isStrongPick(o.priority_reason) || unclearSet(o.title) || links.has(normUrl(w.url))) return []
+    const { fit, far } = seasonHere(o, { store, kinds: s.kinds, dates: scheduleFor(country) as SeasonDates, day: new Date().toISOString().slice(0, 10) })
     if (fit?.hold || far) return []
     links.add(normUrl(w.url))
     return [{ id: w.id, url: w.url, title: o.title }]
@@ -440,12 +446,14 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   // picked in December because trousers sell all year). Judged on the last publishing day; the type comes from the product
   // itself (a dress + jacket set is a dress)
   const outOfSeason: string[] = []
+  const unclear: string[] = [] // a set that doesn't say what it is: its season can't be checked
   // A bestseller from the other half of the world is in ITS season (a US wool coat in December for Helen Downey): only
   // when the searches here say this product is in season or sells all year. No search data = not picked.
   let otherSeason = 0
   const seasonOfIdea = new Map<number, number>() // in season ×1.4, starting ×1.6, searches falling ×0.7
   const cands: PlannerOpp[] = []
   for (const o of fits) {
+    if (unclearSet(o.title)) { unclear.push(o.title.slice(0, 40)); continue }
     const { fit: f, far } = seasonHere(o, { store, kinds: a.kinds, dates: a.dates, day: windowEnd })
     if (f?.hold) outOfSeason.push(`${o.title.slice(0, 40)} (${f.tag.toLowerCase()})`)
     else if (far) otherSeason++
@@ -460,6 +468,7 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
   if (noneRead) notes.push("The bestsellers of the validated competitors aren't read yet, so there is nothing to pick. Click Scan all competitors now on Product Ideas; it also runs every morning at 06:30.")
   if (otherSeason) notes.push(`Left out ${otherSeason} bestseller${otherSeason === 1 ? "" : "s"} from the other half of the world: not searched for more here now.`)
   if (outOfSeason.length) notes.push(`Left out ${outOfSeason.length} product${outOfSeason.length === 1 ? "" : "s"} out of season: ${outOfSeason.slice(0, 5).join(" · ")}${outOfSeason.length > 5 ? ` and ${outOfSeason.length - 5} more` : ""}.`)
+  if (unclear.length) notes.push(`Left out ${unclear.length} set${unclear.length === 1 ? "" : "s"} with a title that doesn't say what it is, so the season can't be checked: ${unclear.slice(0, 5).join(" · ")}${unclear.length > 5 ? ` and ${unclear.length - 5} more` : ""}.`)
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (noneRead) { /* said above, once */ }
@@ -523,8 +532,8 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     let mult = 1
     if (ow.spend >= 20) {
       if (roas !== null && roas >= TARGET_ROAS) { mult *= 1.4; why.push(`your ROAS ${roas.toFixed(1)}x ≥ ${TARGET_ROAS} target → more`) }
-      else if (ow.revenue === 0) { mult *= 0.5; why.push(`${eur(ow.spend)} spent, no sales → fewer`) }
-      else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
+      else if (ow.revenue === 0) { mult *= 0.4; why.push(`${eur(ow.spend)} spent, no sales → fewer`) }
+      else if (roas !== null && roas < 1.8) { mult *= 0.5; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
     // what sells: for one gender, this type's share of THAT gender's units (e.g. men trousers 54 of 245 men units)
@@ -553,6 +562,9 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
     const late = !!c.season && !c.season.inSeason && c.season.status !== "evergreen"
     c.cap = late ? lateCap : cap
     if (late) c.why.push(`max ${lateCap} (late in the season)`)
+    // A type this store clearly loses money on: at most 10% of the batch, also when it sells a lot (half the weight is
+    // units sold, which says nothing about profit). Under LOSS_SPEND is too little to call it (our own number)
+    if (c.ownSpend >= LOSS_SPEND && c.ownRoas !== null && c.ownRoas < 1.8) { c.cap = Math.min(c.cap, lateCap); c.why.push(`max ${lateCap} (loses money here)`) }
   }
   // Slots per type follow demand × your results × what sells × season. Deadline items no longer get
   // a slot up front (that used the whole batch on seasonal types and left the best sellers out,

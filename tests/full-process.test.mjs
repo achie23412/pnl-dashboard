@@ -131,3 +131,31 @@ test("only the key's own error is called the key, and a store behind a password 
   globalThis.fetch = async () => new Response("", { status: 401 })
   await assert.rejects(fetchSourceProduct("https://a.com/products/x"), /^Error: This store is closed: it is behind a password page/)
 })
+
+// ---- 30 Dec 2026: a set picked on the competitor's title turned out to be a maxi skirt, season over ----
+test("Approve refuses it for its season: it waits on Ready to check, not an error", async () => {
+  db = fakeDb({ listing_jobs: [], sync_status: [start("", { items: [{ opp_id: 1, store: CC, url: "https://a.com/products/p1", title: "Mesh Set", state: "waiting" }] })] })
+  const bodies = []
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body))
+    return init.method === "POST" ? Response.json({ id: 5, status: "review", after: { title: "Maxi Skirt Set" } }) : Response.json({ error: "Season over: Searches for maxi skirt", season_hold: true }, { status: 409 })
+  }
+  await workRound("https://dash.test", "Bearer x")
+  const it = run().items[0]
+  assert.deepEqual([it.state, it.title, it.job_id], ["needs_check", "Maxi Skirt Set", 5])
+  assert.match(it.note, /^Season over: .*No draft made/)
+  assert.equal(bodies[1].season_ok, undefined) // the run never says "anyway"
+})
+
+test("the season data didn't load: failed, so Try the failed ones again picks up the same listing", async () => {
+  db = fakeDb({ listing_jobs: [{ id: 5, store: CC, source_url: "https://a.com/products/p1", status: "review", error: null, updated_at: ago(5) }], sync_status: [start("", { stores: [CC], items: [{ opp_id: 1, store: CC, url: "https://a.com/products/p1", title: "Coat", state: "waiting" }] })] })
+  let unread = true
+  const calls = []
+  claude(ok, (method, b) => { calls.push([method, b.id, b.action].join(" ")); return unread ? { error: "Season not checked", season_hold: true, season_unread: true } : { id: 5, status: "in_shopify" } })
+  await workRound("https://dash.test", "Bearer x")
+  assert.deepEqual([run().items[0].state, run().items[0].job_id], ["error", 5])
+  unread = false
+  assert.equal((await post({ action: "retry" }))[0], 200)
+  await workRound("https://dash.test", "Bearer x")
+  assert.deepEqual([run().items[0].state, calls], ["draft", ["PATCH 5 approve", "PATCH 5 approve"]]) // not written again
+})

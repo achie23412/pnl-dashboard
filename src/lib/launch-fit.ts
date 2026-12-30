@@ -80,6 +80,14 @@ export function kindFor(title: string, kinds: SearchKind[] | null | undefined): 
   return best
 }
 
+// A set whose title doesn't say what it is ("Floral Embroidered Mesh Two Piece Set"): no season can be looked up, so it
+// passed the season check when it was picked and only got "Season over" once our own title said "Maxi Skirt" (owner, 30
+// Dec 2026). Not picked by itself. Other titles without a known noun (waistcoat, jewellery) are not held.
+const SET_WORD = /\b(sets?|(two|three|2|3)[\s-]*(piece|pc|pcs)|co-?ords?|outfits?)\b/i
+// Kinds that aren't in NOUNS but do say what the set is
+const SAYS_IT = /\b(suits?|waistcoats?|loungewear|lounge|lingerie|bras?|underwear|sleepwear|nightwear|activewear|gym|yoga|swim\w*|bikinis?|jewell?e?ry|earrings?|necklaces?|knitwear)\b/i
+export const unclearSet = (title: string) => SET_WORD.test(title) && !mainNoun(title) && !SAYS_IT.test(title)
+
 // ---- Season words that leave no doubt (linen = summer). "Coat", "knit" or "floral" are not here: their searches decide
 const SUMMER = /\b(linen|summer|swim\w*|bikinis?|sandals?|shorts|sundress(es)?|beach\w*)\b/i
 // "Fur-free" says there is no fur (audit, 22 Dec 2026)

@@ -28,6 +28,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
   const [value, setValue] = useState("1")
   const [adminUrl, setAdminUrl] = useState("")
   const [msg, setMsg] = useState<string | null>(null)
+  const [held, setHeld] = useState(false) // out of season: Import anyway
 
   if (job.status === "imported") {
     return (
@@ -38,8 +39,9 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
     )
   }
 
-  const runImport = async () => {
+  const runImport = async (seasonOk = false) => {
     setBusy(true)
+    setHeld(false)
     setMsg(null)
     try {
       const product = await fetchSourceProduct(job.source_url)
@@ -49,9 +51,10 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
       const res = await fetch("/api/import-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "run", job_id: job.id, product, price_rule }),
+        body: JSON.stringify({ action: "run", job_id: job.id, product, price_rule, season_ok: seasonOk }),
       })
       const json = await res.json()
+      if (json.season_hold) { setHeld(true); setMsg(`Not imported. ${json.error}`); return }
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
       onDone(json.existed ? "Already in the store. Linked to it, no copy made." : json.already_imported ? "Already imported." : "Imported as a draft.")
     } catch (e: unknown) {
@@ -102,7 +105,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
           ]}
         />
         {rule !== "keep" && <input className={`${field} w-16`} style={border} value={value} onChange={(e) => setValue(e.target.value)} />}
-        <Button size="sm" variant="primary" disabled={busy} onClick={runImport}>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => runImport()}>
           {busy ? "Working…" : job.status === "failed" ? "Retry import (draft)" : "Import now (draft)"}
         </Button>
       </div>
@@ -116,6 +119,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
         </Button>
       </div>
       {msg && <div className="text-[11.5px]" style={{ color: "var(--red)" }}>{msg}</div>}
+      {held && <Button size="sm" disabled={busy} onClick={() => runImport(true)}>Import anyway</Button>}
     </div>
   )
 }

@@ -16,6 +16,9 @@ import { fillStore, notSentText } from "@/lib/fill-store"
 import { Badge, Button, Notice } from "@/components/ui"
 import type { LaunchCost } from "@/lib/launch-cost"
 import { wasLive } from "@/lib/launch-step"
+import { holdText } from "@/lib/season-hold"
+import type { SearchKind } from "@/lib/launch-fit"
+import { STORE_MARKET } from "@/lib/quote-countries"
 import { notAdded, notAddedText, type NotAdded } from "@/lib/not-added"
 
 export type Job = {
@@ -152,6 +155,20 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   useLiveReload(() => load())
   const syncNow = async () => { setSyncing(true); await load(true); setSyncing(false) }
   const resync = useQuoteResync(() => load())
+  // Searches per kind of product, per store with listings to check: the "Season over" label. Not read = no label; Approve
+  // checks it on the server anyway
+  const [kinds, setKinds] = useState<Record<string, SearchKind[]>>({})
+  const toCheck = Array.from(new Set(jobs.filter((j) => j.status === "review" && STORE_MARKET[j.store]).map((j) => j.store))).sort().join("|")
+  useEffect(() => {
+    let off = false
+    for (const st of toCheck ? toCheck.split("|") : []) {
+      fetch(`/api/season?country=${STORE_MARKET[st]}&view=categories`).then((r) => r.json())
+        .then((s) => { if (!off && Array.isArray(s?.kinds)) setKinds((k) => ({ ...k, [st]: s.kinds })) }, () => {})
+    }
+    return () => { off = true }
+  }, [toCheck])
+  const today = new Date().toISOString().slice(0, 10)
+  const seasonOf = (j: Job) => (j.status === "review" && j.after ? holdText(j.after.title, j.store, kinds[j.store], today) : null)
 
   useEffect(() => {
     if (!loaded) return
@@ -490,6 +507,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             <JobCard
               key={j.id}
               job={j}
+              hold={seasonOf(j)}
               open={openId === j.id}
               onToggle={() => setOpenId(openId === j.id ? null : j.id)}
               onChange={replace}
@@ -605,7 +623,8 @@ function QuotePrice({ job }: { job: Job }) {
   )
 }
 
-function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: {
+function JobCard({ job, hold, open, onToggle, onChange, onReload, checked, onCheck }: {
+  hold: string | null // out of season: no draft unless you say so
   job: Job; open: boolean; onToggle: () => void; onChange: (j: Job) => void; onReload: () => void
   checked?: boolean // undefined = no checkbox on this tab
   onCheck?: () => void
@@ -644,6 +663,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
           critical ? <Badge tone="red" title="Google would turn this listing down: open the row to fix it">{critical} to fix for Google</Badge>
             : <span className="text-[11.5px] shrink-0 hidden sm:block" style={{ color: "var(--text-dim)" }} title={warnings ? `No problems for Google, ${warnings} tips: open the row to read them` : "No problems for Google"}>Google OK</span>
         )}
+        {hold && <Badge tone="red" title={`${hold}. Approve makes no draft unless you click Approve anyway`}>{hold.split(":")[0]}</Badge>}
         <span className="shrink-0"><Badge tone={st.tone}>{st.label}</Badge></span>
       </button>
       </div>
@@ -658,6 +678,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   const [features, setFeatures] = useState((job.after?.features || []).join("\n"))
   const [price, setPrice] = useState(job.price != null ? String(job.price) : "")
   const [busy, setBusy] = useState<string | null>(null)
+  const [held, setHeld] = useState(false) // Approve refused it: out of season
   const [err, setErr] = useState<string | null>(job.status === "error" || job.status === "approved" ? job.error : null)
   const [regenNotes, setRegenNotes] = useState("")
   // The link's store is closed or the product is gone: the same product on competitor stores that are online
@@ -696,6 +717,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   const act = async (action: string, extra: Record<string, unknown> = {}) => {
     setBusy(action)
     setErr(null)
+    setHeld(false)
     try {
       const res = await fetch("/api/listing-workflow", {
         method: "PATCH",
@@ -703,6 +725,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         body: JSON.stringify({ id: job.id, action, ...extra }),
       })
       const data = await res.json()
+      if (data.season_hold) setHeld(true)
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       onChange(data)
       if (action === "reject") dropQuotes(1).then((q) => { if (q.error) setErr(q.text) })
@@ -855,6 +878,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             <Button size="sm" variant="primary" onClick={() => saveThen("approve")} disabled={!!busy || !ready || !price} title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}>
               {busy === "approve" ? "Approving + Shopify draft…" : "Approve"}
             </Button>
+            {held && <Button size="sm" onClick={() => act("approve", { season_ok: true })} disabled={!!busy || dirty} title={dirty ? "You changed the text: click Approve, it checks the new title" : "Makes the Shopify draft although it is out of season or its season couldn't be checked (not live)"}>Approve anyway</Button>}
           </>
         )}
         {job.status === "approved" && (

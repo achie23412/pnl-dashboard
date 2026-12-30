@@ -47,6 +47,7 @@ beforeEach(() => {
   })
   // Shopify as lib/listing-workflow.ts asks it
   globalThis.fetch = async (url, init) => {
+    if (String(url).includes("/api/season?")) return Response.json({ kinds: [{ terms: ["parasol"], size: 3, status: "evergreen", growth: 0, next: 1 }], categories: [] })
     assert.match(String(url), /myshopify\.com|a\.com/, `unexpected call to ${url}`)
     if (!init?.body) return new Response("gone", { status: 404 })
     const { query, variables: v } = JSON.parse(init.body)
@@ -398,4 +399,37 @@ test("LAUNCH-COST: only new drafts that were never launched get the estimate fro
   assert.deepEqual([1, 2, 3, 4, 5].map((n) => !!est(n)?.from), [true, false, false, false, false])
   assert.deepEqual([est(4), r.jobs.find((j) => j.id === 4).status], [undefined, "published"]) // a live product has no estimate at all
   assert.deepEqual(calls.priced, [])
+})
+
+test("Approve checks the season on our own title: no draft, still to check; Approve anyway makes it (owner, 30 Dec 2026)", async () => {
+  const kinds = [{ terms: ["maxi skirt"], size: 5, status: "off_season", growth: -0.35, next: 0.7 }]
+  const shopify = globalThis.fetch
+  let asked = [], season = () => Response.json({ kinds, categories: [] })
+  globalThis.fetch = async (url, init) => { if (!String(url).includes("/api/season")) return shopify(url, init); asked.push([new URL(url).search, init.headers.cookie]); return season() }
+  const listing = (id, title, status = "review") => { const j = job(id, { status, shopify_product_id: null, price: 49.95 }); return { ...j, before: { ...j.before, images: ["https://a.com/1.jpg"] }, after: { title, description: "A long skirt with a matching top.", features: [], fileNames: [] } } }
+  const approve = async (id, o = {}) => { const r = req({ id, action: "approve", ...o }); r.headers.set("cookie", "s=1"); const x = await route.PATCH(r); return [x.status, await x.json()] }
+  const held = "Women's Floral Mesh Two Piece Set – Off Shoulder Top Maxi Skirt"
+  db = fakeDb({ listing_jobs: [listing(1, held), listing(2, "Women's Wool Coat"), listing(3, held), listing(4, held, "approved"), listing(5, "Floral Mesh Two Piece Set")] })
+  const [status, j] = await approve(1)
+  assert.deepEqual([status, j.season_hold, row(1).status, shop.size], [409, true, "review", 0])
+  assert.match(j.error, /^Season over: Searches for "maxi skirt" next month: -35%/)
+  assert.deepEqual(asked, [["?country=IE&view=categories", "s=1"]])
+  assert.match((await approve(5))[1].error, /^Season not checked/)
+  assert.equal((await approve(2))[1].status, "in_shopify")
+  asked = []
+  assert.equal((await approve(1, { season_ok: true }))[1].status, "in_shopify")
+  assert.equal((await approve(4))[1].status, "in_shopify") // approved before: not asked again
+  assert.deepEqual(asked, [])
+  // Not read: asked 3 times, then no draft; a coat too, although nothing says it is out of season
+  db.tables.listing_jobs.push(listing(6, "Women's Wool Coat"), listing(7, "Women's Wool Coat"))
+  season = () => new Response("busy", { status: 500 })
+  const [s6, j6] = await approve(6)
+  assert.deepEqual([s6, j6.season_unread, row(6).status, asked.length], [409, true, "review", 3])
+  // Read at the second try = fine
+  let n = 0
+  season = () => (++n < 2 ? new Response("busy", { status: 500 }) : Response.json({ kinds, categories: [] }))
+  assert.equal((await approve(6))[1].status, "in_shopify")
+  // Loaded, but nothing uploaded for this market
+  season = () => Response.json({ kinds: [], categories: [] })
+  assert.match((await approve(7))[1].error, /^Season not checked: there is no season data for this market/)
 })

@@ -26,6 +26,7 @@ interface Row {
   selected: boolean
   state: "idle" | "working" | "done" | "error"
   message?: string
+  held?: boolean // out of season: Import anyway
 }
 
 const field = "bg-transparent border rounded-lg px-3 py-2 text-[12.5px]"
@@ -94,7 +95,8 @@ export function KopyImporter() {
     }
   }
 
-  const importSelected = async () => {
+  // only = one row, although it is out of season (Import anyway)
+  const importSelected = async (only?: number) => {
     if (rule !== "keep" && !(Number(ruleValue) > 0)) {
       setError("Enter a price value above 0")
       return
@@ -102,16 +104,20 @@ export function KopyImporter() {
     setBusy(true)
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]
-      if (!r.selected || r.state === "done") continue
-      setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "working", message: undefined } : x)))
+      if (only != null ? i !== only : !r.selected || r.state === "done") continue
+      setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "working", message: undefined, held: false } : x)))
       try {
         const product = await fetchSourceProduct(r.url)
         const res = await fetch("/api/import-jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "run", source_url: r.url, store, product, price_rule: priceRule() }),
+          body: JSON.stringify({ action: "run", source_url: r.url, store, product, price_rule: priceRule(), season_ok: only != null }),
         })
         const json = await res.json()
+        if (json.season_hold) {
+          setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "error", message: `Not imported. ${json.error}`, held: true } : x)))
+          continue
+        }
         if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
         const msg = json.already_imported ? "already imported" : json.existed ? "already in the store (linked)" : "imported as draft"
         setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "done", message: msg } : x)))
@@ -188,7 +194,7 @@ export function KopyImporter() {
               left={mode === "collection" ? (
                 <button className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
               ) : undefined}>
-              <Button size="sm" variant="primary" disabled={busy || selectedCount === 0} onClick={importSelected}>
+              <Button size="sm" variant="primary" disabled={busy || selectedCount === 0} onClick={() => importSelected()}>
                 {busy ? "Importing…" : `Import ${selectedCount} as draft into ${storeLabel(store)}`}
               </Button>
             </SelectionBar>
@@ -205,6 +211,7 @@ export function KopyImporter() {
                   <span style={{ color: r.state === "done" ? "var(--green)" : r.state === "error" ? "var(--red)" : "var(--text-dim)" }}>
                     {r.state === "working" ? "importing…" : r.message || ""}
                   </span>
+                  {r.held && <Button size="sm" disabled={busy} onClick={() => importSelected(i)}>Import anyway</Button>}
                 </label>
               ))}
             </div>

@@ -5,7 +5,7 @@
 // this run. The run works on the server, so the page can be closed:
 //   1. writes each listing (the same step as the Product Importer: competitor's price, USAdrop quote asked, GMC check)
 //   2. approves it when the GMC check passes, which makes the Shopify DRAFT (price, sizes, size chart, collections);
-//      a listing with a critical GMC issue stays on "Ready to check" for the owner
+//      a listing with a critical GMC issue, or whose own new title is out of season, stays on "Ready to check" for the owner
 //   3. puts every product waiting for a quote in USAdrop's sheet straight away (Ready for Quotation)
 // Nothing goes live here: Put live on Product Launch does that, 10 a day per store (Drafting SOP + the feed limit).
 // The run keeps going in ~4-minute rounds that start each other; if a round is cut off, the page's check, the
@@ -108,7 +108,7 @@ export async function retryFailed(r: PipelineRun): Promise<number> {
   return failed.length
 }
 
-type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null }
+type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null; season_hold?: boolean; season_unread?: boolean }
 
 // One listing: write it (or pick up the job that already exists), then approve it, which makes the Shopify draft
 async function doItem(origin: string, cookie: string, it: RunItem): Promise<Partial<RunItem>> {
@@ -140,6 +140,10 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
   if (job.status === "approved") return { job_id: job.id, title, state: "approved", note: job.error || "approved; the hourly draft job makes its Shopify draft" }
   if (job.status !== "review") return { job_id: job.id, title, state: "error", note: `status ${job.status}` }
   const a = await call("PATCH", { id: job.id, action: "approve" }, 125_000)
+  // Out of season on our own title: Approve refuses it (lib/season-hold.ts)
+  // The season data didn't load = failed, so Try the failed ones again checks it again (the written listing is kept)
+  if (a.j?.season_unread) return { job_id: job.id, title, state: "error", note: "Season not checked: the season data didn't load. The listing is written; no draft made" }
+  if (a.j?.season_hold) return { job_id: job.id, title, state: "needs_check", note: `${a.j.error}. No draft made: approve it on the Product Importer (Ready to check) if you want it anyway`.slice(0, 300) }
   if (a.j?.error && !a.j?.id) {
     const gmc = /critical GMC/i.test(String(a.j.error))
     return { job_id: job.id, title, state: gmc ? "needs_check" : "error", note: gmc ? "critical GMC issue: check it on the Product Importer (Ready to check)" : String(a.j.error).slice(0, 300) }

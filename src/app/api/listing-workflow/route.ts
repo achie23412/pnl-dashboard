@@ -31,6 +31,7 @@ import { markOf, withMark, withoutMark, stillMaking } from "@/lib/draft-mark"
 import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive, wasLive } from "@/lib/launch-step"
 import { fixDraftType, pricedText, rightPrice, setRightPrice, type RightPrice } from "@/lib/draft-finish"
 import { loadRulePrices } from "@/lib/rule-prices"
+import { seasonHold } from "@/lib/season-hold"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
@@ -929,6 +930,10 @@ export async function PATCH(req: NextRequest) {
         if (j.status === "in_shopify" || j.status === "published") throw new Error("Already in Shopify")
         const gmc = gmcFor(j.before, j.after, j.price)
         if (!isReady(gmc)) throw new Error("Fix the critical GMC issues first")
+        // Out of season on our own title = no draft, it stays on Ready to check; season_ok = the owner wants it anyway.
+        // Already approved = said yes to before
+        const hold = j.status === "approved" || body.season_ok === true ? null : await seasonHold(req, j.store, j.after.title)
+        if (hold) return NextResponse.json({ error: hold.text, season_hold: true, season_unread: hold.unread }, { status: 409 })
         // Already approved: its draft may be being made right now (the hourly job), so the claim in makeDraft decides
         const approved = j.status === "approved" ? j : (await update({ status: "approved", gmc })) as Job
         // Approve = also the Shopify draft (not live). When the draft can't be made yet (USAdrop: not in stock, no

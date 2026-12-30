@@ -2,7 +2,7 @@
 // Owner, 22 Dec 2026: "based on what do you pick these exact products. make that bulletproof"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mainNoun, kindFor, seasonFit, seasonWord, seasonWindow, priceFit, SEASON_FALL } from "../src/lib/launch-fit.ts"
+import { mainNoun, kindFor, seasonFit, unclearSet, seasonWord, seasonWindow, priceFit, SEASON_FALL } from "../src/lib/launch-fit.ts"
 import { SEASON_FALL as DRAFT_FALL } from "../src/lib/product-alerts.ts"
 import { SEASON_SCHEDULE, SEASON_SCHEDULE_SH } from "../src/lib/season-schedule.ts"
 
@@ -114,4 +114,9 @@ test("fur-free is not a winter word, fur is", () => {
   assert.equal(seasonWord("Fur-Free Cotton Shirt"), null)
   assert.equal(seasonWord("Fur Free Cotton Shirt"), null)
   assert.equal(seasonWord("Women's Faux Fur Collar Coat"), "winter")
+})
+
+test("a set that doesn't say what it is is unclear; one that does, or no set at all, is not (owner, 30 Dec 2026)", () => {
+  for (const t of ["Floral Embroidered Mesh Two Piece Set", "Women's Knitted Co-ord", "Lace 2-Piece Outfit"]) assert.equal(unclearSet(t), true, t)
+  for (const t of ["Floral Mesh Two Piece Set – Off Shoulder Top Maxi Skirt", "Men's Tracksuit Set", "Waistcoat Two Piece Set", "Loungewear Set", "Men's Wool Waistcoat", "Gold Necklace"]) assert.equal(unclearSet(t), false, t)
 })
