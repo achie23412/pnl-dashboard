@@ -91,6 +91,13 @@ test("its reminders go in the old thread, and one already sent under the old id 
   assert.deepEqual(slack.posts, [])
 })
 
+test("the reminder goes by what the Disputes page counts as sent, not by an old click (31 Dec 2026)", async () => {
+  const late = (x) => dispute({ evidence_due_by: inHours(60), submitted_at: inHours(-30), ...x })
+  world({ todos: claimed(NEW, "new"), sync_status: threads(NEW) })
+  assert.equal((await runDisputes([late({ evidence_sent: true })])).replies, 0)
+  assert.equal((await runDisputes([late({ evidence_sent: false })])).replies, 1)
+})
+
 test("a new dispute is posted once; a failed read posts and saves nothing", async () => {
   let db = world()
   assert.equal((await runDisputes([dispute()])).posted, 1)

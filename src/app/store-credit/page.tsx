@@ -242,7 +242,7 @@ export default function StoreCreditPage() {
       <Panel title="Make a store credit code" sub="Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage." className="mb-4">
         <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Store">
-            <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null) }} options={STORES} placeholder="Pick store" />
+            <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setAmountTouched(false) }} options={STORES} placeholder="Pick store" />
           </Field>
           <Field label="Date">
             <SingleDatePicker value={date} onChange={setDate} allowEmpty={false} fullWidth align="left" />
@@ -255,7 +255,7 @@ export default function StoreCreditPage() {
             <div className="flex gap-1.5">
               <input
                 value={orderNo}
-                onChange={(e) => { setOrderNo(e.target.value); setOrder(null) }}
+                onChange={(e) => { setOrderNo(e.target.value); setOrder(null); setAmountTouched(false) }}
                 onKeyDown={(e) => { if (e.key === "Enter") findOrder() }}
                 className={inputCls}
                 style={inputStyle}
@@ -274,9 +274,9 @@ export default function StoreCreditPage() {
           </Field>
           <Field label="Percentage of purchase">
             <div className="flex gap-1.5">
-              <input value={pct} onChange={(e) => setPct(e.target.value)} className={inputCls} style={inputStyle} inputMode="decimal" placeholder="%" />
+              <input value={pct} onChange={(e) => { setPct(e.target.value); setAmountTouched(false) }} className={inputCls} style={inputStyle} inputMode="decimal" placeholder="%" />
               {GOODWILL_LADDER.map((g) => (
-                <Button key={g.stage} size="sm" variant={pct === String(g.creditPct) ? "primary" : "secondary"} onClick={() => setPct(String(g.creditPct))}>
+                <Button key={g.stage} size="sm" variant={pct === String(g.creditPct) ? "primary" : "secondary"} onClick={() => { setPct(String(g.creditPct)); setAmountTouched(false) }}>
                   {g.creditPct}%
                 </Button>
               ))}

@@ -145,7 +145,9 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
 
   const todayByUser = new Map<number, { tracked: number; overall: number }>()
   for (const a of dailyToday) {
-    todayByUser.set(a.user_id, { tracked: a.tracked, overall: a.overall })
+    // One row per project or task: added up, like the pay week below (31 Dec 2026: only the last row counted)
+    const p = todayByUser.get(a.user_id) || { tracked: 0, overall: 0 }
+    todayByUser.set(a.user_id, { tracked: p.tracked + a.tracked, overall: p.overall + a.overall })
   }
 
   const secondsIn = (w: PayWeek, userId: number) =>

@@ -21,6 +21,18 @@ export function openOnesFor(list: Node[], orderDigits: string): { status: string
   return list.some((d) => isOpen(d) && !digits(d.order?.name)) ? null : []
 }
 
+// Is the evidence really at the bank? Shopify is the proof: it gives a sent date, or says "under review". Our own
+// "Evidence sent" click only counts for 2 hours, the time Shopify gets to show it, and not at all when the evidence is
+// due within 24 hours: a click by mistake, or after "Save to Shopify" (which doesn't submit), stopped every warning
+// until the deadline (31 Dec 2026). Decision "accept" = no evidence follows, so there the click keeps counting.
+export function evidenceSent(d: { status?: string | null; submitted_at?: string | null; evidence_sent_on?: string | null; evidence_due_by?: string | null; decision?: string | null }, now = Date.now()): boolean {
+  if (d.evidence_sent_on || /under_review/i.test(d.status || "")) return true
+  if (!d.submitted_at) return false
+  if (d.decision === "accept") return true
+  if (Date.parse(d.evidence_due_by || "") - now < 24 * 3600000) return false
+  return now - Date.parse(d.submitted_at) < 2 * 3600000
+}
+
 // Whop: only these wait for an answer from us (under_review = Whop / the bank is deciding)
 const WHOP_ANSWER = ["needs_response", "warning_needs_response"]
 const WHOP_OPEN = [...WHOP_ANSWER, "under_review", "warning_under_review"]

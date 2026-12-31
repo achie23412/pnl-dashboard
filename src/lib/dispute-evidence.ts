@@ -59,6 +59,8 @@ const AVS: Record<string, string> = {
 }
 const CVV: Record<string, string> = { M: "matched", N: "did not match", P: "not processed", S: "should have been present", U: "issuer not certified", X: "not available" }
 const AVS_GOOD = /^[YXDMFABPWZ]$/
+// "The billing address was verified" goes to the bank: only when street and postal code both match (31 Dec 2026)
+const AVS_FULL = /^[YXDMF]$/
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : "")
 const addr = (a: Json | null) => (a ? [a.address1, a.address2, a.city, a.province, a.zip, a.country].filter(Boolean).join(", ") : "")
 const sameAddress = (a: Json | null, b: Json | null) =>
@@ -121,6 +123,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
   const fulfillments = (s.data?.order?.fulfillments || []) as Json[]
   if (s.error) missing.push(`tracking (${s.error})`)
   const refunds = (r.data?.order?.refunds || []) as Json[]
+  if (r.error) missing.push(`refunds (${r.error})`)
   const shop = (sh.data?.shop || {}) as Json
   const evidence = (ev.data?.dispute?.disputeEvidence || null) as Json | null
   if (ev.error) missing.push(`Shopify's evidence form (${ev.error})`)
@@ -163,7 +166,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     { label: "Delivered (carrier scan)", ok: !!delivered, detail: delivered ? `delivered ${deliveredOn}${deliveredEvent?.city ? ` in ${deliveredEvent.city}` : ""}` : "no delivery scan yet" },
     { label: "Returning customer", ok: priorOrders != null ? priorOrders > 0 : null, detail: priorOrders != null ? `${priorOrders} earlier order(s)${customer?.createdAt ? `, customer since ${day(customer.createdAt)}` : ""}` : "unknown" },
     { label: "Customer IP at purchase", ok: ip ? true : null, detail: ip || "not available" },
-    { label: "Refunds on the order", ok: refunded === 0 ? true : null, detail: refunded ? `${refunded.toFixed(2)} already refunded` : "none" },
+    { label: "Refunds on the order", ok: refunded === 0 && !r.error ? true : null, detail: refunded ? `${refunded.toFixed(2)} already refunded` : r.error ? "could not be read" : "none" },
     { label: "Customer emails (CommsLayer)", ok: comms.found ? true : null, detail: comms.found ? `${comms.threads.length} conversation(s), ${comms.threads.reduce((a, t) => a + t.messages.length, 0)} messages` : comms.note || "not checked" },
     { label: "Billing descriptor", ok: descriptor ? true : null, detail: descriptor ? `"${descriptor}"` : "not readable" },
   ]
@@ -191,7 +194,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     : unrecognized
       ? `The cardholder placed this order themselves on ${day(order.createdAt)}${descriptor ? `; the charge appears on the statement as "${descriptor}"` : ""}${delivered ? `, and the goods were delivered on ${deliveredOn}` : ""}.`
       : fraudish
-        ? `This purchase was made by the cardholder: ${[cvv === "M" ? "the card security code matched" : "", avs && AVS_GOOD.test(avs) ? "the billing address was verified" : "", sameAddr ? "the order shipped to the billing address" : "", delivered ? `delivery was confirmed on ${deliveredOn}` : ""].filter(Boolean).join(", ") || "[CS: the strongest facts]"}.`
+        ? `This purchase was made by the cardholder: ${[cvv === "M" ? "the card security code matched" : "", avs && AVS_FULL.test(avs) ? "the billing address was verified" : "", sameAddr ? "the order shipped to the billing address" : "", delivered ? `delivery was confirmed on ${deliveredOn}` : ""].filter(Boolean).join(", ") || "[CS: the strongest facts]"}.`
         : unacceptable
           ? `The item was delivered as described on the product page. [CS: what the customer reported and the solution we offered (return for a refund under our 30-day money-back guarantee).]`
           : creditNotProcessed
@@ -213,9 +216,15 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     ...(initiated ? [{ at: initiated, text: "Dispute opened with the bank" }] : []),
   ].filter((t) => t.at).sort((a, b) => a.at.localeCompare(b.at))
 
+  // CommsLayer was read and has no email from this customer. Not read (an error, no login, no email address) is never "did
+  // not contact us": the answer to the bank only says what was really checked (31 Dec 2026)
+  const noEmail = !comms.found && /^No conversations/.test(comms.note || "")
   const commsLines = comms.found
     ? comms.threads.flatMap((t) => t.messages.map((m) => `- ${day(m.at)} ${m.from === "customer" ? "customer" : "us"}: ${m.text.slice(0, 220)}${m.text.length > 220 ? "…" : ""}`))
-    : [comms.note && !/CommsLayer:/.test(comms.note) ? `- The customer did not contact us before opening the dispute. [CS: check and delete this line if they did.]` : "- [CS: the customer's messages to us, if any, with dates.]"]
+    : [noEmail ? `- The customer did not contact us before opening the dispute. [CS: check and delete this line if they did.]` : "- [CS: the customer's messages to us, if any, with dates.]"]
+
+  // "The customer did not use the guarantee" only when the refunds were read too; else CS fills it in
+  const guaranteeUse = refunded ? "" : noEmail && !r.error ? "; the customer did not use it before disputing the charge" : ". [CS: did the customer ask for a return or refund before the dispute?]"
 
   const L: string[] = []
   L.push("EXECUTIVE SUMMARY", summary, "§")
@@ -226,7 +235,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     cvv ? `- Card security code (CVV): ${CVV[cvv] || cvv}` : "",
     avs ? `- Address verification (AVS): ${avs}, ${AVS[avs] || "see code"}` : "",
     ip ? `- IP address at purchase: ${ip}` : "",
-    priorOrders && priorOrders > 0 ? `- Returning customer: ${priorOrders} earlier order(s), none disputed${customer?.createdAt ? `, customer since ${day(customer.createdAt)}` : ""}` : "",
+    priorOrders && priorOrders > 0 ? `- Returning customer: ${priorOrders} earlier order(s)${customer?.createdAt ? `, customer since ${day(customer.createdAt)}` : ""}` : "",
     unrecognized && descriptor ? `- The charge appears on the card statement as "${descriptor}", the name of our store` : "",
     "§")
   L.push("Shipping & delivery",
@@ -236,13 +245,13 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     "§")
   L.push("Customer communications", ...commsLines, "§")
   L.push("Policies",
-    `- Refund policy (${domain}/policies/refund-policy): 30-day money-back guarantee from delivery${refunded ? "" : "; the customer did not use it before disputing the charge"}`,
+    `- Refund policy (${domain}/policies/refund-policy): 30-day money-back guarantee from delivery${guaranteeUse}`,
     `- Terms of service: ${domain}/policies/terms-of-service`,
     unacceptable && productUrls.length ? `- Product page: ${productUrls.join(", ")}` : "",
     "§")
   L.push("CONCLUSION",
     notReceived && delivered ? "The order was delivered to the customer's own address, as the carrier confirms. We ask the bank to reverse this chargeback."
-      : fraudish ? "The evidence shows the cardholder authorised and received this order. We ask the bank to reverse this chargeback."
+      : fraudish ? `The evidence shows the cardholder authorised${delivered ? " and received" : ""} this order. We ask the bank to reverse this chargeback.`
         : creditNotProcessed && refunded ? "The refund has already been made, so the customer would be refunded twice. We ask the bank to reverse this chargeback."
           : "The order was fulfilled as described and our refund policy was open to the customer. We ask the bank to reverse this chargeback.")
 
@@ -251,7 +260,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
   if (delivered) filesNeeded.push(`Proof of delivery: carrier tracking page showing the package delivered on ${deliveredOn}${deliveredEvent?.city ? ` in ${deliveredEvent.city}` : ""} (${tracking.map((t) => t.number).join(", ")})`)
   else if (tracking.length) filesNeeded.push(`Shipping proof: carrier tracking page for ${tracking.map((t) => `${t.company || ""} ${t.number}`.trim()).join(", ")} with the latest status`)
   filesNeeded.push(`Order confirmation: Shopify order ${order.name || ""} page showing items, price, ${ship ? "shipping address" : "customer"} and payment (CVV/AVS)`)
-  if (fraudish) filesNeeded.push("Customer history: Shopify customer page showing earlier orders that were not disputed")
+  if (fraudish) filesNeeded.push("Customer history: Shopify customer page showing the customer's orders")
   if (unrecognized) filesNeeded.push(`Billing descriptor: Shopify Payments settings showing the statement name "${descriptor || "…"}"`)
   if (comms.found) filesNeeded.push(`Customer emails: screenshot or PDF of the CommsLayer conversation${comms.threads.length > 1 ? "s" : ""} (${comms.threads.map((t) => day(t.createdAt)).join(", ")}), with dates visible`)
   if (unacceptable) filesNeeded.push(`Product page: screenshot of ${productUrls[0] || "the product page"} showing the description, photos and size chart as sold`)
@@ -282,7 +291,7 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
       shippingAddress: ship ? { address1: ship.address1 || "", address2: ship.address2 || "", city: ship.city || "", provinceCode: ship.provinceCode || "", zip: ship.zip || "", countryCode: ship.countryCodeV2 || "" } : null,
       accessActivityLog: timeline.filter((t) => !/Customer emailed|We replied/.test(t.text)).map((t) => `${t.at}: ${t.text}`).concat(events.slice(-8).map((e) => `${day(e.happenedAt)}: carrier ${String(e.status).toLowerCase().replace(/_/g, " ")}${e.city ? ` (${e.city})` : ""}${e.message ? ` – ${e.message}` : ""}`)).join("\n"),
       refundPolicyDisclosure: `The refund policy is linked in the store footer and at checkout: ${domain}/policies/refund-policy. It offers a 30-day money-back guarantee from delivery.`,
-      refundRefusalExplanation: refunded ? "" : comms.found ? "[CS: why no refund was given, based on the conversation above.]" : "The customer did not request a refund or return from us before opening the dispute. [CS: change this if they did.]",
+      refundRefusalExplanation: refunded ? "" : comms.found ? "[CS: why no refund was given, based on the conversation above.]" : !noEmail ? "[CS: why no refund was given.]" : "The customer did not request a refund or return from us before opening the dispute. [CS: change this if they did.]",
       uncategorizedText: L.filter(Boolean).join("\n").replace(/§/g, "").trim(),
     },
     shopifyEvidence: evidence ? { id: evidence.id, submitted: !!evidence.submitted, files: ((evidence.disputeFileUploads || []) as Json[]).map((f) => `${f.disputeEvidenceType}: ${f.originalFileName}`), purchaseIp: evidence.customerPurchaseIp || null } : null,

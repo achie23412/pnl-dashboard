@@ -52,6 +52,7 @@ export default function DisputesPage() {
       if (v === "won" || v === "lost") setLast90(true)
     }
   }, [])
+  const [saveError, setSaveError] = useState<string | null>(null) // of the open row
   const [draft, setDraft] = useState<{ decision: string | null; evidence: Record<string, boolean>; note: string }>({ decision: null, evidence: {}, note: "" })
 
   const load = useCallback((silent = false) =>
@@ -68,7 +69,7 @@ export default function DisputesPage() {
   // Live reload: the list only; the open row's draft and the evidence form are left alone.
   useLiveReload(() => load(true))
 
-  const stateOf = (d: Dispute) => (OPEN.includes(d.status) ? (d.submitted_at ? "submitted" : "act") : REVIEW.includes(d.status) ? "review" : ["WON", "won"].includes(d.status) ? "won" : ["LOST", "lost"].includes(d.status) ? "lost" : "closed")
+  const stateOf = (d: Dispute) => (OPEN.includes(d.status) ? (d.evidence_sent ? "submitted" : "act") : REVIEW.includes(d.status) ? "review" : ["WON", "won"].includes(d.status) ? "won" : ["LOST", "lost"].includes(d.status) ? "lost" : "closed")
   const list = useMemo(() => disputes || [], [disputes])
   const since90 = new Date(Date.now() - 90 * 86400000).toISOString()
   // The same 90-day test for the Won / Lost tiles and for the Period filter
@@ -83,7 +84,10 @@ export default function DisputesPage() {
   const urgent = toAct.filter((d) => (daysLeft(d.evidence_due_by) ?? 99) <= 3)
 
   const save = async (d: Dispute, submitted?: boolean) => {
-    await fetch("/api/disputes", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, dispute_id: d.id, order_number: d.order_name, decision: draft.decision, evidence: draft.evidence, note: draft.note, submitted }) })
+    setSaveError(null)
+    const r = await fetch("/api/disputes", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, dispute_id: d.id, order_number: d.order_name, decision: draft.decision, evidence: draft.evidence, note: draft.note, submitted }) }).catch(() => null)
+    // Not saved: say so and keep what was typed (31 Dec 2026: the page only reloaded the old state)
+    if (!r?.ok) return setSaveError((await r?.json().catch(() => null))?.error || (r ? `HTTP ${r.status}` : "no connection"))
     load()
   }
   const whopToAct = whop.reduce((a, w) => a + w.needs_answer.length, 0)
@@ -167,7 +171,7 @@ export default function DisputesPage() {
                   const st = stateOf(d)
                   return (
                     <Fragment key={d.key}>
-                      <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
+                      <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setSaveError(null); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
                         <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(d.store)}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
@@ -201,8 +205,10 @@ export default function DisputesPage() {
                             <Button size="sm" onClick={() => save(d)}>Save</Button>
                             {st === "act" && <Button size="sm" variant="primary" onClick={() => save(d, true)}>Evidence sent</Button>}
                             {d.submitted_at && <span className="text-[11.5px]">Sent {tidyDay(d.submitted_at)}</span>}
+                            {d.submitted_at && (st === "act" || st === "submitted") && <Button size="sm" variant="ghost" onClick={() => save(d, false)}>Undo</Button>}
                             {/* one place: the order number on the row opens the order in Shopify (owner, 17 Dec 2026) */}
                           </div>
+                          {saveError && <div className="mt-2"><Notice tone="error">Couldn&apos;t save this dispute: {saveError}.</Notice></div>}
                         </td></tr>
                       )}
                     </Fragment>

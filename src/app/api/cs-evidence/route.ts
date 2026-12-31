@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic"
 // DELETE ?refund_id=…&path=… → removes the file
 const BUCKET = "cs-evidence"
 const MAX = 4 * 1024 * 1024 // Vercel request limit is 4.5 MB
+const NOT_READ = "Could not read the files of this refund, nothing is changed: try again."
 const OK = /^(image\/(jpeg|png|webp|gif|heic)|application\/pdf)$/
 
 // The real file type from the first bytes; the type the browser sends can be anything
@@ -40,8 +41,14 @@ export async function POST(req: Request) {
   const path = `refunds/${id}/${Date.now()}-${file.name.replace(/[^\w.-]+/g, "_")}`
   const up = await db.storage.from(BUCKET).upload(path, bytes, { contentType: realType })
   if (up.error) return NextResponse.json({ error: `${up.error.message}. Run supabase/refund-control.sql once (it creates the evidence bucket).` }, { status: 500 })
+  // Read right before the save, so two uploads at the same time both stay. A failed read used to count as "no files", and
+  // the save after it took every other file off the refund (31 Dec 2026)
   const cur = await db.from("cs_refunds").select("attachments").eq("id", id).single()
-  const list = ((cur.data?.attachments || []) as Attachment[]).concat({ path, name: file.name, type: realType, size: file.size, uploaded_at: new Date().toISOString(), by })
+  if (cur.error || !cur.data) {
+    await db.storage.from(BUCKET).remove([path])
+    return NextResponse.json({ error: NOT_READ }, { status: 500 })
+  }
+  const list = ((cur.data.attachments || []) as Attachment[]).concat({ path, name: file.name, type: realType, size: file.size, uploaded_at: new Date().toISOString(), by })
   const res = await db.from("cs_refunds").update({ attachments: list }).eq("id", id).select("*").single()
   if (res.error) return NextResponse.json({ error: res.error.message }, { status: 500 })
   await db.from("cs_refund_history").insert({ refund_id: id, changed_by: by, action: "evidence_added", changes: { file: file.name } })
@@ -63,10 +70,13 @@ export async function DELETE(req: Request) {
   const by = sp.get("by") || null
   if (!id || !path.startsWith(`refunds/${id}/`)) return NextResponse.json({ error: "Bad request" }, { status: 400 })
   const db = getServiceClient()
-  await db.storage.from(BUCKET).remove([path])
+  // Read first: the file only goes when the list of the other files is known
   const cur = await db.from("cs_refunds").select("attachments").eq("id", id).single()
-  const list = ((cur.data?.attachments || []) as Attachment[]).filter((a) => a.path !== path)
+  if (cur.error || !cur.data) return NextResponse.json({ error: NOT_READ }, { status: 500 })
+  await db.storage.from(BUCKET).remove([path])
+  const list = ((cur.data.attachments || []) as Attachment[]).filter((a) => a.path !== path)
   const res = await db.from("cs_refunds").update({ attachments: list }).eq("id", id).select("*").single()
+  if (res.error) return NextResponse.json({ error: res.error.message }, { status: 500 })
   await db.from("cs_refund_history").insert({ refund_id: id, changed_by: by, action: "evidence_removed", changes: { file: path.split("/").pop() } })
   return NextResponse.json({ row: res.data })
 }

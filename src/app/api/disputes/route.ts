@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
-import { disputeId, isBusyError, NOT_ACTIVE } from "@/lib/dispute-rules"
+import { disputeId, evidenceSent, isBusyError, NOT_ACTIVE } from "@/lib/dispute-rules"
 import { whopOpenDisputes } from "@/lib/whop-risk"
 
 export const dynamic = "force-dynamic"
@@ -33,6 +33,7 @@ export type Dispute = {
   evidence: Record<string, boolean>
   note: string | null
   submitted_at: string | null
+  evidence_sent?: boolean // nothing left to send (evidenceSent): the page, the to-do, Slack and Workflows all go by this one
 }
 
 type Gql = { data?: Record<string, unknown>; errors?: { message: string; extensions?: { code?: string } }[] }
@@ -187,7 +188,8 @@ export async function GET() {
   const cmap = new Map((cases || []).reverse().map((c: { store: string; dispute_id: string }) => [`${c.store}:${disputeId(c.dispute_id)}`, c]))
   const disputes = results.flatMap((r) => r.disputes).map((d) => {
     const c = cmap.get(d.key) as { decision: string | null; evidence: Record<string, boolean>; note: string | null; submitted_at: string | null } | undefined
-    return c ? { ...d, decision: c.decision, evidence: c.evidence || {}, note: c.note, submitted_at: c.submitted_at } : d
+    const x = c ? { ...d, decision: c.decision, evidence: c.evidence || {}, note: c.note, submitted_at: c.submitted_at } : d
+    return { ...x, evidence_sent: evidenceSent(x) }
   })
   disputes.sort((a, b) => (a.evidence_due_by || "9999").localeCompare(b.evidence_due_by || "9999") || (b.initiated_at || "").localeCompare(a.initiated_at || ""))
   return NextResponse.json({

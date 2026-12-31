@@ -5,7 +5,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { REFUND_REASONS, isOurCode, money } from "@/lib/cs-log"
 import { makeCode, setCode } from "@/lib/store-credit"
 import { fetchEurRates, toEur } from "@/lib/currency"
-import { approvalFor, openDisputes, openDisputesByNumber } from "@/lib/refund-control"
+import { approvalFor, openDisputes, openDisputesByNumber, refundedInShopify } from "@/lib/refund-control"
 import { findOrder } from "@/lib/refund-link"
 import { duplicateText, editedNote, isExtra, tooMuch, withExtra, withoutExtra } from "@/lib/refund-rows"
 import { whopAccounts } from "@/lib/whop"
@@ -108,6 +108,19 @@ export async function GET(req: Request) {
   }
 }
 
+// "This order got store credit: $80.00 (CREDIT-…)." and what to do with a code that isn't used yet. Expired switches only
+// our own codes off in Shopify (store-credit.ts), a code made by hand has to be switched off there.
+function creditText(credits: { amount: number; currency: string; code: string | null; status: string }[]): string {
+  const unused = credits.filter((c) => c.status === "issued" && c.code)
+  const list = (xs: typeof credits) => xs.map((c) => c.code).join(", ")
+  const own = unused.filter((c) => isOurCode(c.code)), byHand = unused.filter((c) => !isOurCode(c.code))
+  return [
+    `This order got store credit: ${credits.map((c) => `${money(Number(c.amount), c.currency)}${c.code ? ` (${c.code})` : ""}`).join(", ")}.`,
+    own.length && `Not used yet? Set ${list(own)} to Expired on Store Credit first.`,
+    byHand.length && `Not used yet? Switch ${list(byHand)} off in Shopify and set it to Expired on Store Credit first.`,
+  ].filter(Boolean).join(" ")
+}
+
 // The checks for a new refund and for an edit that raises the amount or changes the order (an edit used to skip them;
 // audit, 22 Dec 2026). null = fine. A "code" is a question: the page asks it and sends the request again with the flag.
 async function refundProblem(
@@ -129,6 +142,15 @@ async function refundProblem(
     }
     const over = need.amount ? tooMuch(r.amount, prev, r.total, r.currency) : null
     if (over) return NextResponse.json({ error: over }, { status: 400 })
+    if (need.amount) {
+      // A store credit is money the customer already got: a refund on top of it gave them both (31 Dec 2026). Only the
+      // Owner can go over it, like creditProblem. An unknown order total can't be checked, so it counts as too much.
+      const got = await getServiceClient().from("cs_store_credits").select("amount,currency,code,status").eq("store", r.store).eq("order_number", r.order_number).neq("status", "expired")
+      if (got.error) return NextResponse.json({ error: `Could not check for store credit on this order (${setupHint(got.error.message)}). Nothing is saved: try again.` }, { status: 500 })
+      const credits = (got.data || []) as { amount: number; currency: string; code: string | null; status: string }[]
+      const both = !credits.length ? null : r.total ? tooMuch(r.amount, [...prev, ...credits], r.total, r.currency) : "The order total isn't known."
+      if (both && (await getRole()) !== "owner") return NextResponse.json({ error: `${both} ${creditText(credits)} Only the Owner can log more.` }, { status: 400 })
+    }
   }
   if (need.dispute) {
     // Never refund an order with an open bank dispute: the customer would be paid twice. An order Shopify doesn't give us
@@ -158,18 +180,24 @@ async function creditProblem(row: Record<string, unknown>, body: Record<string, 
   if (!o) return no(`Order ${row.order_number} isn't in ${store} in Shopify, or it's older than 60 days (Shopify doesn't show us those). Check the number, or make the code in Shopify and type it in the code field.`)
   Object.assign(row, { order_number: o.name, currency: o.currency, customer_email: row.customer_email || o.email })
   const db = getServiceClient()
-  const [credits, refunds] = await Promise.all([
+  // What Shopify itself paid back counts too: a refund nobody logged is only copied into our log once a day (31 Dec 2026)
+  const [credits, refunds, inShopify] = await Promise.all([
     db.from("cs_store_credits").select("issue_date,amount,code,status").eq("store", store).eq("order_number", o.name).neq("status", "expired"),
     db.from("cs_refunds").select("amount").eq("store", store).eq("order_number", o.name).neq("approval_status", "rejected"),
+    refundedInShopify(store, o.id).catch(() => null),
   ])
   const bad = credits.error || refunds.error
   if (bad) return no(`Could not check what order ${o.name} already got (${setupHint(bad.message)}). Nothing is saved: try again.`, 500)
+  if (!inShopify) return no(`Could not check what Shopify already refunded on order ${o.name}. Nothing is saved: try again in a minute.`, 503)
   const given = (credits.data || []) as { issue_date: string; amount: number; code: string | null }[]
   if (given.length && body.extra_credit !== true) {
     return no(`Order ${o.name} already has store credit: ${given.map((c) => `${c.issue_date} ${money(Number(c.amount), o.currency)}${c.code ? ` (${c.code})` : ""}`).join(", ")}.`, 409, "duplicate")
   }
-  const over = tooMuch(Number(row.amount), [...given, ...((refunds.data || []) as { amount: number }[])], o.total, o.currency)
-  if (over && (await getRole()) !== "owner") return no(`${over} Only the Owner can give more.`)
+  // The same refund stands in both, so the higher one counts, never the sum
+  const logged = ((refunds.data || []) as { amount: number }[]).reduce((a, r) => a + (Number(r.amount) || 0), 0)
+  const paid = inShopify.total + inShopify.pending
+  const over = tooMuch(Number(row.amount), [...given, { amount: Math.max(logged, paid) }], o.total, o.currency)
+  if (over && (await getRole()) !== "owner") return no(`${over}${paid > logged ? ` Shopify already refunded ${money(paid, o.currency)}.` : ""} Only the Owner can give more.`)
   return refundProblem(
     { store, order_number: o.name, shopify_order_id: o.id, amount: Number(row.amount), currency: o.currency, total: o.total },
     { duplicate: false, amount: false, dispute: true }, body,
@@ -215,7 +243,7 @@ export async function POST(req: Request) {
     }
     // 3. Not logged twice, never more than the order was worth, never during a bank dispute
     const problem = await refundProblem(
-      { store, order_number: String(row.order_number), shopify_order_id: row.shopify_order_id ? String(row.shopify_order_id) : null, amount: Number(row.amount), currency: String(row.currency), total: found?.total ?? (row.order_total as number | null) },
+      { store, order_number: found?.name || String(row.order_number), shopify_order_id: row.shopify_order_id ? String(row.shopify_order_id) : null, amount: Number(row.amount), currency: String(row.currency), total: found?.total ?? (row.order_total as number | null) },
       { duplicate: true, amount: true, dispute: true }, body,
     )
     if (problem) return problem
@@ -357,7 +385,7 @@ export async function PATCH(req: Request) {
           id, store: String(cur.data.store), order_number: String(upd.order_number ?? cur.data.order_number), shopify_order_id: str(upd.shopify_order_id ?? cur.data.shopify_order_id),
           amount: Number(upd.amount ?? cur.data.amount), currency: String(cur.data.currency), total: num(upd.order_total ?? cur.data.order_total),
         },
-        { duplicate: otherOrder && !ownExtra, amount: true, dispute: otherOrder }, b,
+        { duplicate: otherOrder && !ownExtra, amount: true, dispute: true }, b,
       )
       if (problem) return problem
     }

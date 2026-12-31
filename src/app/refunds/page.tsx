@@ -438,10 +438,13 @@ export default function RefundsPage() {
     }
   }
 
-  const remove = async (id: number) => {
-    if (!window.confirm("Delete this refund? This can't be undone.")) return
-    const r = await fetch(`/api/cs-log?kind=refund&id=${id}`, { method: "DELETE" })
-    if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
+  // The error text (shown next to Delete), or null
+  const remove = async (id: number): Promise<string | null> => {
+    if (!window.confirm("Delete this refund? This can't be undone.")) return null
+    const r = await fetch(`/api/cs-log?kind=refund&id=${id}`, { method: "DELETE" }).catch(() => null)
+    if (!r?.ok) return (await r?.json().catch(() => null))?.error || (r ? `HTTP ${r.status}` : "Not deleted: no connection.")
+    setRows((x) => x.filter((y) => y.id !== id))
+    return null
   }
 
   const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage) && (!onlyVague || needsReason(r)) && (!onlyOpen || isOpen(r)) && inFocus(r))
@@ -611,7 +614,7 @@ export default function RefundsPage() {
             </Field>
             <Field label="Order number">
               <div className="flex gap-2">
-                <input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findOrder()} className={inputCls} style={inputStyle} placeholder="#1042" />
+                <input value={orderNo} onChange={(e) => { setOrderNo(e.target.value); setOrder(null); setItems([]); setAmountTouched(false) }} onKeyDown={(e) => e.key === "Enter" && findOrder()} className={inputCls} style={inputStyle} placeholder="#1042" />
                 <Button onClick={() => findOrder()} disabled={finding} title="Links the products, so the dashboard can check the refund in Shopify">{finding ? "Finding…" : "Find"}</Button>
               </div>
             </Field>

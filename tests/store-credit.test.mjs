@@ -37,12 +37,12 @@ async function gql(store, query, v) {
   return Object.fromEntries([...query.matchAll(/(c\d+): codeDiscountNodeByCode\(code: "([^"]+)"\)/g)].map(([, k, code]) => [k, shop.codes[code] ?? null]))
 }
 const who = { role: "cs" }
-let order, disputes
+let order, disputes, inShopify
 fake("@/lib/variant-images", { gql })
 fake("@/lib/auth-role", { getRole: async () => who.role })
 fake("@/lib/case-run", { casesNow: async () => null })
 fake("@/lib/refund-link", { findOrder: async () => { if (order instanceof Error) throw order; return order } })
-fake("@/lib/refund-control", { approvalFor: () => "not_needed", openDisputes: async () => disputes, openDisputesByNumber: async () => disputes })
+fake("@/lib/refund-control", { approvalFor: () => "not_needed", openDisputes: async () => disputes, openDisputesByNumber: async () => disputes, refundedInShopify: async () => { if (inShopify instanceof Error) throw inShopify; return inShopify } })
 fake("@/lib/whop", { whopAccounts: () => [] })
 
 const { makeCode, setCode, checkUsedCredits, codeKind, notStacking, combinesFor, newCode } = await import("../src/lib/store-credit.ts")
@@ -56,6 +56,7 @@ beforeEach(() => {
   who.role = "cs"
   order = { id: "9", name: "#1042", total: 32, currency: "EUR", email: "test@example.test", items: [] }
   disputes = []
+  inShopify = { total: 0, pending: 0 }
   db = fakeDb({ cs_store_credits: [], cs_refunds: [] })
   let id = 0
   db.defaults = { cs_store_credits: () => ({ id: ++id }) }
@@ -205,6 +206,31 @@ test("never above what the customer paid, refunds counted, except by the Owner",
   assert.equal((await call("POST", "", body({ amount: "12" }))).status, 200)
   who.role = "owner"
   assert.equal((await call("POST", "", body({ extra_credit: true }))).status, 200)
+})
+
+test("a refund that only Shopify knows counts too: the higher of the two, never both added up", async () => {
+  inShopify = { total: 15, pending: 5 }
+  const r = await call("POST", "", body())
+  assert.equal(r.status, 400)
+  assert.match(r.error, /at most EUR 12\.00.*Shopify already refunded €20\.00.*Only the Owner/)
+  db.tables.cs_refunds = [{ store: W, order_number: "#1042", amount: 20, approval_status: "not_needed" }] // the same refund, logged
+  assert.doesNotMatch((await call("POST", "", body())).error, /Shopify already/)
+  assert.equal(shop.asked.length, 0)
+  assert.equal((await call("POST", "", body({ amount: "12" }))).status, 200)
+  who.role = "owner"
+  assert.equal((await call("POST", "", body({ extra_credit: true }))).status, 200)
+})
+
+test("Shopify doesn't say what it refunded (no answer, login refused): nothing is made, also not for the Owner", async () => {
+  who.role = "owner"
+  for (const x of [null, new Error("token 401")]) {
+    inShopify = x
+    const r = await call("POST", "", body())
+    assert.equal(r.status, 503)
+    assert.match(r.error, /Could not check what Shopify already refunded on order #1042\. Nothing is saved/)
+  }
+  assert.equal(shop.asked.length, 0)
+  assert.equal(db.tables.cs_store_credits.length, 0)
 })
 
 test("what the order already got can't be read: nothing is made", async () => {
