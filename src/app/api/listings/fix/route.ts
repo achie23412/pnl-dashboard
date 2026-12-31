@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
     try {
       // Fetch current product to get the old title
       const getRes = await fetch(
-        `https://${cfg.domain}/admin/api/2024-01/products/${fix.productId}.json?fields=id,title`,
+        `https://${cfg.domain}/admin/api/2026-10/products/${fix.productId}.json?fields=id,title`,
         { headers: { "X-Shopify-Access-Token": token } }
       )
       if (!getRes.ok) {
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
 
       // Update the title
       const putRes = await fetch(
-        `https://${cfg.domain}/admin/api/2024-01/products/${fix.productId}.json`,
+        `https://${cfg.domain}/admin/api/2026-10/products/${fix.productId}.json`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },

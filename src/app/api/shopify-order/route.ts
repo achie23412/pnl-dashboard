@@ -23,8 +23,8 @@ export async function GET(req: Request) {
     if (!token) return NextResponse.json({ error: `No Shopify token for ${store}.` }, { status: 400 })
     const fields = "id,name,created_at,email,currency,total_price,financial_status,line_items,refunds,presentment_currency,total_price_set,fulfillment_status"
     const url = byId
-      ? `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&ids=${byId}&fields=${fields}`
-      : `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + raw)}&fields=${fields}`
+      ? `https://${cfg.domain}/admin/api/2026-10/orders.json?status=any&ids=${byId}&fields=${fields}`
+      : `https://${cfg.domain}/admin/api/2026-10/orders.json?status=any&name=${encodeURIComponent("#" + raw)}&fields=${fields}`
     const res = await fetch(
       url,
       { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(12000) },
