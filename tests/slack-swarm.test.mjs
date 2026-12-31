@@ -12,7 +12,7 @@ const fake = (name, own = {}) => {
 }
 const S = "Susan & Allen", WF = "Walsh & Farley", L = "LUMEGLASSES"
 const ANGEL = "U0CQCVDPWTW", CELINE = "U0BHKJW287N"
-let db, sent, n, orders, units, history, threads, cancelled, unitsFail
+let db, sent, n, orders, units, history, threads, cancelled, unitsFail, paused, postFails, noNames
 for (const m of ["refund-cancel", "refund-pnl", "case-more", "issue-size-chart", "case-costs", "usadrop-api", "slack-asks", "ai-read", "case-product-id", "stock-auto", "seventeen-track", "usadrop-agreed", "usadrop-invoice-prices",
   "usadrop-invoices", "usadrop-order-quotes", "usadrop-prices", "usadrop-quote-sheet", "shipgoods", "product-quotes", "shopify-sessions", "qc-trigger", "address-slack"]) fake(m)
 fake("price-slack", { priceUnits: async (strict) => { if (unitsFail && strict) throw new Error("units not read"); return units }, syncPriceSlack: async () => ({}) })
@@ -23,7 +23,9 @@ fake("usadrop-cogs", { usadropOrderCosts: async () => ({ orders: [], errors: [] 
 fake("usadrop-switch", { loadUsadropSwitch: async () => ({ [S]: { order: 51037 }, [WF]: { order: 1133 } }), isUsadropOrderNo: () => true, hasSwitched: (sw, s) => !!sw[s] })
 fake("slack-channels", { channelId: async (c) => c, TOPICS: ["open-orders"], channelName: (t, s) => (s === "usadrop" ? `usadrop-${t}` : t), supplierForOrder: () => "usadrop" })
 fake("commslayer", { commslayerTokens: () => [], conversationUrl: () => "https://x" })
-fake("coach-report", { slackPaused: async () => false, slackApi: async (m, b) => {
+fake("coach-report", { slackPaused: async () => paused, slackApi: async (m, b) => {
+  if (m === "chat.postMessage" && postFails) throw new Error("slack is down")
+  if (m === "users.info" && noNames) throw new Error("ratelimited")
   if (m === "chat.postMessage") { sent.push(b); return { ts: `${Math.floor(Date.now() / 1000)}.${String(++n).padStart(6, "0")}` } }
   if (m === "conversations.history") return { messages: history.filter((x) => x.channel === b.channel) }
   if (m === "conversations.replies") return { messages: [threads.root || { ts: b.ts, bot_id: "B" }, ...(threads[b.ts] || []).filter((r) => !b.oldest || Number(r.ts) > Number(b.oldest))] }
@@ -32,7 +34,7 @@ fake("coach-report", { slackPaused: async () => false, slackApi: async (m, b) =>
 } })
 const { perOrder, isAskList, askText, askLine } = await import("../src/lib/slack-words.ts")
 const { mayPost, openPromise, chaseLine } = await import("../src/lib/slack-nudge.ts")
-const { getCaseById, syncToSlack, patchCase, readThread } = await import("../src/lib/slack-cases.ts")
+const { getCaseById, syncToSlack, patchCase, readThread, tickDeadlines } = await import("../src/lib/slack-cases.ts")
 const { readSupplierChannels } = await import("../src/lib/slack-channel-read.ts")
 const { syncCostWeek, weekLines, loadCostWeek } = await import("../src/lib/cost-week.ts")
 const { runCasesQuick } = await import("../src/lib/case-run.ts")
@@ -42,7 +44,7 @@ const at = (t) => mock.timers.setTime(Date.parse(t))
 const T0 = "2027-01-04T02:30:00.000Z" // Monday 10:30 in China, 03:30 here
 mock.timers.enable({ apis: ["Date"], now: Date.parse(T0) })
 beforeEach(() => {
-  at(T0); sent = []; n = 0; orders = []; units = []; history = []; threads = {}; cancelled = []; unitsFail = false
+  at(T0); sent = []; n = 0; orders = []; units = []; history = []; threads = {}; cancelled = []; unitsFail = paused = postFails = noNames = false
   db = fakeDb({ slack_cases: [], sync_status: [], todos: [], cs_product_flags: [] })
   const from = db.from // the unique to-do key the claims rely on
   db.from = (t) => { const q = from(t); if (t !== "todos") return q; const insert = q.insert; q.insert = (v) => (db.tables.todos.some((r) => r.auto_key === v.auto_key) ? Promise.resolve({ data: null, error: { message: "duplicate key" } }) : insert(v)); return q }
@@ -230,4 +232,66 @@ test("an answer that Slack's own event handled already isn't handled again by th
   threads["8.1"] = [{ ts: `${Math.floor(Date.now() / 1000)}.000900`, user: CELINE, text: "ships tomorrow" }]
   await readThread(await getCaseById(c.id)); const once = row(c).history.length
   await readThread(old); assert.equal(row(c).history.length, once)
+})
+
+// ---- Found with the deliberate mistakes of 31 Dec 2026: each of these could break without a test noticing ----
+test("several orders in one text: words in front, other numbers, words under a number and one heading for all", () => {
+  const unclear = parts("cancelled #51195 today, #51086 ships tomorrow") // is 51195 cancelled, or does "today" belong to it?
+  assert.ok(Object.values(unclear).every((t) => t.startsWith("? ")))
+  assert.deepEqual(Object.keys(parts("#51195 costs 350 more, #51086 ships tomorrow")).sort(), ["51086", "51195"])
+  assert.deepEqual(parts("#51195\ncancelled\n#51086\nships tomorrow"), { 51195: "#51195\ncancelled", 51086: "#51086\nships tomorrow" })
+  assert.deepEqual(parts("These are cancelled:\n#51195\n#51086"), { 51195: "These are cancelled:\n#51195", 51086: "These are cancelled:\n#51086" })
+  assert.match(parts("cancelled #51195 the other #51086\n#51195 ok")[51195], /^\? /, "unclear once = unclear")
+})
+test("a price request never goes out by itself, only when the owner sends that one", async () => {
+  const c = cost("Wool Coat", WF, "high", { "We pay": "$41.00", Needs: "$34.00 or less" })
+  await syncToSlack(await getCaseById(c.id)); await syncToSlack(await getCaseById(c.id), true)
+  assert.deepEqual([sent.length, row(c).ts], [0, null])
+  const one = cost("Test Boots", S, "high", { "We pay": "$30.00" }, { data: { single: true } })
+  at("2027-01-04T18:00:00Z"); await syncToSlack(await getCaseById(one.id)); assert.equal(sent.length, 0, "by itself it waits for their morning")
+  await syncToSlack(await getCaseById(one.id), true); assert.equal(sent.length, 1, "the owner's own click goes at once")
+})
+test("the list waits while Slack is paused, comes the next run when Slack was down, and leaves out what they answered", async () => {
+  const c = shelf(); row(c.coat).status = "waiting_keano"
+  paused = true; assert.deepEqual((await syncCostWeek()).posted, [])
+  paused = false; postFails = true; assert.equal((await syncCostWeek()).errors.length, 2)
+  postFails = false; assert.equal((await syncCostWeek()).posted.length, 2)
+  assert.ok(!sent.some((p) => p.text.includes("Wool Coat")), "they answered that one: it waits for us")
+})
+test("only the list itself is posted: older lines of a product don't follow in its thread", async () => {
+  shelf(); assert.deepEqual((await quick()).filter((p) => p.thread_ts), [])
+})
+test("sales are found by the product's number when its name has changed since", () => {
+  const c = kase({ kind: "price", store: S, product: "Old Name", title: "Old Name (Susan & Allen) — Price request", fields: f({ "We pay now": "$20.00" }), data: { product_id: "77" } })
+  assert.equal(weekLines([c], [{ store: S, title: "New Name", product_id: "77", qty: 12 }])[0]?.line.sold, 12)
+})
+test("in the list's thread only the supplier's own words count, and an accepted price gets no line back", async () => {
+  const c = shelf(); await quick()
+  const ts = (await loadCostWeek("usadrop")).current.ts
+  at("2027-01-05T03:00:00Z")
+  const say = (user, text, i) => ({ ts: `${Math.floor(Date.now() / 1000) + i}.000300`, user, text })
+  threads[ts] = [say(ANGEL, "1. 20.00", 0)]
+  await quick(); assert.ok(!row(c.gilet).history.some((h) => /weekly list/.test(h.text)), "our own note is no answer")
+  noNames = true; threads[ts].push(say("U0NEWPERSON", "2. 33.00", 1))
+  await quick(); assert.ok(!row(c.coat).history.some((h) => /weekly list/.test(h.text)), "Slack didn't say who this is")
+  noNames = false; await quick(); assert.ok(row(c.coat).history.some((h) => /weekly list, line 2\): 33\.00/.test(h.text)), "read the next time")
+  threads[ts].push(say(CELINE, "Hello friend\n1. ok, 34.10 from today", 2))
+  assert.deepEqual([(await quick()).length, (await quick()).length], [0, 0])
+  assert.ok(row(c.gilet).history.some((h) => /line 1\): ok, 34\.10/.test(h.text)))
+  assert.deepEqual((await loadCostWeek("usadrop")).current.loose || [], [], "a hello above the answers is no to-do")
+})
+test("a promise: ours is none, their emoji keeps it, and \"check and resend\" is something to do", () => {
+  const p = (h) => openPromise(h, "USAdrop", (t) => /will/.test(t), () => null)
+  assert.equal(p([said("we will ask the customer", "2027-01-01T00:00:00Z", "team")]), null)
+  assert.ok(p([said("will ship", "2027-01-01T00:00:00Z"), { at: "2027-01-02T00:00:00Z", by: "USAdrop", text: "USAdrop put 👀 on it: working on it" }]))
+  assert.match(chaseLine({ at: "2027-01-01T00:00:00Z", said: "will check and resend it" }, "bad_item"), /Is it done\?/)
+})
+test("the 3 days count from the last word, and an order that waits for its quote isn't chased", async () => {
+  promise("will credit it", { history: [said("will credit it", "2026-12-20T02:00:00.000Z"), { at: "2027-01-03T02:00:00.000Z", by: "team", text: "team: thanks!" }] })
+  promise("will ship it tomorrow", { kind: "not_shipped", data: { wait_quote: true } })
+  assert.deepEqual(await lines(), [])
+})
+test("a question that wasn't asked yet has no deadline", async () => {
+  const c = kase({ kind: "sizing", title: "Test Coat — Sizing question", opened_at: "2026-12-20T02:00:00.000Z" })
+  await tickDeadlines(await getCaseById(c.id), []); assert.deepEqual([row(c).overdue, row(c).reminders, row(c).status], [false, 0, "waiting_supplier"])
 })

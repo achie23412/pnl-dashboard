@@ -151,4 +151,7 @@ test("an unclear out-of-stock answer is a to-do; a new answer or the next weekly
   assert.match(late("stock", "a").title, /hasn't answered the stock question for Test Coat, Dark Green in 4 days/)
   assert.notEqual(late("stock", "a").key, late("stock", "b").key)
   assert.equal(late("qc", "a").key, late("qc", "b").key) // the other kinds keep their ticks
+  // Lower prices come back on the weekly list, so they are no to-do; about an order the message is ready to copy (31 Dec 2026)
+  assert.deepEqual([late("price"), late("cost")], [undefined, undefined])
+  assert.deepEqual([late("not_shipped").href, late("qc").href], ["/slack-overview", "/supplier-chats"])
 })

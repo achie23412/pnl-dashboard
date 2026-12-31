@@ -182,6 +182,9 @@ test("a quality check with a promise stays open until the bot asked about it onc
   at("2026-12-29T03:00:00.000Z"); await quick(); await quick()
   assert.deepEqual([row(open.id).status, row(shut.id).status], ["unverified", "unverified"], "asked, still nothing: closed for good")
   assert.deepEqual(await quick(), [])
+  const again = qc("Napoli", "We will provide it", { status: "unverified", closed_at: "2026-12-29T01:00:00.000Z" })
+  row(again.id).data.chased = "2026-12-28T03:00:00.000Z"
+  await quick(); assert.equal(row(again.id).status, "unverified", "asked once already: it stays closed")
 })
 
 test("the suppliers' own words of 24 Dec, and no empty lines in a message", () => {
