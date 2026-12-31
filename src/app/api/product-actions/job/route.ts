@@ -11,6 +11,7 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { applyOne, type ApplyItem } from "@/lib/apply-items"
 import { runQueue } from "@/lib/apply-queue"
+import { excluder } from "@/lib/exclude-apply"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -78,9 +79,13 @@ export async function PUT(req: NextRequest) {
   const store = req.nextUrl.searchParams.get("store") || ""
   const t0 = Date.now()
   const ctx = { origin: req.nextUrl.origin, auth: { authorization: `Bearer ${secret}` } }
+  // Exclusions in Google Ads: all that this job still has to do, in one request
+  const exclude = excluder()
+  let now: Job | null = null
+  const open = () => (now?.items || []).filter((x) => now!.queued.includes(x.id))
   const { job, error } = await runQueue<ApplyItem, Job>({
-    load: () => load(store), save,
-    apply: (it) => applyOne(ctx, it),
+    load: async () => (now = await load(store)), save,
+    apply: (it) => (it.kind === "exclude" ? exclude(it, open()) : applyOne(ctx, it)),
     room: (it) => { const left = BUDGET_MS - (Date.now() - t0); return left > 0 && !(it.kind === "duplicate" && left < SLOW_MS) },
     // Fresh store data on the next load, so an applied fix doesn't show up again as "To apply"
     done: () => revalidateTag("listings"),

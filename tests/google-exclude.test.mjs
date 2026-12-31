@@ -236,3 +236,56 @@ test("the button's request: owner only, a Google store, real Item IDs, at most 2
   assert.deepEqual(body.done, [ID(1)])
   globalThis.__cookies = {}
 })
+
+// ---- Product Actions: the same list, applied by the Approve and apply job (owner, 31 Dec 2026) ----
+const shopify = (names = {}) => (_url, body) => json({ data: { nodes: body.variables.ids.map((id) => { const n = id.split("/").pop(); return id.includes("/Product/") ? { legacyResourceId: n, status: "ACTIVE", variantsCount: { count: 3 } } : { legacyResourceId: n, title: names[n] || "Default Title" } }) } })
+const waste = (n, over = {}) => ({ ...row(n), spend30: 10 + n, clicks30: n, conv30: 0, value30: 0, reason: `CPC €${n}.00`, ...over })
+const listOf = async () => (await (await load("app/api/google-scaling/route.ts")).GET(new Request("https://dash.test/api/google-scaling?list=exclude"))).json()
+const saved = (s, hours = 1) => [{ key: "google-scaling-last-good-v2", ran_at: new Date(Date.now() - hours * 3600e3).toISOString(), ok: true, result: { today: "2026-12-31", thresholds: { excludeSpend: 23.59, cpcMax: 1.42, cpcMinSpend: 4.72 }, stores: [{ today: "2026-12-31", ...s }] } }]
+const running = { name: "PMax", dayN: 20 }
+
+test("the list for Product Actions: per product, with the store's own size names, without what is excluded already", async () => {
+  const g = fakeGoogle({ tree: [node(1, "SUBDIVISION"), node(2, "UNIT_INCLUDED", 1), node(3, "UNIT_EXCLUDED", 1, ID(2).toLowerCase())] })
+  const second = waste(1, { itemId: "shopify_US_91_12", spend30: 6 })
+  world(g, { tables: { sync_status: saved(store({ main: running, exclude: [waste(1), waste(2), second] })) }, shop: shopify({ 11: "M / Navy", 12: "L / Navy" }) })
+  const r = await listOf()
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.items.map((x) => [x.store, x.product_id, x.title, x.items.map((i) => [i.id, i.name, i.spend, i.rule])]), [["Susan & Allen", "91", "Coat 1", [[ID(1), "M / Navy", 11, "cpc"], ["shopify_US_91_12", "L / Navy", 6, "cpc"]]]])
+})
+
+test("no list on old or missing numbers; older than 3 hours is fine and never makes the page wait for a new build", async () => {
+  const g = fakeGoogle({ tree: [node(1, "UNIT_INCLUDED")] })
+  const tables = (h) => ({ tables: { sync_status: saved(store({ main: running, exclude: [waste(1)] }), h) }, shop: shopify() })
+  world(g, tables(20))
+  assert.equal((await listOf()).items.length, 1)
+  assert.equal((await listOf()).items[0].items[0].name, null) // one size only: Shopify's "Default Title" is no name
+  world(g, tables(25))
+  assert.deepEqual([(await listOf()).items.length, /waiting for new ones/.test((await listOf()).errors[0])], [0, true])
+  world(g, { shop: shopify() })
+  assert.match((await listOf()).errors[0], /no numbers yet/)
+})
+
+test("the job sends a store's exclusions to Google once and gives every product its own answer", async () => {
+  const g = fakeGoogle({ tree: [node(1, "UNIT_INCLUDED")] })
+  const it = (n, over = {}) => ({ id: `exclude|${n}`, kind: "exclude", store: "Susan & Allen", product: `Coat ${n}`, product_ids: [`9${n}`], item_ids: [ID(n)], ...over })
+  const items = [it(1), it(2), it(3, { item_ids: [ID(4)] })] // the last one's Item ID is of another product
+  const w = world(g, { tables: { sync_status: [{ key: "apply-run:Susan & Allen", result: { store: "Susan & Allen", total: 3, ok: 0, failed: 0, busy: [], queued: items.map((x) => x.id), results: {}, finished: false, updated_at: new Date().toISOString(), items, server: true } }] } })
+  process.env.CRON_SECRET = "cron"
+  const { PUT } = await load("app/api/product-actions/job/route.ts")
+  const req = new Request("https://dash.test/api/product-actions/job?store=Susan%20%26%20Allen", { method: "PUT", headers: { authorization: "Bearer cron" } })
+  Object.defineProperty(req, "nextUrl", { value: new URL(req.url) })
+  assert.equal((await PUT(req)).status, 200)
+  const job = w.tables.sync_status.find((r) => r.key === "apply-run:Susan & Allen").result
+  assert.deepEqual([job.ok, job.failed, job.finished], [2, 1, true])
+  assert.equal(job.results["exclude|1"].msg, "1 size excluded in Google Ads")
+  assert.match(job.results["exclude|3"].msg, /no Item ID/)
+  assert.deepEqual(excluded(g), [ID(1).toLowerCase(), ID(2).toLowerCase()])
+  assert.deepEqual(g.asked, ["read", "read", "check", "change", "read"])
+  // On the page under "Applied today", also after a refresh; the one that failed isn't
+  process.env.ROLE_SECRET = "test-secret"
+  const { createSession } = await load("lib/session.ts")
+  globalThis.__cookies = { pnl_session: await createSession("owner") }
+  const shown = await (await (await load("app/api/product-actions/run/route.ts")).GET()).json()
+  assert.deepEqual(shown.drafts["Susan & Allen"].map((r) => [r.product_id, r.kind, r.new_value]), [["91", "exclude", null], ["92", "exclude", null]])
+  globalThis.__cookies = {}
+})

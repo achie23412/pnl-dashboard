@@ -1,4 +1,5 @@
 import type { SizeOutInput } from "./insights"
+import type { ExcludeInput } from "./scaling-marks"
 import type { SizeFix } from "@/lib/size-format"
 import type { SizeTodo } from "@/lib/size-todo"
 // Product Alerts: turns Product Performance data (30 / 14 / 7 days and the 7
@@ -117,12 +118,14 @@ export interface Alert {
   // Why = why[0], Numbers = the rest of why, How = fix (price and ladder cards)
   change?: string
   optional?: boolean // in the list, never in a batch by itself
+  source?: string // where the numbers come from and when they were read; its numbers are then shown one per line
   label?: string // what the fix does, when its kind's own label (ACTION_LABEL) says too little
 }
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline" | "draft_price" | "product_type"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline" | "draft_price" | "product_type" | "exclude"
+  item_ids?: string[] // "exclude": the Item IDs that get no ads any more in Google Ads
   product_type?: string; old_type?: string // "product_type": the new type (from the title) and the one it replaces ("" = none)
   job_id?: number // "draft_price": the listing on Product Launch behind the draft
   // "stock_offline": what the supplier says is out of stock (supplier-stock.ts): a colour in every size, or one variant.
@@ -737,6 +740,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
+  if (k === "exclude") return 5.4 // the same reason as the next one, without a feed change (31 Dec 2026)
   if (k === "size_out") return 5.5 // after drafts and price ladders, before plain price changes: it only stops ad spend (21 Dec 2026)
   if (k === "variants") return 7
   if (k === "draft_price") return 6.5 // not for sale yet, so after the prices of live products (23 Dec 2026)
@@ -749,15 +753,19 @@ export const batchTier = (a: Alert): number => {
   if (k === "duplicate") return 8
   return 6
 }
-export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate" && actionOf(a) !== "draft_price"
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate" && !NO_PLACE.has(actionOf(a))
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "draft_price" | "ptype" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "exclude" | "draft_price" | "ptype" | "watch"
+// Not in the Google feed, so they take no place in the store's 15%: size chart labels (on the product page), the price of a
+// draft, and an exclusion (a setting in Google Ads)
+export const NO_PLACE: ReadonlySet<ActionKind> = new Set<ActionKind>(["chart", "draft_price", "exclude"])
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("stock|") ? "stock"
   : a.id.startsWith("draft-price|") ? "draft_price"
   : a.id.startsWith("size-out|") ? "size_out"
+  : a.id.startsWith("exclude|") ? "exclude"
   : a.id.startsWith("ptype|") ? "ptype"
   : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
@@ -769,7 +777,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Out of stock", size_out: "Take size offline", draft_price: "Draft price", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Out of stock", size_out: "Take size offline", exclude: "Exclude from ads", draft_price: "Draft price", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -1042,7 +1050,7 @@ export function backLiveAlerts(
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, draft_price: 0.4, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, ptype: 4.7, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, draft_price: 0.4, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, exclude: 3.4, size_out: 3.5, sizes: 4, chart: 4.5, ptype: 4.7, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -1054,7 +1062,7 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   const rank = (x: Alert) => (exactRaiseOnMixed(x) ? 1.4 : actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : x.rule === RIGHT_NUMBER && !x.optional ? 1.6 : order[actionOf(x)])
   const best = new Map<string, Alert>()
   for (const a of open) {
-    if (actionOf(a) === "duplicate") continue // a copy is a new product: it never clashes with a change to the original
+    if (actionOf(a) === "duplicate" || actionOf(a) === "exclude") continue // a copy is a new product: it never clashes with a change to the original
     for (const k of [pk(a), pkTitle(a)]) {
       const b = best.get(k)
       // Same kind: a price suggestion (exact new price, can be applied in one go) beats a plain "raise 10%" alert
@@ -1065,6 +1073,15 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   const covered = new Map<string, string>()
   const keep = open.filter((a) => {
     if (actionOf(a) === "duplicate") return true
+    // Excluding happens in Google Ads, next to a price or listing fix in Shopify. Only a fix that ends the ads itself covers
+    // it: the draft of the product, or these same sizes going offline
+    if (actionOf(a) === "exclude") {
+      const sizes = (a.apply?.item_ids || []).map((x) => x.split("_").pop() || "")
+      const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && actionOf(b) === "draft")
+        || open.find((b) => actionOf(b) === "size_out" && pk(b) === pk(a) && sizes.every((v) => b.apply?.stock?.variant_ids?.map(String).includes(v)))
+      if (winner) covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`)
+      return !winner
+    }
     // Same product twice (e.g. a "ROAS is falling" raise and a price suggestion): the higher-ranked one stays
     const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && (rank(b) < rank(a) || (rank(b) === rank(a) && (b.apply ? 0 : 1) <= (a.apply ? 0 : 1))))
     if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
@@ -1100,7 +1117,7 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     // stores"; replaces "fill the room left" of 18 Dec). Size format renames the variants, which Google reads, so it
     // is a feed change like the others.
     // The price of a draft isn't in the feed either (23 Dec 2026)
-    if (kind === "chart" || kind === "draft_price") { out.set(a.id, "today"); continue }
+    if (NO_PLACE.has(kind)) { out.set(a.id, "today"); continue }
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
@@ -1137,7 +1154,7 @@ export function roomNow(room: Record<string, Room | undefined>, changed: Record<
 
 // How full a store's day is: places taken by fixes, places kept for new products, and what is still free
 export function batchPlaces(today: Alert[], left: number, keep: number, changed: (a: Alert) => boolean): { fixes: number; launches: number; free: number } {
-  const fixes = today.filter((a) => !["chart", "draft_price", "watch"].includes(actionOf(a)) && (actionOf(a) === "duplicate" || !changed(a))).length
+  const fixes = today.filter((a) => !NO_PLACE.has(actionOf(a)) && actionOf(a) !== "watch" && (actionOf(a) === "duplicate" || !changed(a))).length
   const launches = Math.min(keep, Math.max(0, left - fixes))
   return { fixes, launches, free: Math.max(0, left - fixes - launches) }
 }
@@ -1243,6 +1260,62 @@ export function sizeOutAlerts(list: SizeOutInput[]): Alert[] {
       change: s.all ? "Draft the product: no size on sale earns its ad spend back" : `${names.join(", ")} show${names.length === 1 ? "s" : ""} sold out, the rest stays on sale`,
       numbers: { spend30: spend, revenue30: 0, units30: 0, beRoas: null },
       apply: { kind: "stock_offline" as const, rule: "Drafting SOP: size or colour", stock: { scope: "variant" as const, option: null, value: names.join(", "), all: s.all, variant_ids: s.variants.map((v) => v.id), reason: `Drafting SOP size check: ${names.join(", ")} (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live)` } },
+    } satisfies Alert
+  })
+}
+
+// The Exclude list of Google Ads Scaling (SOP 5) in Product Actions (owner, 31 Dec 2026). One line per product; Approve and
+// apply excludes exactly these sizes in Google Ads, the product stays for sale. The SOP spares what "is selling
+// profitably" and says to cross-check in Shopify: a product whose sales in Shopify reach the target ROAS as a whole is
+// listed under Optional, so it is never ticked by itself. The same when that check can't be made: "only act based on data".
+// Every line says which rule, the numbers of each size, and where and when they were read ("show exact why and where it
+// came from"). sales = the days of d30, the whole product's numbers.
+export function excludeAlerts(list: ExcludeInput[], d30: WindowProduct[], stores: { store: string; currency: string }[], sales: { from: string; to: string }): Alert[] {
+  const byId = new Map(d30.flatMap((p) => p.product_ids.map((id) => [`${p.store}|${id}`, p] as const)))
+  const eur = (n: number) => `€${n.toFixed(2)}`
+  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+  const day = (iso: string, time = false) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam", ...(time ? { hour: "2-digit", minute: "2-digit" } : {}) })
+  return list.map((e) => {
+    const p = byId.get(`${e.store}|${e.product_id}`), l = e.limits
+    const roas = p ? p.roas ?? (p.ad_spend ? p.sales_revenue / p.ad_spend : null) : null
+    const unread = !p || (p.units_sold > 0 && roas == null)
+    const sells = !unread && p.units_sold > 0 && roas != null && roas >= l.profit
+    const n = e.items.length, sizes = many(n, "size")
+    const sum = (f: (x: ExcludeInput["items"][number]) => number) => e.items.reduce((t, x) => t + f(x), 0)
+    const spend = sum((x) => x.spend), value = sum((x) => x.value), clicks = sum((x) => x.clicks)
+    const names = e.items.map((x) => x.name || x.id)
+    const cur = stores.find((s) => s.store === e.store)?.currency || ""
+    const RULE = {
+      cpc: `a click costs more than ${eur(l.cpc)} ($1.50) after ${eur(l.cpcSpend)} ($5) spent, and ROAS is under ${l.profit}`,
+      roas: `${eur(l.spend)} ($25) or more spent, and ROAS is under ${l.roas}`,
+      sales: `${eur(l.spend)} ($25) or more spent, and the product had no sale in Shopify`,
+    }
+    const back = value > 0 ? `ROAS ${(value / spend).toFixed(2)}` : "0 sales"
+    return {
+      id: `exclude|${e.store}|${e.product_id}|${n}|${e.items.map((x) => x.id.split("_").pop()).sort().join(",")}`,
+      severity: sells || unread ? "info" : "warning",
+      store: e.store,
+      product: p?.product_name || e.title,
+      product_ids: [e.product_id],
+      rule: "Google Ads SOP 5",
+      label: `Exclude ${sizes} · €${Math.round(spend)} on ${many(clicks, "click")}, ${back}`,
+      issue: `${sizes} waste${n === 1 ? "s" : ""} ad spend: ${eur(spend)} on ${many(clicks, "click")}, ${back}${sells ? `, but the product sells well (ROAS ${x(roas)})` : ""}`,
+      change: `Google Ads stops showing ${names.slice(0, 6).join(", ")}${n > 6 ? ` and ${n - 6} more` : ""}. The product stays live and for sale in every size.`,
+      why: [
+        `Google Ads SOP 5: ${(["roas", "cpc", "sales"] as const).filter((r) => e.items.some((x) => x.rule === r)).map((r) => RULE[r]).join("; or ")}.`,
+        ...e.items.map((x, i) => `${names[i]}: ${eur(x.spend)} on ${many(x.clicks, "click")}${x.clicks ? ` = ${eur(x.spend / x.clicks)} a click` : ""}, ${x.value > 0 ? `${many(x.sales, "sale")} worth ${eur(x.value)}, ROAS ${(x.value / x.spend).toFixed(2)}` : "0 sales"}`),
+        !p ? "Whole product: its sales weren't found"
+          : `Whole product: ${p.units_sold} sold in Shopify for ${money(p.sales_revenue, cur)}${p.ad_spend != null ? ` on ${money(p.ad_spend, cur)} ad spend` : ""}, ROAS ${roas != null ? roas.toFixed(2) : "not known"} (the SOP spares it from ${l.profit})`,
+      ],
+      source: `Sizes: Google Ads of this store, ${day(e.from)} to ${day(e.to)}, read ${day(e.read_at, true)}. Whole product: Shopify orders and Google ad spend, ${day(sales.from)} to ${day(sales.to)}.`,
+      action: { href: "/google-scaling", label: "See it in Google Ads Scaling →" },
+      fix: "Tick it and click the store's Approve and apply. Read back from Google Ads. Uses nothing of today's 15%.",
+      caveat: sells ? `Not ticked by itself: the whole product earns ${x(roas)}, and the SOP spares it from ${l.profit}.`
+        : unread ? "Not ticked by itself: the sales of the whole product couldn't be checked."
+        : "The SOP excludes every 2 days, because Google's sales come in late. To undo it: remove the exclusion in Google Ads.",
+      ...(sells || unread ? { optional: true } : {}),
+      numbers: { spend30: Math.round(spend), revenue30: 0, units30: 0, beRoas: null },
+      apply: { kind: "exclude" as const, rule: "Google Ads SOP 5", item_ids: e.items.map((x) => x.id) },
     } satisfies Alert
   })
 }

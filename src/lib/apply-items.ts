@@ -8,6 +8,7 @@
 //  - recheck: Google couldn't open the product page (landing_page_error): check every flagged variant's page live,
 //             then send the product to Google again (tag added and removed in Shopify, which the feed app syncs)
 //  - draft_price: a draft gets the price of USAdrop's quote; it stays a draft, so no feed change (owner, 23 Dec 2026)
+//  - exclude: these sizes get no ads any more in Google Ads, the product stays for sale; no feed change (owner, 31 Dec 2026)
 //  - product_type: a missing or copied product type → the type the title says (lib/product-type.ts); 1 feed change
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
@@ -19,6 +20,7 @@ import { findProductIds, setPriceLogged, applyLadderStep } from "@/lib/product-a
 import { copyAddsMargin, priceWait, WAIT_DAYS, type Who } from "@/lib/product-match"
 import { copyMadeOn, laddersOf, priceMoves, weekAgo } from "@/lib/product-match-server"
 import { feedOutcome, unsureSizes } from "@/lib/apply-queue"
+import { excluder } from "@/lib/exclude-apply"
 import { stepAsked } from "@/lib/price-ladder-check"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
@@ -104,6 +106,7 @@ async function draftPrice(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResult> {
 
 export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResult> {
   if (it.kind === "draft_price") return draftPrice(ctx, it)
+  if (it.kind === "exclude") return excluder()(it) // the job does a whole store at once
   if (it.kind === "duplicate") {
     if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
     const ids0 = await findProductIds(it.store, it.product, [])

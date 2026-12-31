@@ -28,7 +28,7 @@ export async function GET() {
   ])
   const now = Date.now()
   const active: RunState[] = []
-  // Prices set on drafts today: no feed change, so not in feed_changes; from the job's own results, read back from Shopify
+  // Prices set on drafts and exclusions in Google Ads today: no feed change, so not in feed_changes; from the job's own results, read back
   const drafts: Record<string, ChangedRow[]> = {}
   for (const r of runs.data || []) {
     const s = r.result as RunState | null
@@ -38,8 +38,8 @@ export async function GET() {
     // whose changes aren't in feed_changes); the item payloads stay on the server
     if (s.finished && amsterdamDay(new Date(s.updated_at)) !== amsterdamDay()) continue
     const { items, ...rest } = s as RunState & { items?: ApplyItem[] }
-    for (const it of items || []) if (it.kind === "draft_price" && s.results?.[it.id]?.ok && amsterdamDay(new Date(s.updated_at)) === amsterdamDay()) {
-      (drafts[it.store] ||= []).push({ product_id: it.product_ids[0], title: it.product, kind: it.kind, old_value: null, new_value: Number(it.new_price).toFixed(2), reason: s.results[it.id].msg, applied_at: s.updated_at, by: null })
+    for (const it of items || []) if ((it.kind === "draft_price" || it.kind === "exclude") && s.results?.[it.id]?.ok && amsterdamDay(new Date(s.updated_at)) === amsterdamDay()) {
+      (drafts[it.store] ||= []).push({ product_id: it.product_ids[0], title: it.product, kind: it.kind, old_value: null, new_value: it.kind === "exclude" ? null : Number(it.new_price).toFixed(2), reason: s.results[it.id].msg, applied_at: s.updated_at, by: null })
     }
     active.push({ ...rest, stale: !s.finished && age > STALE_MS })
   }

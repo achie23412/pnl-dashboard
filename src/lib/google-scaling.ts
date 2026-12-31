@@ -42,17 +42,17 @@ import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
 import { unitsIn30Days, type StatsRead } from "./product-stats"
-import { excludeAction, NOTHING_TODAY } from "./scaling-marks"
+import { EXCLUDE_ROAS, excludeAction, LEARNING_DAYS, NOTHING_TODAY, TARGET_ROAS } from "./scaling-marks"
 import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
-  targetRoas: 2.5,
-  excludeRoas: 1.8,
+  targetRoas: TARGET_ROAS,
+  excludeRoas: EXCLUDE_ROAS,
   optimiseRoas: 2.2,
   excludeSpendUsd: 25,
   cpcMaxUsd: 1.5,
   cpcMinSpendUsd: 5,
-  learningDays: 4,
+  learningDays: LEARNING_DAYS,
   testDays: 2,
   minStreak: 2,
   safeStreak: 3,
@@ -86,6 +86,7 @@ export interface ProductRow {
   image?: string | null
   status?: string | null // of the whole product: active, draft, archived, deleted
   variants?: number | null // how many sizes and colours the product has
+  variant?: string | null // this size and colour as the store names it
 }
 // Calendar day in a timezone (the store's own day, same as daily_revenue / daily_spend)
 const dayInTz = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())

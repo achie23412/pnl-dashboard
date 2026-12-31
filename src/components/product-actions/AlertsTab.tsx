@@ -24,7 +24,8 @@ import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
 import { isRecrawl, isStockChange, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import type { SizeOutInput } from "@/lib/insights"
-import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import type { ExcludeInput } from "@/lib/scaling-marks"
+import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, excludeAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -183,7 +184,7 @@ export function AlertsTab() {
   // The product is in today's count already: another fix on it takes no extra place
   const countedToday = (a: Alert) => !!changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (!!a.product && !!changedToday.get(`${a.store}|${a.product.toLowerCase()}`))
   // The price of a draft: that it was put to draft today doesn't make its price right (23 Dec 2026)
-  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" ? undefined : actionOf(a) === "ptype" ? typeChangedToday(a) : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : otherChange(a)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" || actionOf(a) === "exclude" ? undefined : actionOf(a) === "ptype" ? typeChangedToday(a) : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : otherChange(a)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
@@ -291,7 +292,7 @@ export function AlertsTab() {
   const summary = (items: Alert[]) => Array.from(new Set(items.map((a) => a.store))).map((st) => {
     const xs = items.filter((a) => a.store === st)
     const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-    return `${storeLabel(st)}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
+    return `${storeLabel(st)}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("exclude") && `${k("exclude")} product${k("exclude") === 1 ? "" : "s"} with sizes excluded in Google Ads (stays for sale)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
   }).join("\n")
   // One store (its Approve and apply button) or every ticked fix in every store (the button above the stores)
   const approveAndApply = async (list: Alert[], resume = false) => {
@@ -300,7 +301,7 @@ export function AlertsTab() {
     const stores = Array.from(new Set(items.map((a) => a.store)))
     const msg = resume
       ? `Continue the ${items.length} fix${items.length === 1 ? "" : "es"} that were not confirmed?\n\n${summary(items)}\n\nFixes that did go through are set again to the same value, so nothing changes twice.`
-      : `Apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${summary(items)}\n\nRuns on the server: you can refresh or close this page, it keeps going. Stores run side by side. Prices change on every variant (compare-at moves with the price: same % off, max 70% off); drafts go offline; duplicates are made as new drafts. Google stores stay within the 15% feed target.`
+      : `Apply ${items.length} fix${items.length === 1 ? "" : "es"} now?\n\n${summary(items)}\n\nRuns on the server: you can refresh or close this page, it keeps going. Stores run side by side. Prices change on every variant (compare-at moves with the price: same % off, max 70% off); drafts go offline; duplicates are made as new drafts. Google stores stay within the 15% feed target.`
     if (!window.confirm(msg)) return
     if (!resume && !window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in ${stores.length} store${stores.length === 1 ? "" : "s"} right away.`)) return
     for (const st of stores) await startJob(st, items.filter((a) => a.store === st))
@@ -354,8 +355,11 @@ export function AlertsTab() {
     // Drafts whose price doesn't fit USAdrop's quote, as on Ready for Quotation (owner, 23 Dec 2026)
     const draftRead = fetch("/api/product-actions/draft-prices", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
       .then((j: { items?: DraftPriceInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as DraftPriceInput[], errors: [String(e)] }))
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, sizeRead, draftRead])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, sized, draftPrices]) => {
+    // What Google Ads Scaling says to exclude (SOP 5; owner, 31 Dec 2026)
+    const excludeRead = fetch("/api/google-scaling?list=exclude", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
+      .then((j: { items?: ExcludeInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as ExcludeInput[], errors: [String(e)] }))
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, sizeRead, draftRead, excludeRead])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, sized, draftPrices, excl]) => {
         const ch = chRead || []
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -400,7 +404,7 @@ export function AlertsTab() {
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store)))])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store))), ...excludeAlerts(excl.items.filter((x) => !incomplete.has(x.store)), d30.products, d30.stores, { from: day(29), to: day(0) })])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         const liveIds = new Set(li.map((l) => `${l.store}|${l.id}`))
@@ -412,7 +416,7 @@ export function AlertsTab() {
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         // Stores without price advice now (ad spend not read); incomplete sales have their own line
         const noPrices = (pr.not_ready || []).filter((s) => !incomplete.has(s)).map((s) => `prices of ${storeLabel(s)}`)
-        setWarnings([...notLoaded([...parts.failed, ...noPrices]), ...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...sized.errors.slice(0, 2).map((e) => `Size check (Insights): ${e}`), ...draftPrices.errors.slice(0, 2).map((e) => `Prices of drafts: ${e}`)])
+        setWarnings([...notLoaded([...parts.failed, ...noPrices]), ...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...sized.errors.slice(0, 2).map((e) => `Size check (Insights): ${e}`), ...draftPrices.errors.slice(0, 2).map((e) => `Prices of drafts: ${e}`), ...excl.errors.slice(0, 2).map((e) => `Exclude list (Google Ads): ${e}`)])
         setError(null)
       })
       .catch((e: unknown) => {
@@ -455,6 +459,7 @@ export function AlertsTab() {
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
       // A size the SOP takes out ranks by the ad spend it lost since live (owner, 21 Dec 2026)
       : kind === "size_out" ? { eur: a.numbers?.spend30 ?? 0, score: a.numbers?.spend30 ?? 0, reasons: [`€${a.numbers?.spend30 ?? 0} ad spend since live on these sizes, ROAS under 0.7`], trend: null }
+      : kind === "exclude" ? { eur: a.numbers?.spend30 ?? 0, score: a.numbers?.spend30 ?? 0, reasons: [`€${a.numbers?.spend30 ?? 0} ad spend in 30 days on these sizes`], trend: null }
       // Variant fixes rank by the product's real 30-day sales, then ad spend: the most-bought and most-clicked products
       // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
       // Size format fixes the same way: best sellers first (owner, 15 Dec 2026)
@@ -543,7 +548,7 @@ export function AlertsTab() {
       <HeroCard ring={batchDone + batchLeft ? batchDone / (batchDone + batchLeft) : 0} done={!loading && batchLeft === 0 && batchDone > 0}
         title="Today's batch = the fixes that fit in today's 15% feed room, all stores, always filled up to the max. What doesn't fit is the next batch. The ring fills as they are applied in Shopify."
         kicker="Today's batch · all stores" value={loading ? "…" : String(batchLeft)} label={`fix${batchLeft === 1 ? "" : "es"} left to do`}
-        note={loading ? undefined : `${batchDone} applied in Shopify today · fits in today's 15%`}
+        note={loading ? undefined : `${batchDone} applied today · fits in today's 15%`}
         tiles={[
           // Numbers only (owner, 17 Dec 2026): severity and store are filtered in the filter row, Done opens at the
           // bottom of the list, the Numbers tab is in the tab bar
@@ -605,14 +610,15 @@ export function AlertsTab() {
               const todo = [...autoA, ...handA]
               const chartsToday = todo.filter((a) => actionOf(a) === "chart").length
               const draftsToday = todo.filter((a) => actionOf(a) === "draft_price").length
+              const exclToday = todo.filter((a) => actionOf(a) === "exclude").length
               const dupToday = todo.filter((a) => actionOf(a) === "duplicate").length
               // Can be ticked, never selected by itself (owner, 19 Dec 2026: sizes only one competitor store was checked for)
               const optional = open.filter((a) => a.store === store && a.optional && applyOf(a))
               const r = roomToday[store]
               // Places of today's 15%: taken by these fixes, kept for new products that can still go live today, free
               const places = r?.limit ? batchPlaces(todo, r.left, toLaunch[store] || 0, countedToday) : null
-              const feedToday = places ? places.fixes : todo.length - chartsToday - draftsToday
-              const noPlace = todo.length - feedToday - chartsToday - draftsToday // on products that changed today already
+              const feedToday = places ? places.fixes : todo.length - chartsToday - draftsToday - exclToday
+              const noPlace = todo.length - feedToday - chartsToday - draftsToday - exclToday // on products that changed today already
               const eur = todo.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
               const nextDay = waitingHere[0] ? dayOf(waitingHere[0].ready) : null
               const nextN = waitingHere.filter((w) => dayOf(w.ready) === nextDay).length
@@ -637,7 +643,7 @@ export function AlertsTab() {
                           ladderDaily[store] ? `${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} go by themselves in the 07:45 run` : "",
                         ].filter(Boolean).join("\n")
                       })()}>
-                      {nLeft} to do{chartsToday || draftsToday || noPlace > 0 ? ` (${[`${feedToday} feed`, noPlace > 0 && `${noPlace} without a place`, chartsToday && `${chartsToday} size chart${chartsToday === 1 ? "" : "s"}`, draftsToday && `${draftsToday} draft price${draftsToday === 1 ? "" : "s"}`].filter(Boolean).join(" + ")})` : ""}{places ? ` · ${!r!.left ? "today's 15% is used" : places.free ? `${places.free} of ${r!.left} places free` : `all ${r!.left} places filled`}${places.launches ? `, ${places.launches} for new products` : ""}` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
+                      {nLeft} to do{chartsToday || draftsToday || exclToday || noPlace > 0 ? ` (${[`${feedToday} feed`, noPlace > 0 && `${noPlace} without a place`, chartsToday && `${chartsToday} size chart${chartsToday === 1 ? "" : "s"}`, draftsToday && `${draftsToday} draft price${draftsToday === 1 ? "" : "s"}`, exclToday && `${exclToday} exclude${exclToday === 1 ? "" : "s"}`].filter(Boolean).join(" + ")})` : ""}{places ? ` · ${!r!.left ? "today's 15% is used" : places.free ? `${places.free} of ${r!.left} places free` : `all ${r!.left} places filled`}${places.launches ? `, ${places.launches} for new products` : ""}` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                       </div>
                     </div>
                     {[...today, ...optional].some((a) => applyOf(a)) && (() => {
@@ -714,9 +720,9 @@ export function AlertsTab() {
                           <li key={a.id} className="todo-row">
                           <div className="flex items-center gap-2.5 min-h-[38px] text-[13px]" style={{ background: sr?.busy.has(a.id) ? "rgba(255,255,255,0.05)" : undefined }}>
                             {res?.ok
-                              ? <Mark ok title="Changed in Shopify" />
+                              ? <Mark ok title={kind === "exclude" ? "Excluded in Google Ads" : "Changed in Shopify"} />
                               : applyOf(a) && !later
-                              ? <PickBox on={picked.has(a.id)} onChange={(on) => togglePick([a.id], on)} label={`Select "${a.product || a.issue}"`} title="Select to apply in Shopify" />
+                              ? <PickBox on={picked.has(a.id)} onChange={(on) => togglePick([a.id], on)} label={`Select "${a.product || a.issue}"`} title={kind === "exclude" ? "Select to exclude in Google Ads" : "Select to apply in Shopify"} />
                               : <span className="w-[18px] shrink-0" title={later ? "Next batch: today's places are taken" : "Do this one by hand"} />}
                             <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}</span>
                             <button type="button" aria-expanded={isOpen} className="min-w-0 flex-1 text-left self-stretch max-sm:py-1.5" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
@@ -740,7 +746,10 @@ export function AlertsTab() {
                               {a.change
                                 ? <>
                                     {a.why[0] && <div><b style={{ color: "var(--text)" }}>Why:</b> {a.why[0]}</div>}
-                                    {a.why.length > 1 && <div><b style={{ color: "var(--text)" }}>Numbers:</b> {a.why.slice(1).join(" · ")}</div>}
+                                    {a.why.length > 1 && (a.source
+                                      ? <div><b style={{ color: "var(--text)" }}>Numbers:</b><ul className="list-disc pl-4">{a.why.slice(1).map((w, k) => <li key={k}>{w}</li>)}</ul></div>
+                                      : <div><b style={{ color: "var(--text)" }}>Numbers:</b> {a.why.slice(1).join(" · ")}</div>)}
+                                    {a.source && <div><b style={{ color: "var(--text)" }}>Where from:</b> {a.source}</div>}
                                   </>
                                 : <>
                                     <div><b style={{ color: "var(--text)" }}>Why:</b> {a.rule}: {a.issue}.</div>
@@ -762,15 +771,15 @@ export function AlertsTab() {
                     return (
                       <>
                         {nDone > 0 && (
-                          <BatchSection tone="var(--green)" title="Applied in Shopify today" n={nDone} closed>
+                          <BatchSection tone="var(--green)" title="Applied today" n={nDone} closed>
                             {doneA.map((a, i) => renderRow(a, i))}
                             {extra.map((c, i) => (
                               <li key={`x-${c.product_id}-${i}`} className="todo-row flex items-center gap-2.5 min-h-[38px] text-[13px]">
-                                <Mark ok title="Changed in Shopify" />
+                                <Mark ok title={c.kind === "exclude" ? "Excluded in Google Ads" : "Changed in Shopify"} />
                                 <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}</span>
                                 <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
                                 <span className="shrink-0 text-[11.5px]" style={{ color: "var(--green)" }}>{["price", "draft_price"].includes(c.kind) && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
-                                <span className="shrink-0 text-[12px]" style={{ color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft_price" ? "Draft price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : isTypeChange(c) ? "Product type" : c.kind}</span>
+                                <span className="shrink-0 text-[12px]" style={{ color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft_price" ? "Draft price" : c.kind === "exclude" ? "Excluded from ads" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : isTypeChange(c) ? "Product type" : c.kind}</span>
                               </li>
                             ))}
                           </BatchSection>
@@ -871,6 +880,7 @@ export function AlertsTab() {
                       <SectionLabel>Why</SectionLabel>
                       <div>{a.rule}</div>
                       {a.why.map((w, i) => <div key={i}>• {w}</div>)}
+                      {a.source && <div className="mt-1" style={{ color: "var(--text-dim)" }}>Where from: {a.source}</div>}
                     </div>
                     <div>
                       <SectionLabel>How to fix</SectionLabel>

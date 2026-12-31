@@ -40,11 +40,11 @@ export function fakeWorld({ tables = {}, keys = {}, hosts = {}, fail = () => nul
     const tests = []
     for (const [col, v] of q) {
       if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(col)) continue
-      const [, op, arg] = v.match(/^(eq|gte|gt|lte|lt|in|is|neq)\.(.*)$/s) || []
+      const [, op, arg] = v.match(/^(eq|gte|gt|lte|lt|in|is|neq|like)\.(.*)$/s) || []
       if (!op) throw new Error(`fake database: filter ${col}=${v}`)
       const list = op === "in" ? [...arg.slice(1, -1).matchAll(/"([^"]*)"|([^,]+)/g)].map((m) => m[1] ?? m[2]) : null
       const cmp = (x) => (typeof x === "number" ? x - Number(arg) : String(x) < arg ? -1 : String(x) > arg ? 1 : 0)
-      tests.push((r) => op === "in" ? list.includes(String(r[col])) : op === "is" ? r[col] == null : op === "eq" ? cmp(r[col]) === 0 : op === "neq" ? cmp(r[col]) !== 0
+      tests.push((r) => op === "in" ? list.includes(String(r[col])) : op === "like" ? String(r[col]).startsWith(arg.replace(/[%*]$/, "")) : op === "is" ? r[col] == null : op === "eq" ? cmp(r[col]) === 0 : op === "neq" ? cmp(r[col]) !== 0
         : op === "gte" ? cmp(r[col]) >= 0 : op === "gt" ? cmp(r[col]) > 0 : op === "lte" ? cmp(r[col]) <= 0 : cmp(r[col]) < 0)
     }
     return (r) => tests.every((t) => t(r))

@@ -12,9 +12,9 @@ import type { ScalingData, StoreScaling } from "./google-scaling"
 const PHOTO = "image { url(transform: { maxWidth: 600 }) }"
 const QUERY = `query($ids: [ID!]!) { nodes(ids: $ids) {
   ... on Product { legacyResourceId status variantsCount { count } featuredMedia { preview { ${PHOTO} } } }
-  ... on ProductVariant { legacyResourceId ${PHOTO} } } }`
-type Node = { legacyResourceId: string; status?: string; variantsCount?: { count: number } | null; featuredMedia?: { preview: { image: { url: string } | null } | null } | null; image?: { url: string } | null } | null
-type Shop = { products: Record<string, ShopMark>; photos: Record<string, string> }
+  ... on ProductVariant { legacyResourceId title ${PHOTO} } } }`
+type Node = { legacyResourceId: string; title?: string; status?: string; variantsCount?: { count: number } | null; featuredMedia?: { preview: { image: { url: string } | null } | null } | null; image?: { url: string } | null } | null
+type Shop = { products: Record<string, ShopMark>; photos: Record<string, string>; names: Record<string, string> }
 
 // Kept 10 minutes; "listings" = emptied after every change the dashboard makes in Shopify, so a draft shows at once
 const shopMarks = unstable_cache(async (store: string, products: string, variants: string): Promise<Shop> => {
@@ -24,15 +24,18 @@ const shopMarks = unstable_cache(async (store: string, products: string, variant
   const ids = [...products.split(",").map((x) => `gid://shopify/Product/${x}`), ...variants.split(",").map((x) => `gid://shopify/ProductVariant/${x}`)]
   const parts: string[][] = []
   for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100))
-  const out: Shop = { products: {}, photos: {} }
+  const out: Shop = { products: {}, photos: {}, names: {} }
   for (const nodes of await Promise.all(parts.map((p) => gql<{ nodes: Node[] }>(cfg.domain, token, QUERY, { ids: p })))) {
     for (const n of nodes.nodes) {
       if (n?.status) out.products[n.legacyResourceId] = { image: n.featuredMedia?.preview?.image?.url || null, status: n.status.toLowerCase(), variants: n.variantsCount?.count ?? 0 }
-      else if (n?.image) out.photos[n.legacyResourceId] = n.image.url
+      else if (n) {
+        if (n.image) out.photos[n.legacyResourceId] = n.image.url
+        if (n.title && n.title !== "Default Title") out.names[n.legacyResourceId] = n.title
+      }
     }
   }
   return out
-}, ["scaling-marks-v1"], { revalidate: 600, tags: ["listings"] })
+}, ["scaling-marks-v2"], { revalidate: 600, tags: ["listings"] })
 
 async function markStore(s: StoreScaling): Promise<StoreScaling> {
   const rows = [...(s.exclude || []), ...(s.optimise || []), ...(s.recheck || []), ...(s.winners || [])]
@@ -43,7 +46,7 @@ async function markStore(s: StoreScaling): Promise<StoreScaling> {
     withTimeLimit(shopMarks(s.store, list((p) => p.productId), list((p) => variantOf(p.itemId))), 8000).catch(say("photos not read")),
     s.exclude.length ? withTimeLimit(excludedOf(s.store, s.exclude.map((p) => p.itemId)), 8000).catch(say("exclusions not read")) : [],
   ])
-  return withMarks(s, { products: shop?.products || null, photos: shop?.photos || {}, excluded })
+  return withMarks(s, { products: shop?.products || null, photos: shop?.photos || {}, names: shop?.names, excluded })
 }
 /** The saved or new numbers of the page with today's photos, statuses and exclusions on them. */
 export async function markScaling<T extends Pick<ScalingData, "stores">>(data: T): Promise<T> {
