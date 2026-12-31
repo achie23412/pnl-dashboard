@@ -15,6 +15,7 @@
 // chart" marks the photos before it as done too ("saved" ones as well). Issues without an order that were closed in the
 // last week are looked at as well: one was closed before its chart was on the product.
 import Anthropic from "@anthropic-ai/sdk"
+import { askSonnet } from "./claude-limit"
 import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
 import { SIZE, SIZE_CHART_MODEL, useMetafield, validate, writeSupplierChart } from "./size-chart"
@@ -43,7 +44,7 @@ Rules:
 
 // Throws when Claude gives no whole answer (tried again next run); null = this photo shows no supplier chart
 export async function readChart(client: Anthropic, url: string, title: string): Promise<Read | null> {
-  const res = await client.messages.create({
+  const res = await askSonnet(client, {
     model: SIZE_CHART_MODEL,
     max_tokens: 8000, // a shoe table has 26 rows; 1,500 also had to hold the thinking and cut it off
     output_config: { effort: "low" },

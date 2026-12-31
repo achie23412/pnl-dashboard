@@ -10,6 +10,9 @@
 // Nothing goes live here: Put live on Product Launch does that, 10 a day per store (Drafting SOP + the feed limit).
 // The run keeps going in ~4-minute rounds that start each other; if a round is cut off, the page's check, the
 // 10-minute cron starts it again. Only one round works at a time (active_round).
+// Rounds that start each other are a chain of the dashboard calling itself, and Vercel blocks such a chain after a few
+// (HTTP 508). On 25 Dec 2026 that failed 27 of 63 listings in 15 seconds, after 36 good ones. A blocked listing now goes
+// back in the queue and the run is handed over: the page's check (every 4 s) or the 10-minute cron starts a new chain.
 import { getServiceClient } from "@/lib/supabase"
 import { createSession, SESSION_COOKIE } from "@/lib/session"
 import { normLink } from "@/lib/opportunity-links"
@@ -23,6 +26,9 @@ const ROUND_MS = 110_000 // a round stops starting new listings after this: writ
 // of the last one still fit in the route's 300 s
 const PARALLEL = 3
 const STALE_MS = 6 * 60_000 // no word from a round for this long = it was cut off
+const MAX_BLOCKED = 3 // blocked this often in a row without one listing done = said on the page, not tried for ever
+export const BLOCKED = "Vercel blocked the run 3 times in a row (HTTP 508), so this one wasn't written. Try again later."
+class Blocked extends Error {}
 
 export type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
 export type RunItem = {
@@ -35,6 +41,7 @@ export type PipelineRun = {
   items: RunItem[]
   plan: Record<string, { picked: number; note?: string; error?: string; waiting?: number; wanted?: number }>
   heartbeat?: string; round?: number; finished_at?: string; sheet?: { added: number; error?: string }
+  blocked?: number // rounds in a row that Vercel blocked before one listing was done
   active_round?: string | null // the round working now (only one at a time: the page, the cron and the chain can all start one)
 }
 
@@ -114,7 +121,10 @@ type Job = { id: number; status: string; error?: string | null; after?: { title?
 async function doItem(origin: string, cookie: string, it: RunItem): Promise<Partial<RunItem>> {
   const call = (method: string, body: unknown, ms: number) => fetch(`${origin}/api/listing-workflow`, {
     method, headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(ms),
-  }).then(async (x) => ({ status: x.status, j: (await x.json().catch(() => ({}))) as Job & { error?: string } }))
+  }).then(async (x) => {
+    if (x.status === 508) throw new Blocked("HTTP 508")
+    return { status: x.status, j: (await x.json().catch(() => ({}))) as Job & { error?: string } }
+  })
   let job: Job | null = null
   // A round that was cut off may have left the job half-way: find it by store + product link first (the newest one). Every
   // listing of the store, page by page (a plain read stops at 1,000); not read = stop, never a second listing (audit, 22 Dec 2026)
@@ -162,10 +172,10 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
   for (const it of r.items) if (it.state === "writing" && Date.now() - Date.parse(it.at || r.started_at) > STALE_MS) it.state = "waiting"
   await saveRun(r)
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
-  let done = 0
+  let done = 0, blocked = false
   const lane = async () => {
     for (;;) {
-      if (Date.now() - t0 > ROUND_MS) return
+      if (blocked || Date.now() - t0 > ROUND_MS) return
       const next = await withRun(async (cur) => {
         if (!cur || cur.phase !== "working" || cur.active_round !== token) return null
         const it = cur.items.find((i) => i.state === "waiting")
@@ -175,7 +185,11 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
         return { ...it }
       })
       if (!next) return
-      const res = await doItem(origin, cookie, next).catch((e) => ({ state: "error" as const, note: (e instanceof Error ? e.message : String(e)).slice(0, 300) }))
+      const res = await doItem(origin, cookie, next).catch((e) => {
+        if (e instanceof Blocked) blocked = true
+        return e instanceof Blocked ? null : { state: "error" as const, note: (e instanceof Error ? e.message : String(e)).slice(0, 300) }
+      })
+      if (!res) { await patchItem(next.opp_id, next.store, { state: "waiting" }); return } // carries on where it was, on the same listing
       // "still being written" by another call: try again next round
       await patchItem(next.opp_id, next.store, res.state === "writing" ? { ...res, state: "waiting" } : res)
       done++
@@ -187,6 +201,11 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
   if (!r) return { done, left: 0, phase: "none" }
   if (r.active_round !== token) return { done, left: -1, phase: "taken over" }
   r.active_round = null
+  r.blocked = blocked && !done ? (r.blocked || 0) + 1 : 0
+  if (r.blocked >= MAX_BLOCKED) {
+    for (const i of r.items) if (!DONE.includes(i.state)) Object.assign(i, { state: "error", note: BLOCKED, at: now() })
+    r.blocked = 0
+  }
   const left = r.items.filter((i) => !DONE.includes(i.state)).length
   if (!left && r.phase === "working") {
     // Ready for Quotation: every product of this run that waits for a quote goes into USAdrop's sheet now
@@ -201,12 +220,18 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
     await saveRun(r)
     return { done, left: 0, phase: "done" }
   }
+  if (blocked) r.heartbeat = handOver()
   await saveRun(r)
-  if (left && r.phase === "working") await kick(origin, auth)
+  if (left && r.phase === "working" && !blocked && (await kick(origin, auth)) === 508) {
+    // The next round itself was blocked, so nothing works on the run now
+    await withRun(async (cur) => { if (cur && !cur.active_round && cur.phase === "working") { cur.heartbeat = handOver(); await saveRun(cur) } })
+  }
   return { done, left, phase: r.phase }
 }
+// Counts as stalled at once, so the page's check or the cron starts the next round
+const handOver = () => new Date(Date.now() - STALE_MS - 60_000).toISOString()
 
 // Start the next round on the server (only the start is awaited, like the competitor scan)
-export async function kick(origin: string, auth: string) {
-  await fetch(`${origin}/api/pipeline?work=1`, { method: "POST", headers: { authorization: auth, "Content-Type": "application/json" }, body: "{}", cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
+export async function kick(origin: string, auth: string): Promise<number | null> {
+  return fetch(`${origin}/api/pipeline?work=1`, { method: "POST", headers: { authorization: auth, "Content-Type": "application/json" }, body: "{}", cache: "no-store", signal: AbortSignal.timeout(4000) }).then((r) => r.status, () => null)
 }

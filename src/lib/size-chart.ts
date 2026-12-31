@@ -5,6 +5,7 @@
 // ScaleChart), tables and chart pictures in the product page, the description and the photos. Used by
 // /api/size-charts and the Product Importer.
 import Anthropic from "@anthropic-ai/sdk"
+import { askSonnet, ClaudeBusy } from "@/lib/claude-limit"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
 import { auLabel, chartLabel, chartMarket, letterSize, ownMarketLabels } from "@/lib/size-format"
 import { numberSizes, sameSize, renamedRow } from "@/lib/shoe-size"
@@ -152,7 +153,7 @@ export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof 
     output_config: { effort: "low" },
     messages: [{ role: "user", content: [...pick.map((url) => ({ type: "image", source: { type: "url", url } })), { type: "text", text }] }],
   } as unknown as Anthropic.MessageCreateParamsNonStreaming
-  const res = await client.messages.create(params)
+  const res = await askSonnet(client, params)
   if ((res.stop_reason as string) === "refusal") return null
   const out = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
   const json = out.match(/\{[\s\S]*\}/)?.[0]
@@ -264,10 +265,11 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
     const start = Date.now() // the import has 120 s in all: no new store after 50 s
     let why = ""
     let from = ""
-    const read = (u: string) => readChart(client, u, sizeOpt.values, store, prod.title).catch((e) => { why = why || (e instanceof Error ? e.message : String(e)); return null })
+    let busy = false // Claude is at its limit: another store would be refused too
+    const read = (u: string) => readChart(client, u, sizeOpt.values, store, prod.title).catch((e) => { busy = busy || e instanceof ClaudeBusy; why = why || (e instanceof Error ? e.message : String(e)); return null })
     let chart = await read(sourceUrl)
     if (!chart) for (const u of (await samePhotoLinks(sourceUrl, store)).slice(0, 3)) {
-      if (Date.now() - start > 50000) break
+      if (busy || Date.now() - start > 50000) break
       chart = await read(u)
       if (chart) { from = new URL(u).hostname.replace(/^www\./, ""); break }
     }

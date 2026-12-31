@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
+import { askSonnet } from "@/lib/claude-limit"
 import { getServiceClient } from "@/lib/supabase"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
@@ -119,7 +120,7 @@ async function rewriteListing(before: SourceProduct, currentAfter: GeneratedList
     messages: [{ role: "user" as const, content: text }],
   } as unknown as Anthropic.MessageCreateParamsNonStreaming
 
-  const response = await client.messages.create(params)
+  const response = await askSonnet(client, params)
   const raw = response.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)

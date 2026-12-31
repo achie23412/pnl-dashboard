@@ -12,7 +12,7 @@ stub("@/lib/cron-health", ["cronLogged", "recordRun"])
 stub("@/lib/auth-role", ["getRole"])
 app.cronLogged = (_name, fn) => fn
 process.env.CRON_SECRET = "test-cron"
-const { workRound, isStalled } = await load("src/lib/pipeline-run.ts")
+const { workRound, isStalled, BLOCKED } = await load("src/lib/pipeline-run.ts")
 const cron = await load("src/app/api/cron/pipeline/route.ts")
 const api = await load("src/app/api/pipeline/route.ts")
 const { plainClaudeError, KEY_REFUSED } = await load("src/lib/claude-key.ts")
@@ -130,4 +130,78 @@ test("only the key's own error is called the key, and a store behind a password 
   }
   globalThis.fetch = async () => new Response("", { status: 401 })
   await assert.rejects(fetchSourceProduct("https://a.com/products/x"), /^Error: This store is closed: it is behind a password page/)
+})
+
+// ---- 25 Dec 2026: Vercel blocks a chain of rounds that start each other (HTTP 508): 27 of 63 listings failed on it ----
+// calls = what the listing step was asked; open = how many of its calls get through before Vercel blocks the chain
+const vercel = (open, kick = 200) => {
+  const calls = []
+  claude(ok)
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("work=1")) { asked.push("kick"); return new Response("{}", { status: kick }) }
+    if (calls.length >= open) return new Response("INFINITE_LOOP_DETECTED", { status: 508 })
+    const b = JSON.parse(init.body)
+    calls.push([init.method, b.url || b.id, b.action].filter(Boolean).join(" "))
+    if (init.method === "POST") { const id = 100 + Number(b.url.at(-1)); db.tables.listing_jobs.push({ id, store: b.store, source_url: b.url, status: "review", error: null, updated_at: ago(0) }); return Response.json({ id, status: "review" }) }
+    db.tables.listing_jobs.find((j) => j.id === b.id).status = "in_shopify"
+    return Response.json({ id: b.id, status: "in_shopify" })
+  }
+  return calls
+}
+const states = () => run().items.map((i) => i.state).join()
+
+test("Vercel blocks the chain half-way: nothing fails, the page carries on at once and no listing is written twice", async () => {
+  db = fakeDb({ listing_jobs: [], sync_status: [start("waiting")] })
+  const first = vercel(7) // 3 written and approved, 1 written and not approved yet
+  const r = await workRound("https://dash.test", "Bearer x")
+  assert.deepEqual([r.phase, r.left, r.left + r.done], ["working", 6 - r.done, 6])
+  assert.ok(r.done >= 1)
+  assert.doesNotMatch(states(), /error|writing/)
+  assert.deepEqual([asked, run().active_round, isStalled(run()), run().blocked], [[], null, true, 0]) // not the same chain again
+  // The page's check, every 4 seconds, starts a new chain
+  assert.equal((await (await api.GET({ nextUrl: new URL("https://dash.test/api/pipeline") })).json()).resumed, true)
+  assert.deepEqual(asked, ["kick"])
+  const second = vercel(99)
+  assert.equal((await workRound("https://dash.test", "Bearer x")).phase, "done")
+  assert.equal(states(), "draft,draft,draft,draft,draft,draft")
+  const all = [...first, ...second]
+  assert.deepEqual([all.length, new Set(all).size], [12, 12]) // each written once and approved once
+})
+
+test("the page is closed: the 10-minute job carries on after a block", async () => {
+  db = fakeDb({ listing_jobs: [], sync_status: [start("waiting")] })
+  vercel(0)
+  await workRound("https://dash.test", "Bearer x")
+  assert.deepEqual([states(), run().blocked], ["waiting,waiting,waiting,waiting,waiting,waiting", 1])
+  vercel(99)
+  const req = new Request("https://dash.test/api/cron/pipeline", { headers: { authorization: "Bearer test-cron" } })
+  req.nextUrl = new URL(req.url)
+  assert.equal((await (await cron.GET(req)).json()).phase, "done")
+  assert.deepEqual([states(), run().blocked], ["draft,draft,draft,draft,draft,draft", 0])
+})
+
+test("blocked 3 times in a row with nothing done: it stops and says why, not for ever", async () => {
+  db = fakeDb({ listing_jobs: [], sync_status: [start("waiting")] })
+  vercel(0)
+  for (const phase of ["working", "working", "done"]) assert.equal((await workRound("https://dash.test", "Bearer x")).phase, phase)
+  assert.deepEqual([states(), run().items[0].note, run().blocked], ["error,error,error,error,error,error", BLOCKED, 0])
+})
+
+test("the next round itself is blocked: the run is handed over at once, not after 6 minutes", async (t) => {
+  const old = Date.now
+  t.after(() => { Date.now = old })
+  for (const [status, stalled] of [[508, true], [200, false]]) {
+    db = fakeDb({ listing_jobs: [], sync_status: [start("waiting")] })
+    vercel(99, status)
+    asked = []
+    // Every listing takes 40 s on this clock, so the round ends before the last ones
+    let extra = 0
+    Date.now = () => old() + extra
+    const go = globalThis.fetch
+    globalThis.fetch = async (u, i) => { if (!String(u).includes("work=1")) extra += 40_000; return go(u, i) }
+    const r = await workRound("https://dash.test", "Bearer x")
+    assert.ok(r.left > 0)
+    assert.deepEqual([asked, isStalled(run()), run().phase], [["kick"], stalled, "working"])
+    Date.now = old
+  }
 })

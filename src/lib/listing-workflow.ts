@@ -2,6 +2,7 @@
 // 1. fetch the source product ("before"), 2. write the new listing with the Ascend SOP ("after"),
 // 3. create it in Shopify as a draft, 4. publish it.
 import Anthropic from "@anthropic-ai/sdk"
+import { askSonnet } from "@/lib/claude-limit"
 import { LISTING_SOP_PROMPT } from "@/lib/listing-sop"
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
@@ -445,7 +446,7 @@ export async function planCollections(store: string, listing: { title: string; p
     }
     if (!options.length) return { error: "the store has no tag or hand-picked collections to sort into" }
     if (!process.env.ANTHROPIC_API_KEY) return { error: "ANTHROPIC_API_KEY missing" }
-    const res = await new Anthropic().messages.create({
+    const res = await askSonnet(new Anthropic(), {
       model: "claude-sonnet-5-5",
       max_tokens: 300,
       system: `You sort a new fashion product into a store's collections. Pick ONLY option numbers from the list.
