@@ -6,8 +6,9 @@ import { PillSelect } from "@/components/PillSelect"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button, Badge } from "@/components/ui"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
-import { SlidingTabs, PickLine } from "@/components/motion"
+import { SlidingTabs, PickLine, UndoToast, type Toast } from "@/components/motion"
 import { tidyDay } from "@/lib/tidy-number"
+import { sentText, type SentAnswer } from "@/lib/supplier-sent"
 
 const STORES = Object.keys(SHOPIFY_STORES).filter((s) => !STOPPED_STORES[s])
 
@@ -29,23 +30,36 @@ const ago = (iso: string) => { const d = (Date.now() - Date.parse(iso)) / 864000
 const FIELD = { border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "var(--text)" }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const US = new Set(["waiting_cs", "waiting_keano", "waiting_customer"])
+const ref = (c: Case) => (c.order_number ? `order #${c.order_number.replace(/\D/g, "")}` : c.title.slice(0, 40))
+type Answer = SentAnswer & { error?: string; case?: Case }
+type Act = (body: Record<string, unknown>, label: string, said?: (a: Answer) => string) => Promise<boolean>
 
 export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolean }) {
   const [r, setR] = useState<Resp | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [actErr, setActErr] = useState<string | null>(null) // a click that failed: stays until the next click, the 30-second reload doesn't wipe it
+  const [toast, setToast] = useState<Toast | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [tab, setTab] = useState<"us" | "overdue" | "supplier" | "closed">("us")
   const [input, setInput] = useState<Record<string, string>>({})
   const load = useCallback(() => fetch("/api/cases", { cache: "no-store" }).then((x) => x.json()).then((j: Resp) => { if (j.error) throw new Error(j.error); setR(j); setErr(null) }).catch((e) => setErr(String(e instanceof Error ? e.message : e))), [])
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t) }, [load])
 
-  const act = async (body: Record<string, unknown>, label: string) => {
-    setBusy(label)
+  // true = saved: the caller then empties its field, so a second click never sends the same again (31 Dec 2026)
+  const act: Act = async (body, label, said) => {
+    setBusy(label); setActErr(null)
     try {
-      const j = await fetch("/api/cases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json())
+      const j: Answer = await fetch("/api/cases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json())
       if (j.error) throw new Error(j.error)
+      if (said) setToast({ id: Date.now(), text: said(j) })
       await load()
-    } catch (e) { setErr(String(e instanceof Error ? e.message : e)) } finally { setBusy(null) }
+      return true
+    } catch (e) {
+      const text = String(e instanceof Error ? e.message : e)
+      setActErr(text)
+      if (said) setToast({ id: Date.now(), text, bad: true })
+      return false
+    } finally { setBusy(null) }
   }
   const val = (k: string) => input[k] || ""
   const setVal = (k: string, v: string) => setInput((p) => ({ ...p, [k]: v }))
@@ -63,7 +77,8 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
   const cs = csProp || r?.role === "cs"
 
   const buttons = (c: Case) => {
-    const b = (label: string, body: Record<string, unknown>, tone: "primary" | "secondary" = "secondary") => <Button key={label} size="sm" variant={tone} disabled={!!busy} onClick={() => act({ id: c.id, ...body }, `${c.id}${label}`)}>{busy === `${c.id}${label}` ? "…" : label}</Button>
+    // field + what: a message typed here. Sent = its box is emptied and the page says so
+    const b = (label: string, body: Record<string, unknown>, tone: "primary" | "secondary" = "secondary", field?: string, what?: string) => <Button key={label} size="sm" variant={tone} disabled={!!busy} onClick={async () => { if (await act({ id: c.id, ...body }, `${c.id}${label}`, what ? (a) => sentText(`${what}, ${ref(c)}`, SUP[c.supplier], a) : undefined) && field) setInput((p) => (p[field] === input[field] ? { ...p, [field]: "" } : p)) }}>{busy === `${c.id}${label}` ? "…" : label}</Button>
     const out: React.ReactNode[] = []
     if (c.closed_at) return out
     if (c.kind === "address") {
@@ -72,7 +87,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
     }
     // New address: address problems, and parcels returned to sender (the supplier then answers with the resend cost)
     if (c.kind === "address" || (c.kind === "stuck" && /return/i.test(`${c.title} ${c.fields.find((f) => f.k === "Parcel status")?.v || ""}`)))
-      out.push(<span key="addr" className="inline-flex flex-wrap items-end gap-1"><textarea rows={4} value={val(`a${c.id}`)} onChange={(e) => setVal(`a${c.id}`, e.target.value)} placeholder={"Full Name: …\nStreet: …\nApartment: …\nCity: …\nState: …\nZIP: …\nCountry: …\nPhone: …"} className="rounded-xl px-3 py-1.5 text-[12px] w-64" style={FIELD} />{b("Send new address", { action: "correct_address", address: val(`a${c.id}`) }, "primary")}</span>)
+      out.push(<span key="addr" className="inline-flex flex-wrap items-end gap-1"><textarea rows={4} value={val(`a${c.id}`)} onChange={(e) => setVal(`a${c.id}`, e.target.value)} placeholder={"Full Name: …\nStreet: …\nApartment: …\nCity: …\nState: …\nZIP: …\nCountry: …\nPhone: …"} className="rounded-xl px-3 py-1.5 text-[12px] w-64" style={FIELD} />{b("Send new address", { action: "correct_address", address: val(`a${c.id}`) }, "primary", `a${c.id}`, "new address")}</span>)
     if (["not_shipped", "stuck", "bad_item", "address", "change"].includes(c.kind)) {
       // Who pays (slack-templates.md): supplier mistake / lost = free resend; wrong address from the customer = the
       // customer pays the cost the supplier named, then "paid, please resend" (or Keano waives it)
@@ -84,7 +99,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
     }
     if (!cs && c.kind === "price") {
       if (c.data.offer?.next) out.push(b(`Accept $${c.data.offer.next}`, { action: "accept_price" }, "primary"))
-      out.push(<span key="ctr" className="inline-flex gap-1"><input value={val(`p${c.id}`)} onChange={(e) => setVal(`p${c.id}`, e.target.value)} placeholder="Your price" className="rounded-full px-3 py-1 text-[12px] w-24" style={FIELD} />{b("Counter", { action: "counter_price", price: Number(val(`p${c.id}`).replace(",", ".")) })}</span>)
+      out.push(<span key="ctr" className="inline-flex gap-1"><input value={val(`p${c.id}`)} onChange={(e) => setVal(`p${c.id}`, e.target.value)} placeholder="Your price" className="rounded-full px-3 py-1 text-[12px] w-24" style={FIELD} />{b("Counter", { action: "counter_price", price: Number(val(`p${c.id}`).replace(",", ".")) }, "secondary", `p${c.id}`, "your price")}</span>)
     }
     if (!cs && c.kind === "qc") { out.push(b("Scale", { action: "qc_decision", decision: "scale" }, "primary")); out.push(b("Hold", { action: "qc_decision", decision: "hold" })); out.push(b("Drop", { action: "qc_decision", decision: "drop" })) }
     // Turned off by itself (stock-auto.ts): Keano can answer for the supplier; the next run does it in the store
@@ -96,7 +111,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
       out.push(b("Raise our price", { action: "cost_decision", decision: "raise" }))
       out.push(b("Keep", { action: "cost_decision", decision: "keep" }))
     }
-    out.push(<span key="msg" className="inline-flex gap-1"><input value={val(`m${c.id}`)} onChange={(e) => setVal(`m${c.id}`, e.target.value)} placeholder="Message to the supplier" className="rounded-full px-3 py-1 text-[12px] w-56" style={FIELD} />{b("Send", { action: "reply", text: val(`m${c.id}`) })}</span>)
+    out.push(<span key="msg" className="inline-flex gap-1"><input value={val(`m${c.id}`)} onChange={(e) => setVal(`m${c.id}`, e.target.value)} placeholder="Message to the supplier" className="rounded-full px-3 py-1 text-[12px] w-56" style={FIELD} />{b("Send", { action: "reply", text: val(`m${c.id}`) }, "secondary", `m${c.id}`, "message")}</span>)
     if (!cs) out.push(b("Close", { action: "resolve" }))
     return out
   }
@@ -120,7 +135,9 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
           </span>
         )}
       </div>
-      {err && <div className="px-6 pb-2 text-[12px]" style={{ color: "var(--red)" }}>{err}</div>}
+      {actErr && <div className="px-6 pb-2 text-[12px]" style={{ color: "var(--red)" }}>{actErr}</div>}
+      {err && err !== actErr && <div className="px-6 pb-2 text-[12px]" style={{ color: "var(--red)" }}>{err}</div>}
+      <UndoToast toast={toast} onEnd={() => setToast(null)} />
       {!r && !err && <div className="px-6 pb-5 text-[12px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
       {r && (
         <>
@@ -172,10 +189,18 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
   )
 }
 
-function Extras({ r, act, busy }: { r: Resp; act: (b: Record<string, unknown>, l: string) => Promise<void>; busy: string | null }) {
+function Extras({ r, act, busy }: { r: Resp; act: Act; busy: string | null }) {
   const [f, setF] = useState<Record<string, string>>({ supplier: "all" })
   const [ch, setCh] = useState<Record<string, string>>({ store: STORES[0] || "", request: "Cancel" })
   const inp = (k: string, ph: string, w = "w-40", src = f, set = setF) => <input value={src[k] || ""} onChange={(e) => set((p) => ({ ...p, [k]: e.target.value }))} placeholder={ph} className={`rounded-full px-3 py-1 text-[12px] ${w}`} style={FIELD} />
+  const sendChange = async () => {
+    const what = `${ch.request === "Change" ? "change" : "cancel"} #${(ch.order_number || "").replace(/\D/g, "")}`
+    if (await act({ action: "change", ...ch }, "change", (a) => sentText(what, SUP[a.case?.supplier || ""] || "the supplier", a))) setCh((p) => (p === ch ? { store: p.store, request: p.request } : p)) // typed on meanwhile = that stays
+  }
+  const post = async () => {
+    const who = f.supplier === "all" ? "both suppliers" : SUP[f.supplier]
+    if (await act({ action: "announcement", ...f, holiday: f.holiday === "1" }, "announce", (a) => sentText("announcement", who, a))) setF((p) => (p === f ? { supplier: p.supplier } : p))
+  }
   const by: Record<string, Score[]> = {}
   for (const s of r.scorecard) (by[s.supplier] ||= []).push(s)
   return (
@@ -200,7 +225,7 @@ function Extras({ r, act, busy }: { r: Resp; act: (b: Record<string, unknown>, l
           {inp("order_number", "Order #", "w-24", ch, setCh)}
           <PillSelect value={ch.request} onChange={(v) => setCh((p) => ({ ...p, request: v }))} options={[{ value: "Cancel", label: "Cancel" }, { value: "Change", label: "Change" }]} />
           {inp("details", ch.request === "Change" ? "What changes (size M instead of L)" : "Reason (optional)", "w-56", ch, setCh)}
-          <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act({ action: "change", ...ch }, "change")}>Send to supplier</Button>
+          <Button size="sm" variant="primary" disabled={!!busy} onClick={sendChange}>Send to supplier</Button>
         </div>
       </div>
       <div>
@@ -210,7 +235,7 @@ function Extras({ r, act, busy }: { r: Resp; act: (b: Record<string, unknown>, l
           {inp("what", "What changes", "w-56")}
           {inp("from", "From (2026-02-10)", "w-32")}{inp("to", "To", "w-28")}
           <PickLine className="text-[12px]" on={f.holiday === "1"} onChange={(v) => setF((p) => ({ ...p, holiday: v ? "1" : "" }))}><span style={{ color: "var(--text-muted)" }}>Holiday (pauses deadlines)</span></PickLine>
-          <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act({ action: "announcement", ...f, holiday: f.holiday === "1" }, "announce")}>Post</Button>
+          <Button size="sm" variant="primary" disabled={!!busy} onClick={post}>Post</Button>
         </div>
         {r.holidays.map((h, i) => (
           <div key={i} className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>{SUP[h.supplier] || h.supplier}: {tidyDay(h.from)} – {tidyDay(h.to)} <button className="hover:underline" style={{ color: "#64b5ff" }} onClick={() => act({ action: "holiday_remove", supplier: h.supplier, from: h.from, to: h.to }, "hol")}>Remove</button></div>

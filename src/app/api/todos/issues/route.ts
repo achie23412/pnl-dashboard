@@ -69,15 +69,14 @@ export async function GET(req: NextRequest) {
   const db = getServiceClient()
 
   // The refunds these to-dos would show are checked in Shopify first (at most 8 s), so a refund done there a minute
-  // ago never shows as a to-do (owner, 17 Dec 2026: "this is already done... should be synced automatically")
+  // ago never shows as a to-do (owner, 17 Dec 2026: "this is already done... should be synced automatically"). Only the
+  // read of those refunds waits for it; everything else starts at once (31 Dec 2026: up to 8 s on every load)
   const open = await db.from("cs_refunds").select("id").gte("refund_date", daysAgo(45)).neq("shopify_status", "refunded")
     .or("approval_status.eq.flagged,shopify_status.in.(not_refunded,partial,checking,pending)").limit(40)
-  if (open.data?.length) {
-    await Promise.race([
-      checkRefunds(40, { ids: open.data.map((r) => Number(r.id)), olderThanMin: 5 }).catch(() => null),
-      new Promise((r) => setTimeout(r, 8000)),
-    ])
-  }
+  const checked: Promise<unknown> = !open.data?.length ? Promise.resolve() : Promise.race([
+    checkRefunds(40, { ids: open.data.map((r) => Number(r.id)), olderThanMin: 5 }).catch(() => null),
+    new Promise((r) => setTimeout(r, 8000)),
+  ])
 
   // Shopify's refunds of the last 14 days, and which of those orders the supplier still has to cancel
   const shopRefundsRead = Promise.resolve(db.from("refunds").select("store,order_id,amount,date,reason").eq("source", "shopify").gte("date", daysAgo(14)))
@@ -90,7 +89,7 @@ export async function GET(req: NextRequest) {
     // ShipGoods overpays go out on the weekly "Supplier credits" message (case-sources.ts syncCreditCases): posted =
     // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
     db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
-    db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
+    checked.then(() => db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45))),
     shopRefundsRead,
     db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note,created_at").gte("refund_date", daysAgo(30)),
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),

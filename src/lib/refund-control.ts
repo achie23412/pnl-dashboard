@@ -74,7 +74,7 @@ async function refundedInShopify(store: string, orderId: string): Promise<Shopif
   const t = await tokenFor(store)
   if (!t) return null
   const M = "{ shopMoney { amount } presentmentMoney { amount } }"
-  const res = await fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
+  const question = () => fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t.token },
     body: JSON.stringify({
@@ -84,8 +84,17 @@ async function refundedInShopify(store: string, orderId: string): Promise<Shopif
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   }).catch(() => null)
+  let res = await question()
+  let j = await res?.json().catch(() => null)
+  // "Too many questions" isn't an answer: asked again, else a refund just done stays a to-do. The to-do list now checks
+  // refunds while its other Shopify reads run (31 Dec 2026)
+  const busy = () => res?.status === 429 || (Array.isArray(j?.errors) && j.errors.some((e: { extensions?: { code?: string } }) => e.extensions?.code === "THROTTLED"))
+  for (let n = 0; n < 3 && busy(); n++) {
+    await new Promise((r) => setTimeout(r, 1500))
+    res = await question()
+    j = await res?.json().catch(() => null)
+  }
   if (!res?.ok) return null
-  const j = await res.json().catch(() => null)
   const o = j?.data?.order
   if (!o) return null
   const num = (m: Money | undefined, k: "shopMoney" | "presentmentMoney") => parseFloat(m?.[k]?.amount || "") || 0

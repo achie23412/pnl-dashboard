@@ -527,6 +527,13 @@ export function NavBar() {
   }, [])
   const [issueBadge, setIssueBadge] = useState(0)
   const [quoteBadge, setQuoteBadge] = useState(0)
+  const quoteCountAt = useRef(0) // when that page last sent its count: an older answer to the menu doesn't replace it
+  // Ready for Quotation sends its own count while it is open, as Supplier Costs does (31 Dec 2026)
+  useEffect(() => {
+    const on = (e: Event) => { quoteCountAt.current = Date.now(); setQuoteBadge(Number((e as CustomEvent<number>).detail) || 0) }
+    window.addEventListener("quotations-count", on)
+    return () => window.removeEventListener("quotations-count", on)
+  }, [])
   const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
   const pageCountsAt = useRef(0) // when the To-do list or Home last sent its counts
   useEffect(() => {
@@ -766,8 +773,8 @@ export function NavBar() {
           const issuesBadge = () => { countedAt = Date.now(); fetch("/api/supplier-issues?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setIssueBadge(Number(j.waiting) || 0) }).catch(() => {}) }
           issuesBadge()
           setInterval(issuesBadge, 120000)
-          // Ready for Quotation: products still waiting for USAdrop's quote
-          const quotesBadge = () => { countedAt = Date.now(); fetch("/api/quotations").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setQuoteBadge(Number(j.waiting) || 0) }).catch(() => {}) }
+          // Ready for Quotation: what USAdrop still has to quote, the same number as the page's To quote tab
+          const quotesBadge = () => { const started = (countedAt = Date.now()); fetch("/api/quotations?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j && quoteCountAt.current <= started) setQuoteBadge(Number(j.to_quote) || 0) }).catch(() => {}) }
           quotesBadge()
           setInterval(quotesBadge, 300000)
           // Also soon after a save, so the number drops when the work is done (lib/badge-wait.ts; audit, 22 Dec 2026)

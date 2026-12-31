@@ -16,7 +16,7 @@ stub("@/lib/case-costs", ["quotationAlert", "latestUrgent"])
 stub("@/lib/usadrop-quote-sheet", ["importSheetQuotes", "applyQuoteAnswers", "checkSheetAccess", "cleanQuoteSheet", "QUOTE_SHEET_URL", "STORE_COUNTRY"])
 stub("@/lib/deleted-quotes", ["dropDeletedQuotes"])
 stub("@/lib/usadrop-api", ["syncUsadropOrders", "lastUsadropOrderSync", "usadropLoginSet"])
-stub("@/lib/live-quote-rows", ["liveQuoteRows"])
+stub("@/lib/live-quote-rows", ["liveQuoteRows", "loadSavedLive"])
 const { GET, POST } = await load("src/app/api/quotations/route.ts")
 
 const ask = async (role) => {
