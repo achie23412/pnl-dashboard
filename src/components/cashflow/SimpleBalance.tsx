@@ -4,6 +4,8 @@
 // Live numbers come from Shopify, Whop, PayPal and USAdrop; bank, ad accounts and other bills are typed in.
 import { useState } from "react"
 import { Button, Panel } from "@/components/ui"
+import { AmountInput } from "@/components/cashflow/AmountInput"
+import { amountText, typedAmount } from "@/lib/typed-amount"
 
 // editKey: typed-in balance, click to change. parts: where this money sits (per store / per Whop account), shown under it.
 export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
@@ -24,8 +26,7 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
   const [edit, setEdit] = useState<string | null>(null)
-  const [val, setVal] = useState("")
-  const v = Number(amount.replace(",", "."))
+  const v = typedAmount(amount)
   return (
     <>
       {rows.map(([k, r]) => {
@@ -33,13 +34,10 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
         return (
           <Line key={k} label={k.slice(prefix.length)} sub={`typed in ${age === 0 ? "today" : `${age}d ago`}`} subWarn={age > 7}
             value={edit === k ? (
-              <input autoFocus className="bg-transparent border rounded px-1.5 py-0.5 text-[12px] w-24 text-right tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }}
-                value={val} onChange={(e) => setVal(e.target.value.replace(/[^0-9.,-]/g, ""))}
-                onBlur={async () => { const n = Number(val.replace(",", ".")); setEdit(null); if (val !== "" && Number.isFinite(n)) await onSave(k, n) }}
-                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEdit(null) }} />
+              <AmountInput start={amountText(r.balance)} className="text-[12px] w-24 text-right" onSave={(n) => onSave(k, n)} onClose={() => setEdit(null)} />
             ) : (
               <span className="flex items-center gap-2">
-                <button className="tabular-nums hover:underline" title="Click to change" onClick={() => { setVal(String(r.balance)); setEdit(k) }}>{eur(r.balance)}</button>
+                <button className="tabular-nums hover:underline" title="Click to change" onClick={() => setEdit(k)}>{eur(r.balance)}</button>
                 <button className="text-[10.5px]" style={{ color: "var(--text-dim)" }} title="Remove" onClick={() => onRemove(k)}>✕</button>
               </span>
             )} />
@@ -49,7 +47,7 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
         <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] flex-1 min-w-0" style={{ borderColor: "rgba(255,255,255,0.12)", color: "var(--text)" }} placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} />
         <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>€</span>
         <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-20 tabular-nums" style={{ borderColor: "rgba(255,255,255,0.12)", color: "var(--text)" }} placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ""))} />
-        <Button variant="ghost" size="sm" disabled={!name.trim() || amount === "" || !Number.isFinite(v)} onClick={async () => { await onSave(`${prefix}${name.trim()}`, v); setName(""); setAmount("") }}>Add</Button>
+        <Button variant="ghost" size="sm" disabled={!name.trim() || v == null} onClick={async () => { if (v == null) return; await onSave(`${prefix}${name.trim()}`, v); setName(""); setAmount("") }}>Add</Button>
       </div>
     </>
   )
@@ -57,14 +55,8 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
 
 function EditAmount({ k, value, onSave }: { k: string; value: number | null; onSave: (k: string, v: number) => Promise<void> }) {
   const [edit, setEdit] = useState(false)
-  const [val, setVal] = useState("")
-  if (!edit) return <button className="tabular-nums hover:underline" style={{ color: value == null ? "var(--orange)" : undefined }} title="Click to type the balance" onClick={() => { setVal(value == null ? "" : String(value)); setEdit(true) }}>{value == null ? "type in" : eur(value)}</button>
-  return (
-    <input autoFocus className="bg-transparent border rounded px-1.5 py-0.5 text-[12px] w-24 text-right tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }}
-      value={val} onChange={(e) => setVal(e.target.value.replace(/[^0-9.,-]/g, ""))}
-      onBlur={async () => { const n = Number(val.replace(",", ".")); setEdit(false); if (val !== "" && Number.isFinite(n)) await onSave(k, n) }}
-      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEdit(false) }} />
-  )
+  if (!edit) return <button className="tabular-nums hover:underline" style={{ color: value == null ? "var(--orange)" : undefined }} title="Click to type the balance" onClick={() => setEdit(true)}>{value == null ? "type in" : eur(value)}</button>
+  return <AmountInput start={value == null ? "" : amountText(value)} className="text-[12px] w-24 text-right" onSave={(n) => onSave(k, n)} onClose={() => setEdit(false)} />
 }
 
 function Line({ label, value, sub, subWarn, live, parts }: { label: string; value: React.ReactNode; sub?: string; subWarn?: boolean; live?: boolean; parts?: BalRow["parts"] }) {

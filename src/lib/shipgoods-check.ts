@@ -12,6 +12,7 @@ import { fetchLedger, fetchOrders, fetchPriceList, fetchSummary, rereadBills } f
 import { channelName } from "@/lib/slack-channels"
 import { readSlackChats, type SavedThreads } from "@/lib/slack-history"
 import { moneyLines, plain, slackUrl, type Bill as SlackBill, type CaseIn } from "@/lib/slack-overview-rules"
+import { withTimeLimit } from "@/lib/time-limit"
 import { loadUsadropSwitch } from "@/lib/usadrop-switch"
 import { CHECKED_TO_ID } from "@/lib/shipgoods-checked"
 import { addRows, backBy, billedOn, buildView, dropRight, emptyState, euroAsked, fullNumber, isOldShop, matchCredits, moneyIn, orderInfo, ordersAsked, priceCheck, shopName, type Bill, type ListPrice, type State, type View } from "@/lib/shipgoods-check-rules"
@@ -19,6 +20,7 @@ import { addRows, backBy, billedOn, buildView, dropRight, emptyState, euroAsked,
 export const CHECK_KEY = "shipgoods-check"
 const BILLS_KEY = "shipgoods-check-bills", THREADS_KEY = "shipgoods-check-threads"
 const DAY = 86400_000, HOUR = 3600_000
+const RETRY_WAIT_MS = 45_000 // ShipGoods' "too many requests" (429) needs a pause before the weeks that failed are read again
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10)
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const cents = (n: number) => Math.round(n * 100) / 100
@@ -28,12 +30,14 @@ async function load<T>(key: string): Promise<T | null> {
   if (error) throw new Error(`The saved ShipGoods check couldn't be read: ${error.message}`)
   return (data?.result as T | null) || null
 }
-async function save(key: string, result: unknown) {
-  const { error } = await getServiceClient().from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result }, { onConflict: "key" })
+// All in one write, so the check and its bills never get apart when a run is stopped in between
+async function save(rows: Record<string, unknown>) {
+  const ran_at = new Date().toISOString()
+  const { error } = await getServiceClient().from("sync_status").upsert(Object.keys(rows).map((key) => ({ key, ran_at, ok: true, result: rows[key] })), { onConflict: "key" })
   if (error) throw new Error(`The ShipGoods check couldn't be saved: ${error.message}`)
 }
 
-export async function runShipgoodsCheck(opts: { budgetMs?: number } = {}): Promise<{ at: string; read_days: number; todo: number; open: number; pl_fixed: string[]; errors: string[] }> {
+export async function runShipgoodsCheck(opts: { budgetMs?: number; retryWaitMs?: number } = {}): Promise<{ at: string; read_days: number; todo: number; open: number; pl_fixed: string[]; errors: string[] }> {
   const t0 = Date.now(), budget = opts.budgetMs ?? 270_000, left = () => budget - (Date.now() - t0)
   const today = iso(t0)
   const [old, bills0] = await Promise.all([load<State>(CHECK_KEY), load<Record<string, Bill>>(BILLS_KEY)])
@@ -48,21 +52,44 @@ export async function runShipgoodsCheck(opts: { budgetMs?: number } = {}): Promi
   const changed = Object.keys(ledger).filter((d) => s.days[d]?.net !== ledger[d]).concat(Object.keys(s.days).filter((d) => !(d in ledger))).sort()
   const ranges = readRanges(changed, t0)
   let readDays = 0, billsMoved = false
+  const add = ([a, b]: [string, string], rows: Awaited<ReturnType<typeof rereadBills>>) => {
+    const days: string[] = []
+    for (let d = Date.parse(a); d <= Date.parse(b); d += DAY) if (iso(d) in ledger || s.days[iso(d)]) days.push(iso(d))
+    addRows(s, bills, rows, days, ledger)
+    for (const d of days) if (!(d in ledger)) delete s.days[d]
+    readDays += days.length
+    billsMoved = true
+  }
+  const missed = new Map<[string, string], string>() // weeks that couldn't be read, with why
+  // One week; it has to be in while `rest` ms are left for the steps after it
+  const read = (r: [string, string], rest: number) => withTimeLimit(rereadBills(r[0], r[1]), left() - rest)
+    .catch((e) => { missed.set(r, `The bills of ${r[0]} to ${r[1]} couldn't be read: ${errText(e)}`); return null })
+  const keep = () => save(billsMoved ? { [BILLS_KEY]: bills, [CHECK_KEY]: s } : { [CHECK_KEY]: s })
+  // What was read is saved right away, so a run that is stopped later doesn't lose it. Only the save at the end has to work
+  const counted = async () => {
+    s.todo = Object.keys(ledger).filter((d) => s.days[d]?.net !== ledger[d]).length
+    if (billsMoved) await keep().catch(() => {})
+  }
   // Two weeks at a time, oldest first; what doesn't fit goes on in the next run
   for (let i = 0; i < ranges.length && left() > 90_000; i += 2) {
     const part = ranges.slice(i, i + 2)
-    const got = await Promise.all(part.map(([a, b]) => rereadBills(a, b).catch(fail(`The bills of ${a} to ${b} couldn't be read`))))
-    part.forEach(([a, b], k) => {
-      if (!got[k]) return
-      const days: string[] = []
-      for (let d = Date.parse(a); d <= Date.parse(b); d += DAY) if (iso(d) in ledger || s.days[iso(d)]) days.push(iso(d))
-      addRows(s, bills, got[k]!, days, ledger)
-      for (const d of days) if (!(d in ledger)) delete s.days[d]
-      readDays += days.length
-      billsMoved = true
-    })
+    const got = await Promise.all(part.map((r) => read(r, 60_000)))
+    part.forEach((r, k) => { if (got[k]) add(r, got[k]!) })
   }
-  s.todo = Object.keys(ledger).filter((d) => s.days[d]?.net !== ledger[d]).length
+  await counted()
+  // The weeks that failed once more, one at a time after one pause (31 Dec 2026: three weeks failed in one run on "too many
+  // requests", and the run stayed red for an hour). Only when the pause and a week fit; the last 90 s are for the rest of the run
+  const pause = opts.retryWaitMs ?? RETRY_WAIT_MS
+  if (missed.size && left() - pause > 120_000) {
+    await new Promise((r) => setTimeout(r, pause))
+    for (const r of Array.from(missed.keys())) {
+      if (left() <= 120_000) break
+      const rows = await read(r, 90_000)
+      if (rows) { add(r, rows); missed.delete(r) }
+    }
+    await counted()
+  }
+  s.errors.push(...Array.from(missed.values()))
 
   // 3. The orders with their parcels: changed since the last run (first time: since the check by hand of 29 Dec), and those of a
   // bill that is new here
@@ -86,8 +113,7 @@ export async function runShipgoodsCheck(opts: { budgetMs?: number } = {}): Promi
   const fixed = s.todo ? [] : (await fixOldCogs(s, bills, today).catch(fail("Profit & Loss couldn't be compared"))) || []
 
   s.at = new Date().toISOString()
-  if (billsMoved) await save(BILLS_KEY, bills)
-  await save(CHECK_KEY, s)
+  await keep()
   return { at: s.at, read_days: readDays, todo: s.todo, open: Object.keys(s.open).length, pl_fixed: fixed, errors: s.errors }
 }
 
@@ -137,7 +163,7 @@ async function readSlack(s: State, bills: Record<string, Bill>, budgetMs: number
   ])
   const { channels, threads } = await readSlackChats({ names: [pay, channelName("order-updates", "shipgoods")], days: 35, saved: saved?.threads || {}, budgetMs })
   for (const c of channels) if (c.error) throw new Error(`#${c.name}: ${c.error}`)
-  if (JSON.stringify(threads) !== JSON.stringify(saved?.threads || {})) await save(THREADS_KEY, { threads })
+  if (JSON.stringify(threads) !== JSON.stringify(saved?.threads || {})) await save({ [THREADS_KEY]: { threads } })
 
   // Orders that wait for the customer's address (open address cases): no parcel is no mistake there
   s.holds = cases.filter((c) => c.kind === "address" && !c.closed_at && c.store && c.order_number).map((c) => `${c.store}|${String(c.order_number).replace(/\D/g, "")}`)

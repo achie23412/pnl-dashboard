@@ -15,7 +15,8 @@ process.env.SHIPGOODS_TOKEN = "made-up"
 globalThis.fetch = async (u) => {
   const x = new URL(String(u)), q = x.searchParams, p = x.pathname.split("/shop/")[1] || x.hostname
   world.asked.push(`${p} ${q.get("date_from") || q.get("updated_since") || ""} ${q.get("date_to") || ""}`.trim())
-  if (world.fail[p]) return new Response("{}", { status: world.fail[p] })
+  const bad = typeof world.fail[p] === "function" ? await world.fail[p](q) : world.fail[p] // a status, or (query) => status
+  if (bad) return new Response("{}", { status: bad, headers: bad === 429 ? { "retry-after": "15" } : {} })
   const page = (l) => { const n = Number(q.get("page") || 1), per = Number(q.get("per_page") || 100); return Response.json({ code: 0, data: { list: l.slice((n - 1) * per, n * per), pagination: { total: l.length, total_pages: Math.max(1, Math.ceil(l.length / per)) } } }) }
   if (p === "analytics/payments") return page(world.pay)
   if (p === "analytics/summary") return Response.json({ code: 0, data: { balance: { amount: world.balance, currency: "USD", symbol: "$" } } })
@@ -247,9 +248,59 @@ test("ShipGoods doesn't answer: the saved check stays; only the orders fail: the
 test("bills that couldn't be read are named, and the P&L isn't touched until all of them are in", async () => {
   const d = ago(50), a = row(9650001, d, "20001", 10), db = reset([a], { daily_cogs: [{ id: 1, date: d, store: "LUMEGLASSES", cogs: 3 }] })
   world.fail = { "analytics/order-cost-items": 500 }
-  const r = await runShipgoodsCheck(); assert.equal(r.todo, 1); assert.deepEqual(r.pl_fixed, []); assert.equal(cogs(db, "LUMEGLASSES", d), 3)
+  const r = await runShipgoodsCheck({ retryWaitMs: 1 }); assert.equal(r.todo, 1); assert.deepEqual(r.pl_fixed, []); assert.equal(cogs(db, "LUMEGLASSES", d), 3)
+  assert.equal(r.errors.length, 1, "named once, not once per try"); assert.match(r.errors[0], /^The bills of .* couldn't be read/)
+  assert.equal(world.asked.filter((x) => x.startsWith("analytics/order-cost-items")).length, 2, "read once more, not more often")
   const v = await shipgoodsView(); assert.equal(v.complete, false); assert.match(v.warnings[0], /^Still reading: the bills of 1 day aren't in yet/)
 })
+
+// ── Weeks that fail (31 Dec 2026) ──
+const weeksOf = (n) => Array.from({ length: n }, (_, i) => row(9650100 + i, ago(20 + 7 * i), `2${i + 100}`, 10))
+const state = (db) => db.tables.sync_status.find((x) => x.key === "shipgoods-check")?.result
+test("a week that fails once is read again in the same run: no error, and the P&L is put right at once", async () => {
+  const rows = weeksOf(4), d = ago(41), db = reset(rows, { daily_cogs: rows.map((r, i) => ({ id: i + 1, date: r.ledger_date, store: "LUMEGLASSES", cogs: r.ledger_date === d ? 3 : 10 })) })
+  const seen = new Set(); let now = 0, most = 0
+  world.fail = { "analytics/order-cost-items": async (q) => {
+    const a = q.get("date_from"), again = seen.has(a); seen.add(a)
+    if (again) { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 3)); now--; return 0 }
+    return 500
+  } }
+  const r = await runShipgoodsCheck({ retryWaitMs: 1 })
+  assert.deepEqual([r.errors, r.todo, r.read_days], [[], 0, 4]); assert.deepEqual(r.pl_fixed, [`LUMEGLASSES ${d}: 3.00 to 10.00`]); assert.equal(cogs(db, "LUMEGLASSES", d), 10)
+  assert.equal(most, 1, "one week at a time")
+})
+test("no time for the pause: nothing is read again and the week is named", async () => {
+  reset(weeksOf(1)); world.fail = { "analytics/order-cost-items": 500 }
+  const t0 = Date.now(), r = await runShipgoodsCheck({ budgetMs: 150_000 })
+  assert.ok(Date.now() - t0 < 10_000, "it didn't wait"); assert.equal(r.errors.length, 1); assert.equal(world.asked.filter((x) => x.startsWith("analytics/order-cost-items")).length, 1)
+})
+test("a run that is stopped after the bills keeps them; the check and its bills are saved in one write", async () => {
+  const rows = weeksOf(3), db = reset(rows), bad = iso(Date.parse(rows[1].ledger_date)); let then = null
+  world.fail = { "analytics/order-cost-items": (q) => (q.get("date_from") <= bad && q.get("date_to") >= bad ? 500 : 0), orders: () => { then ??= structuredClone(db.tables.sync_status); return 0 } }
+  await runShipgoodsCheck({ retryWaitMs: 1 })
+  const at = (k) => then.find((x) => x.key === k)?.result // what the database held when the orders were asked
+  assert.deepEqual([Object.keys(at("shipgoods-check").days).length, at("shipgoods-check").todo, Object.keys(at("shipgoods-check-bills")).length], [2, 1, 2])
+  for (const l of db.log.filter((l) => l.table === "sync_status" && JSON.stringify(l.values).includes("shipgoods-check-bills"))) assert.deepEqual(l.values.map((v) => v.key), ["shipgoods-check-bills", "shipgoods-check"])
+})
+test("the save halfway fails: no error, the save at the end counts", async () => {
+  const db = reset(weeksOf(1)); let n = 0
+  db.fail = (t, a) => (t === "sync_status" && a === "upsert" && world.asked.every((x) => !x.startsWith("orders")) && ++n > 1 ? "busy" : null)
+  const r = await runShipgoodsCheck(); assert.ok(n > 1, "a save failed"); assert.deepEqual(r.errors, []); assert.equal(state(db).todo, 0)
+})
+for (const [name, how] of [["ShipGoods answers 429 all the time", () => 429], ["a week never gets an answer", () => new Promise(() => {})], ["every second answer is a 429", ((n) => () => (++n % 2 ? 429 : 0))(0)]])
+  test(`the run stays inside its 270 seconds: ${name}`, async (t) => {
+    const db = reset(weeksOf(8)), at = []; world.fail = { "analytics/order-cost-items": (q) => { at.push(Date.now()); return how(q) } }
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() })
+    const t0 = Date.now(); let done = null
+    runShipgoodsCheck().then((r) => { done = r }, (e) => { done = e })
+    while (!done && Date.now() - t0 < 400_000) { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); if (!done) t.mock.timers.tick(1000) }
+    assert.ok(done?.at, String(done)); assert.ok(Date.now() - t0 <= 270_000, `${(Date.now() - t0) / 1000} s`)
+    assert.equal(state(db).todo, done.todo)
+    if (!name.includes("all the time")) return
+    assert.ok(done.errors.length === 8 && done.errors.every((e) => /429/.test(e)), "a week is only tried again when there is time for its answer")
+    assert.ok(Math.max(...at.slice(1).map((x, i) => x - at[i])) >= 45_000, "one pause of 45 s before the second try")
+    assert.ok(at.length > 16, "some weeks were tried again")
+  })
 test("a new bill above their price list becomes a claim, with the claim message from Slack next to it", async () => {
   const a = row(9700001, ago(5), "20001", 10), db = reset([a])
   world.country = { [a.order_id]: "IE" }; world.quotes = [{ shop_admin_id: LUME, product_id: "p1", variant_id: "a", country: "Ireland", price_usd: 8, updated_at: `${ago(20)}T00:00:00Z` }]

@@ -24,7 +24,7 @@ const build = async (from: string, to: string, byDay: boolean) => {
 // 5 minutes and refreshed in the background after that; any COGS change (invoice, quote, USAdrop price, switch) clears
 // it through the "product-catalog" tag, the same moment the product catalog is cleared. Errors are never saved, also
 // not a USAdrop error (audit, 20 Dec 2026: one store's 429 kept every Google store's COGS at €0 for 5 minutes).
-const cachedRows = unstable_cache(build, ["order-cogs-v2"], { revalidate: 300, tags: ["order-cogs", "product-catalog"] })
+const cachedRows = unstable_cache(build, ["order-cogs-v3"], { revalidate: 300, tags: ["order-cogs", "product-catalog"] })
 
 // GET ?date=YYYY-MM-DD, or ?from=&to= (max 31 days) → actual ShipGoods cost per store for the
 // orders placed in those days (USD). &lines=1 → also every order behind those totals (Daily Report, click on COGS): saved
