@@ -15,6 +15,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
+import { usPriceOnly } from "@/lib/price-ladder-check"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
@@ -206,7 +207,7 @@ export function AlertsTab() {
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
     if (ap.kind === "ladder") return `${head}: the next Price Ladder step. Counts as 1 feed change.`
-    const ladder = (ap.all_steps?.length || 0) > 1 && ap.target_price ? ` Starts a Price Ladder to ${c}${ap.target_price}: each next step goes by itself after 7 days on a price, if orders held (Kevin: wait, not too fast).` : ""
+    const ladder = (ap.all_steps?.length || 0) > 1 && ap.target_price ? ` Starts a Price Ladder to ${c}${ap.target_price}: ${usPriceOnly(a.store) ? "each next step comes here after 7 days on a price" : "each next step goes by itself after 7 days on a price, if orders held"} (Kevin: wait, not too fast).` : ""
     return `${head}. Counts as 1 feed change.${ladder}`
   }
   // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
@@ -362,7 +363,7 @@ export function AlertsTab() {
           return c ? { category: c.category, status: c.status, growth: c.growth } : null
         }
         const daily: Record<string, number> = {}
-        for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance) daily[l.store] = (daily[l.store] || 0) + 1
+        for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance && !l.by_hand) daily[l.store] = (daily[l.store] || 0) + 1
         setLadderDaily(daily)
         // A price changed less than 7 days ago (Prices cooldown) or on an active Price Ladder is waiting for its
         // check: a plain "raise / lower the price" alert for it (no exact price) is left out, not sent to "Fix by

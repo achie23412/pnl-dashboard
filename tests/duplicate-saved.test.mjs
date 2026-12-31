@@ -9,7 +9,7 @@ fake("@/lib/size-todo", { sizeTodoFor: () => null })
 fake("@/lib/size-check", { foundSizes: async () => [], foundTodo: () => null })
 fake("@/lib/gmc-health", { shopify: async () => ({ product: { title: "Wool Coat", body_html: "", vendor: "x", product_type: "Coat", tags: "", images: [], options: [], variants: [{ title: "M", price: "39.95", sku: "", option1: "M" }] } }) })
 fake("@/lib/product-apply", { findProductIds: async () => ["77"] })
-fake("@/lib/listing-workflow", { generateListing: async () => ({ title: "Long Winter Coat" }), createDraftInShopify: async () => { made++; return { id: "gid://shopify/Product/99" } }, adminUrl: () => "https://shop.test/99" })
+fake("@/lib/listing-workflow", { generateListing: async () => ({ title: "Long Winter Coat" }), createDraftInShopify: async () => { made++; return { id: "gid://shopify/Product/99" } }, checkPhotos: async () => "", adminUrl: () => "https://shop.test/99" })
 fake("@/lib/higgsfield", { newAngles: async () => ({ photos: [], errors: [] }), higgsfieldConfigured: () => false, isNoCredits: () => false })
 fake("@/lib/openai-images", { newAnglesOpenAI: async () => ({ photos: [], errors: [] }), openaiImagesConfigured: () => false })
 const copy = async (failures) => {

@@ -210,7 +210,7 @@
     },
     {
       "path": "/api/cron/gmc",
-      "schedule": "40 6 * * *"
+      "schedule": "55 6 * * *"
     },
     {
       "path": "/api/cron/gmc?sync=only&run=h00",
@@ -238,7 +238,7 @@
     },
     {
       "path": "/api/cron/gmc?sync=only&run=h07",
-      "schedule": "40 7 * * *"
+      "schedule": "40 6,7 * * *"
     },
     {
       "path": "/api/cron/gmc?sync=only&run=h08",

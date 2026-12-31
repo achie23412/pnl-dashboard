@@ -297,7 +297,7 @@ export async function createDraftInShopify(job: {
   price: number
   compareAt?: number | null // from the USAdrop quote (Ready for quotation): every variant gets price + this compare-at
   onePrice?: boolean
-}): Promise<{ id: string; handle: string }> {
+}): Promise<{ id: string; handle: string; sizes: { option: string; map: Record<string, string> } | null }> {
   const { before, after, price } = job
   const descriptionHtml = listingHtml(after)
 
@@ -369,7 +369,8 @@ export async function createDraftInShopify(job: {
   const r = data.productSet
   if (r.userErrors?.length) throw new DraftRefused(r.userErrors.map((e: { message: string }) => e.message).join("; "))
   if (before.url) await linkSourcePhotos(job.store, r.product.id, before.url)
-  return { id: r.product.id, handle: r.product.handle }
+  // sizes = the size names that were changed for this store, for a chart or photos that go by the old names
+  return { id: r.product.id, handle: r.product.handle, sizes: sz ? { option: sz.option, map: sz.map } : null }
 }
 
 // ── 4. Publish: set ACTIVE and publish to every sales channel (Online Store, Google & YouTube, ...) and every catalog

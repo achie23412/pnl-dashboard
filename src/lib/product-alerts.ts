@@ -882,7 +882,7 @@ export function draftPriceAlerts(list: DraftPriceInput[], sign: (store: string) 
 // Since 24 Dec 2026 also the steps held because orders dropped 15% or more (owner: "these should automatically be pushed to
 // product actions to get to 28-32%"): the morning run still never makes those by itself (Kevin: orders must hold), so they
 // waited out of sight. Here the owner decides; the row and the reason say the orders dropped.
-export interface LadderInput { id: number; store: string; product_name: string; product_id?: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string; orders_dropped?: boolean; ready_at?: string | null; cogs_pct_current?: number | null; cogs_pct_next?: number | null; cogs_estimated?: boolean }
+export interface LadderInput { id: number; store: string; product_name: string; product_id?: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string; orders_dropped?: boolean; ready_at?: string | null; by_hand?: string; cogs_pct_current?: number | null; cogs_pct_next?: number | null; cogs_estimated?: boolean }
 const LADDER_HELD = "Price Ladder: orders dropped"
 export function ladderAlerts(list: LadderInput[], sign: (store: string) => string): Alert[] {
   return list.filter((l) => l.status === "active" && (l.can_advance || l.orders_dropped) && !l.is_last && l.next_price != null).map((l) => ({
@@ -899,7 +899,9 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
       l.can_advance ? l.advance_reason : `${l.advance_reason.replace(/\.? ?Hold this price\.?.*$/, "")}. It doesn't go by itself (Kevin: only when orders hold), so you decide.`,
       ...(!l.cogs_estimated && l.cogs_pct_current != null && l.cogs_pct_next != null ? [`COGS is ${l.cogs_pct_current}% now, ${l.cogs_pct_next}% after this step (target 28-32%).`] : []),
     ],
-    fix: l.can_advance
+    fix: l.can_advance && l.by_hand
+      ? `Tick it, then Approve and apply. It doesn't go by itself: ${l.by_hand}.`
+      : l.can_advance
       ? "Nothing to do: it goes to Shopify by itself at 07:45. To do it now: tick it, then Approve and apply. Uses 1 of today's 15%."
       : "Tick it, then Approve and apply to make this step anyway. Leave it unticked to stay on this price. Uses 1 of today's 15%.",
     caveat: null,
@@ -915,7 +917,9 @@ export function waitingLadders(list: LadderInput[], sign: (store: string) => str
     .map((l) => ({
       store: l.store, product: l.product_name, ...(l.product_id ? { product_id: l.product_id } : {}), ladder: true, up: Number(l.next_price) > l.current_price,
       change: `${money2(sign(l.store), l.current_price)} → ${money2(sign(l.store), Number(l.next_price))}`, ready: l.ready_at!,
-      why: "Next Price Ladder step. It goes to Shopify by itself at 07:45 if orders held; if they dropped 15% or more it comes in To apply.",
+      why: l.by_hand
+        ? `Next Price Ladder step. It comes in To apply after this wait and doesn't go by itself: ${l.by_hand}.`
+        : "Next Price Ladder step. It goes to Shopify by itself at 07:45 if orders held; if they dropped 15% or more it comes in To apply.",
     }))
     .sort((x, y) => x.ready.localeCompare(y.ready))
 }

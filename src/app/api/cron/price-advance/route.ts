@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
-import { checkLadder } from "@/lib/price-ladder-check"
+import { checkLadder, usPriceOnly, US_ONLY } from "@/lib/price-ladder-check"
 import { storeUnits } from "@/lib/store-sales-server"
 import { applyLadderStep, outsidePriceChanges } from "@/lib/product-apply"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
@@ -18,6 +18,7 @@ export const maxDuration = 300
 // Bigger drop = wait: stays on this price. Pause a ladder on the page to stop it.
 // Google ladders too since 18 Dec 2026 (owner: "these steps should be done automatically the usual way every 7 days"),
 // each first aimed at the 28-32% COGS price from its USAdrop price (lib/google-ladder.ts).
+// Lumé's orders are checked too, but its step is never made here: it would change the US dollar price only (31 Dec 2026).
 // Needs the columns from supabase/price-ladder-check.sql; without them the page works the check out live.
 async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -99,6 +100,10 @@ async function run(req: NextRequest) {
       checked_at: check.checked_at,
     }).eq("id", ladder.id)
     if (error && !saveError) saveError = /column/i.test(error.message) ? `${error.message} (run supabase/price-ladder-check.sql)` : error.message
+    if (check.status === "ready" && usPriceOnly(String(ladder.store))) {
+      results.push({ product: ladder.product_name, store: ladder.store, status: "hold", reason: `Not made by itself: ${US_ONLY}` })
+      continue
+    }
     results.push({ product: ladder.product_name, store: ladder.store, status: check.status, reason: check.reason })
     // Orders held after 7+ days on this step → next step goes to Shopify now (Kevin: wait, not too fast)
     if (check.status === "ready") {
@@ -111,8 +116,9 @@ async function run(req: NextRequest) {
 
   // A failed step or an unsaved check makes the run count as failed: the Automations line and its to-do show it
   // (cronLogged reads "error"), instead of a green run while the same step fails every morning (audit, 20 Dec 2026)
-  // A full feed day is the planned wait (tried again tomorrow, shown on the ladder), not a failure
-  const failed = stepped.filter((x) => !x.ok && !/feed target is used|feed changes reached the/.test(x.msg))
+  // A full feed day is the planned wait (tried again tomorrow, shown on the ladder), not a failure; nor is a ladder held
+  // because its price was changed in Shopify: it shows on the ladder until someone looks at it (31 Dec 2026)
+  const failed = stepped.filter((x) => !x.ok && !/feed target is used|feed changes reached the|^Price was changed in Shopify/.test(x.msg))
   const problems = [
     ...(failed.length ? [`${failed.length} step${failed.length === 1 ? "" : "s"} not done: ${failed.slice(0, 3).map((x) => `${x.product} (${x.store}): ${x.msg}`).join("; ")}`] : []),
     ...(saveError ? [saveError] : []),

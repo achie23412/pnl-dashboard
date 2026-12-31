@@ -34,7 +34,7 @@ export async function fetchSourceJson(url: string): Promise<SourceJson> {
 
 // Key → index of the photo in the source's photo list. Key is the colour value when there is a
 // colour option (sizes may have been renamed for the market), otherwise all option values.
-export function sourcePhotoByKey(src: SourceJson): { map: Map<string, number>; byColour: boolean } {
+export function sourcePhotoByKey(src: SourceJson): { map: Map<string, number>; byColour: boolean; keyOf: (v: SrcVariant) => string } {
   const names = (src.options || []).map((o) => o.name)
   const ci = names.findIndex((n) => COLOUR.test(n.trim()))
   const imgIndex = new Map<number, number>()
@@ -43,15 +43,15 @@ export function sourcePhotoByKey(src: SourceJson): { map: Map<string, number>; b
   const variantImg = new Map<number, number>()
   ;(src.images || []).forEach((img, i) => (img.variant_ids || []).forEach((vid) => variantImg.set(vid, i)))
   const map = new Map<string, number>()
+  const keyOf = (v: SrcVariant) => { const opts = [v.option1, v.option2, v.option3]; return ci >= 0 ? norm(opts[ci]) : opts.filter(Boolean).map(norm).join("|") }
   for (const v of src.variants || []) {
     const imgId = v.image_id ?? v.featured_image?.id ?? null
     const idx = imgId != null && imgIndex.has(imgId) ? imgIndex.get(imgId)! : variantImg.get(v.id)
     if (idx == null) continue
-    const opts = [v.option1, v.option2, v.option3]
-    const key = ci >= 0 ? norm(opts[ci]) : opts.filter(Boolean).map(norm).join("|")
+    const key = keyOf(v)
     if (key && !map.has(key)) map.set(key, idx)
   }
-  return { map, byColour: ci >= 0 }
+  return { map, byColour: ci >= 0, keyOf }
 }
 
 // Our products in a store that came from an importer, with the source link saved on the job

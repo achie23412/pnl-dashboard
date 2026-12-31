@@ -7,9 +7,10 @@ import { cronLogged } from "@/lib/cron-health"
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
-// Daily (07:40 Amsterdam): read GMC issues and price suggestions for the Google stores, then apply
-// queued feed changes as far as today's limit allows. The GMC Health page shows the week's list
-// from Monday on.
+// Daily (07:55 Amsterdam): read GMC issues and price suggestions for the Google stores, then apply queued feed changes
+// as far as today's limit allows. After the Price Ladders of 07:45: a long queue took the whole 15% first, so a store's
+// ladder steps could wait day after day (31 Dec 2026). The 07:40 check for changes made outside the dashboard stays
+// (?sync=only). The GMC Health page shows the week's list from Monday on.
 async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
