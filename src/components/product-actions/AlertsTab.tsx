@@ -23,9 +23,9 @@ import { useLiveReload } from "@/lib/live"
 import { loadPart, notLoaded, type Parts } from "@/lib/load-parts"
 import { isRecrawl, isStockChange, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import type { SizeOutInput } from "@/lib/insights"
+import { insightsHref } from "@/lib/insights"
 import type { ExcludeInput } from "@/lib/scaling-marks"
-import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, sizeOutAlerts, excludeAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, excludeAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -48,6 +48,9 @@ function shopifyLink(a: Alert) {
   if (!cfg || !a.product_ids[0]) return null
   return `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/products/${a.product_ids[0]}`
 }
+
+// Every Draft line: the product's own numbers on Insights, to check it first (owner, 31 Dec 2026). A new tab, so ticks stay
+const checkLink = (a: Alert) => (actionOf(a) === "draft" && a.product_ids[0] ? insightsHref(a.store, a.product_ids[0]) : null)
 
 // "Done" is stored per alert (store + product + rule) and never reopens. An alert also closes by
 // itself once Shopify shows the product as draft / archived (hourly feed check).
@@ -295,7 +298,7 @@ export function AlertsTab() {
   const summary = (items: Alert[]) => Array.from(new Set(items.map((a) => a.store))).map((st) => {
     const xs = items.filter((a) => a.store === st)
     const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-    return `${storeLabel(st)}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("exclude") && `${k("exclude")} product${k("exclude") === 1 ? "" : "s"} with sizes excluded in Google Ads (stays for sale)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
+    return `${storeLabel(st)}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("draft_price") && `${k("draft_price")} draft price${k("draft_price") === 1 ? "" : "s"} (stays a draft)`, k("exclude") && `${k("exclude")} product${k("exclude") === 1 ? "" : "s"} with a colour excluded in Google Ads (stays for sale)`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
   }).join("\n")
   // One store (its Approve and apply button) or every ticked fix in every store (the button above the stores)
   const approveAndApply = async (list: Alert[], resume = false) => {
@@ -355,17 +358,14 @@ export function AlertsTab() {
     // What the supplier says is out of stock and Shopify still sells (owner, 21 Dec 2026)
     const stockRead = fetch("/api/supplier-stock", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
       .then((j: { items?: StockInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as StockInput[], errors: [String(e)] }))
-    // Sizes / colours the Drafting SOP takes out on their own (Insights page, owner 21 Dec 2026)
-    const sizeRead = fetch("/api/insights?view=sizes", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
-      .then((j: { items?: SizeOutInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as SizeOutInput[], errors: [String(e)] }))
     // Drafts whose price doesn't fit USAdrop's quote, as on Ready for Quotation (owner, 23 Dec 2026)
     const draftRead = fetch("/api/product-actions/draft-prices", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
       .then((j: { items?: DraftPriceInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as DraftPriceInput[], errors: [String(e)] }))
-    // What Google Ads Scaling says to exclude (SOP 5; owner, 31 Dec 2026)
+    // The colours Google Ads Scaling says to exclude (coach Kevin, 31 Dec 2026)
     const excludeRead = fetch("/api/google-scaling?list=exclude", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
       .then((j: { items?: ExcludeInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as ExcludeInput[], errors: [String(e)] }))
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, sizeRead, draftRead, excludeRead, red(7), red(14)])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, sized, draftPrices, excl, red7, red14]) => {
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, draftRead, excludeRead, red(7), red(14)])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, draftPrices, excl, red7, red14]) => {
         const ch = chRead || []
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -410,7 +410,7 @@ export function AlertsTab() {
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...sizeOutAlerts(sized.items.filter((x) => !incomplete.has(x.store))), ...excludeAlerts(excl.items.filter((x) => !incomplete.has(x.store)), d30.products, d30.stores, { from: day(29), to: day(0) })])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...excludeAlerts(excl.items.filter((x) => !incomplete.has(x.store)), d30.products, d30.stores, { from: day(29), to: day(0) })])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         const liveIds = new Set(li.map((l) => `${l.store}|${l.id}`))
@@ -422,7 +422,7 @@ export function AlertsTab() {
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         // Stores without price advice now (ad spend not read); incomplete sales have their own line
         const noPrices = (pr.not_ready || []).filter((s) => !incomplete.has(s)).map((s) => `prices of ${storeLabel(s)}`)
-        setWarnings([...notLoaded([...parts.failed, ...noPrices]), ...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...sized.errors.slice(0, 2).map((e) => `Size check (Insights): ${e}`), ...draftPrices.errors.slice(0, 2).map((e) => `Prices of drafts: ${e}`), ...excl.errors.slice(0, 2).map((e) => `Exclude list (Google Ads): ${e}`)])
+        setWarnings([...notLoaded([...parts.failed, ...noPrices]), ...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`), ...draftPrices.errors.slice(0, 2).map((e) => `Prices of drafts: ${e}`), ...excl.errors.slice(0, 2).map((e) => `Exclude list (Google Ads): ${e}`)])
         setError(null)
       })
       .catch((e: unknown) => {
@@ -463,9 +463,7 @@ export function AlertsTab() {
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
       : kind === "draft_price" ? { eur: 0, score: 0, reasons: ["nothing yet, it's a draft"], trend: null }
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
-      // A size the SOP takes out ranks by the ad spend it lost since live (owner, 21 Dec 2026)
-      : kind === "size_out" ? { eur: a.numbers?.spend30 ?? 0, score: a.numbers?.spend30 ?? 0, reasons: [`€${a.numbers?.spend30 ?? 0} ad spend since live on these sizes, ROAS under 0.7`], trend: null }
-      : kind === "exclude" ? { eur: a.numbers?.spend30 ?? 0, score: a.numbers?.spend30 ?? 0, reasons: [`€${a.numbers?.spend30 ?? 0} ad spend in 30 days on these sizes`], trend: null }
+      : kind === "exclude" ? { eur: a.numbers?.spend30 ?? 0, score: a.numbers?.spend30 ?? 0, reasons: [`€${a.numbers?.spend30 ?? 0} ad spend in 30 days without a sale`], trend: null }
       // Variant fixes rank by the product's real 30-day sales, then ad spend: the most-bought and most-clicked products
       // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
       // Size format fixes the same way: best sellers first (owner, 15 Dec 2026)
@@ -720,6 +718,7 @@ export function AlertsTab() {
                         const sr = runFor(a.store)
                         const res = resOf(a)
                         const link = shopifyLink(a)
+                        const check = checkLink(a)
                         const isOpen = openRow.has(a.id)
                         const idle = !res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id)
                         return (
@@ -765,6 +764,7 @@ export function AlertsTab() {
                               <div><b style={{ color: "var(--text)" }}>How:</b> {a.fix}</div>
                               {a.caveat && <div style={{ color: "var(--text-dim)" }}>{a.caveat}</div>}
                               <div className="flex gap-3 pt-0.5">
+                                {check && <a href={check} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Check on Insights →</a>}
                                 {link && <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Open in Shopify →</a>}
                                 {a.action && <a href={a.action.href} className="underline" style={{ color: "#64b5ff" }}>{a.action.label}</a>}
                                 {idle && <button type="button" className="touch-only underline" style={{ color: "#64b5ff" }} onClick={() => setDone(a, true)}>Mark done</button>}
@@ -894,6 +894,7 @@ export function AlertsTab() {
                       {a.caveat && <div className="mt-1" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}
                       <div className="flex flex-wrap gap-3 mt-1.5">
                         {a.action && <a href={a.action.href} className="hover:underline" style={{ color: "#64b5ff" }}>{a.action.label}</a>}
+                        {checkLink(a) && <a href={checkLink(a)!} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Check on Insights ↗</a>}
                         {link && <a href={link} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Open in Shopify ↗</a>}
                       </div>
                     </div>

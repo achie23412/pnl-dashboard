@@ -206,11 +206,11 @@ export function analyseRoasDrop(p: Props) {
     if (belowBe || cpaUp) {
       fixes.push({
         action:
-          "Exclude products: 1. Google Ads → Products → last 30 days (and last 7). 2. Filter cost ≥ $25 and ROAS < 1.8. 3. Exclude those Item IDs in Listing groups. 4. Also exclude CPC > $1.50 after $5 spent, unless it sells with profit. Products at ROAS 1.8–2.2: improve them first.",
+          "Exclude colours that waste ad spend: open Google Ads Scaling → Exclude. Never a single size, only a whole colour with €40 or more spent in 30 days and no sale. Products at ROAS 1.8–2.2: improve them first.",
         because: belowBe
           ? `The store is below break-even (${R.roas.toFixed(2)}x vs ${be.toFixed(2)}x), so some products are spending without enough sales.`
           : `Cost per order rose from ${eur(B.cpa)} to ${eur(R.cpa)}.`,
-        source: "OAK × Ascend Google Ads SOP, step 5",
+        source: "Coach Kevin, 31 Dec 2026",
       })
       fixes.push({
         action: "Check the store's average CPC in Google Ads. Above ~$1.50 (or above €1 for the whole store for 7 days)? Then do not scale, and talk to the coach about a domain switch.",

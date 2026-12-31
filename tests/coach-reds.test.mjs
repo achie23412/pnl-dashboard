@@ -133,7 +133,7 @@ test("the owner's choice hides no other fix of the product, and only a real draf
   const raise = priceAlerts([{ ...p, current_price: 49.95, suggested_price: 54.95, change_pct: 10, rule: "COGS", rule_id: "cogs_target", reason: "COGS is 36%", priority: "normal", cooldown_until: null, metrics: { roas: 3.2, be_roas: 1.6, units_sold: 4, ad_spend: 60, margin_pct: 50 } }], sign)
   const type = productTypeAlerts([{ id: 1, store: S, title: a.product, adminUrl: "#", issues: [], typeFix: { from: "", to: "Coat" } }])
   const chart = chartLabelAlerts([{ store: S, productId: "1", title: a.product, status: "ACTIVE", from: ["S"], to: ["S (UK 8/10)"] }])
-  const excl = excludeAlerts([{ store: S, product_id: "1", title: a.product, from: "2026-12-01", to: "2026-12-30", read_at: NOW, limits: { spend: 23.59, cpc: 1.42, cpcSpend: 4.72, roas: 1.8, profit: 2.5 }, items: [{ id: "shopify_GB_1_11", name: "M", spend: 25, clicks: 20, sales: 0, value: 0, rule: "roas" }] }], [set.d30], stores, { from: "2026-12-02", to: "2026-12-31" })
+  const excl = excludeAlerts([{ store: S, product_id: "1", title: a.product, from: "2026-12-01", to: "2026-12-30", read_at: NOW, limit: 40, colours: [{ name: "Navy", ids: ["shopify_UK_1_2"], spend: 44, clicks: 20 }] }], [set.d30], stores, { from: "2026-12-02", to: "2026-12-31" })
   for (const fix of [raise, type, chart, excl]) for (const list of [[a, ...fix], [...fix, a]]) assert.deepEqual(onePerProduct(list).keep, list)
   // the normal one does what every draft does
   const [real] = run()

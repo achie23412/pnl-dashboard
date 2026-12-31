@@ -9,6 +9,7 @@ import { ConfirmLine } from "@/components/ConfirmLine"
 import { PickBox } from "@/components/motion"
 import { ZoomThumb } from "@/components/PhotoZoom"
 import type { ScalingData, StoreScaling, ProductRow, Level } from "@/lib/google-scaling"
+import { COLOUR_SPEND_EUR } from "@/lib/scaling-marks"
 import type { ExcludeAnswer } from "@/lib/google-exclude"
 import { useLiveReload } from "@/lib/live"
 
@@ -21,7 +22,7 @@ const STEPS = [
   { n: 2, title: "Test campaign", text: "Run 2 full days. GMC must stay live", video: "https://www.loom.com/share/78e45e32b16c41f7acdd0828161988dd" },
   { n: 3, title: "PMax", text: "Launch on day 3 · days 1–4: change nothing · CPC above ~$1.50: talk to the coach", video: "https://www.loom.com/share/3b6f80f2eeb44347ba01cf95c4d9b4aa" },
   { n: 4, title: "Scale budget", text: "2–3 days at ROAS 2.5 or more → +20% (small: 50→80→120→180) · ROAS drops 50% → −15%" },
-  { n: 5, title: "Exclude", text: "$25 spent and ROAS below 1.8 · CPC above $1.50 after $5 · 0 Shopify sales" },
+  { n: 5, title: "Exclude", text: "No sizes, only a whole colour with €40 or more ad spend and no sale (coach Kevin)" },
   { n: 6, title: "Re-check", text: "Excluded item back above target → add it back" },
   { n: 7, title: "Winners", text: "From ~€250/day · ROAS 2.2 or more · 14 days · 3+ conversions" },
   { n: 8, title: "Brand search", text: "For Google-only stores, from ~$400/day" },
@@ -139,7 +140,8 @@ function ProductTable({ rows, conv14 = false, tools }: { rows: ProductRow[]; con
                       <ZoomThumb images={p.image ? [p.image] : null} title={p.title} size="w-11 h-11" />
                       <div className="min-w-0 w-[170px] sm:w-[250px]">
                         <div className="truncate" title={p.title}>{p.title}</div>
-                        <div className="font-mono text-[10.5px] truncate" style={{ color: "var(--text-dim)" }} title={p.itemId}>{p.itemId}</div>
+                        {p.colour ? <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }} title={(p.items || []).join("\n")}>{p.colour}, all {plural(p.items?.length || 0, "size")}</div>
+                          : <div className="font-mono text-[10.5px] truncate" style={{ color: "var(--text-dim)" }} title={p.itemId}>{p.itemId}</div>}
                       </div>
                     </div>
                   </td>
@@ -168,6 +170,7 @@ const MAX_DRAFTS = 50 // Drafting SOP: at most 50 drafts per store per day
 type Outcome = { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
 type Ask = { at: string; text: string; yes: string; go: () => Promise<void> } // at = "bar" or the row's Item ID
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+const idsOf = (p: ProductRow) => p.items || [p.itemId] // a colour's Item IDs: every size of it
 async function send<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
   const j = await r.json().catch(() => null)
@@ -175,9 +178,9 @@ async function send<T>(url: string, body: unknown): Promise<T> {
   return j as T
 }
 
-// The Exclude list with its two buttons. Exclude = that one Item ID (a size or colour) gets no ads any more in Google Ads;
+// The Exclude list with its two buttons. Exclude = that colour, in all its sizes, gets no ads any more in Google Ads;
 // Draft = the whole product offline in Shopify, through Product Actions' own step (feed limit, then read back).
-function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"] }) {
+function ExcludePanel({ s }: { s: StoreScaling }) {
   const rows = s.exclude
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [ask, setAsk] = useState<Ask | null>(null)
@@ -191,14 +194,16 @@ function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"
   const toDraft = products(ticked)
 
   const exclude = async (list: ProductRow[]) => {
-    setAsk(null); setDone(null); setWorking(`Excluding ${list.length} in Google Ads…`)
+    setAsk(null); setDone(null); setWorking(`Excluding ${plural(list.length, "colour")} in Google Ads…`)
     try {
-      const r = await send<ExcludeAnswer>("/api/google-scaling/exclude", { store: s.store, items: list.map((p) => p.itemId) })
-      setState((o) => ({ ...o, ...Object.fromEntries(r.done.map((id) => [id, "Excluded"])) }))
-      pick(r.done, false)
-      setDone({ tone: r.left.length || r.note ? "warning" : "success", text: [
-        r.done.length && `${r.done.length} excluded in Google Ads${r.campaigns.length ? ` (${r.campaigns.join(", ")})` : ", they already were"}.`,
-        r.left.length && `${r.left.length} not excluded yet when read back: check in Google Ads.`, r.note,
+      const r = await send<ExcludeAnswer>("/api/google-scaling/exclude", { store: s.store, items: list.flatMap(idsOf) })
+      // Done = every size of the colour was read back as excluded
+      const ok = list.filter((p) => idsOf(p).every((id) => r.done.includes(id))).map((p) => p.itemId), left = list.length - ok.length
+      setState((o) => ({ ...o, ...Object.fromEntries(ok.map((id) => [id, "Excluded"])) }))
+      pick(ok, false)
+      setDone({ tone: left || r.note ? "warning" : "success", text: [
+        ok.length && `${plural(ok.length, "colour")} excluded in Google Ads${r.campaigns.length ? ` (${r.campaigns.join(", ")})` : ", already done"}.`,
+        left && `${plural(left, "colour")} not fully excluded when read back: check in Google Ads.`, r.note,
       ].filter(Boolean).join(" ") })
     } catch (e) { setDone({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setWorking(null)
@@ -222,7 +227,7 @@ function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"
   }
 
   const askExclude = (at: string, list: ProductRow[]) => setAsk({ at, yes: `Yes, exclude ${list.length}`, go: () => exclude(list),
-    text: `Exclude ${list.length === 1 ? `this Item ID of "${list[0].title}"` : `${list.length} Item IDs`} in Google Ads? ${list.length === 1 ? "It gets" : "They get"} no ads any more in the running Performance Max campaign of ${s.store}. ${list.length === 1 ? "It stays" : "They stay"} for sale in the store, and it is no feed change.` })
+    text: `Exclude ${list.length === 1 ? `${list[0].colour} of "${list[0].title}" (all ${plural(idsOf(list[0]).length, "size")})` : `${list.length} colours, in all their sizes,`} in Google Ads? ${list.length === 1 ? "It gets" : "They get"} no ads any more in the running Performance Max campaign of ${s.store}. ${list.length === 1 ? "It stays" : "They stay"} for sale in the store, and it is no feed change.` })
   const askDraft = (at: string, list: ProductRow[]) => {
     const sold = list.filter((p) => (p.shopifyUnits30 || 0) > 0), one = list.length === 1 ? list[0] : null
     setAsk({ at, yes: `Yes, draft ${list.length}`, go: () => draft(list), text: [
@@ -237,20 +242,18 @@ function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"
   return (
     <Panel
       title={`Exclude (${rows.length})`}
-      sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS below 1.8 · CPC above €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS is 2.5 or more · 0 Shopify sales · last 30 full days · check every day, exclude every 2 days`}
-      right={rows.length > 0 ? <CopyButton text={rows.map((p) => p.itemId).join("\n")} label={`Copy ${rows.length} Item IDs`} /> : undefined}
+      sub={`Coach Kevin, 31 Dec 2026: no sizes, only a whole colour · €${COLOUR_SPEND_EUR} or more ad spend and no sale in any size, at Google or in Shopify · last 30 full days`}
+      right={rows.length > 0 ? <CopyButton text={rows.flatMap(idsOf).join("\n")} label={`Copy ${rows.flatMap(idsOf).length} Item IDs`} /> : undefined}
       pad={false}
     >
       {/* The steps: the same folded "How …" link as every other block (owner, 17 Dec 2026: one format) */}
       <More label="How to exclude" className="px-4 pb-3">
-        <p><b>Exclude</b> stops the ads of that one size or colour in Google Ads. It stays for sale in the store. <b>Draft</b> takes the whole product offline in Shopify and is one feed change. What is excluded or offline already leaves this list by itself.</p>
+        <p><b>Exclude</b> stops the ads of that colour, in all its sizes, in Google Ads. It stays for sale in the store. <b>Draft</b> takes the whole product offline in Shopify and is one feed change. What is excluded or offline already leaves this list by itself.</p>
         <p>By hand in Google Ads, also to put one back:</p>
         <ol className="list-decimal list-inside space-y-1">
           <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
-          <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
-          <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
-          <li>One product: double-click the Item ID → copy → Listing groups → add Item ID → Exclude → Save.</li>
-          <li>Many products: open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
+          <li>Never one size: only a colour with €{COLOUR_SPEND_EUR} or more spent over all its sizes and no sale.</li>
+          <li>Open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
           <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
         </ol>
       </More>
@@ -263,7 +266,7 @@ function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"
             {ticked.length > 0 && <Button size="sm" variant="ghost" onClick={() => pick(rows.map((p) => p.itemId), false)}>Clear</Button>}
           </>}>
             {working ? <span style={{ color: "#cfe6ff" }}>{working}</span> : <>
-              <Button size="sm" variant="primary" disabled={!ticked.length} title="No ads any more for the ticked Item IDs; they stay for sale" onClick={() => askExclude("bar", ticked)}>Exclude {ticked.length}</Button>
+              <Button size="sm" variant="primary" disabled={!ticked.length} title="No ads any more for the ticked colours; they stay for sale" onClick={() => askExclude("bar", ticked)}>Exclude {ticked.length}</Button>
               <Button size="sm" variant="danger" disabled={!toDraft.length || toDraft.length > MAX_DRAFTS} title={toDraft.length > MAX_DRAFTS ? `At most ${MAX_DRAFTS} drafts per store per day (Drafting SOP)` : "The whole product offline in Shopify"} onClick={() => askDraft("bar", toDraft)}>Draft {plural(toDraft.length, "product")}</Button>
             </>}
           </SelectionBar>
@@ -275,7 +278,7 @@ function ExcludePanel({ s, th }: { s: StoreScaling; th: ScalingData["thresholds"
           picked, pick,
           buttons: (p) => state[p.itemId] ? <Badge tone="grey">{state[p.itemId]}</Badge> : (
             <span className="inline-flex gap-1.5">
-              <Button size="sm" disabled={!!working} title="No ads any more for this size or colour; it stays for sale" onClick={() => askExclude(p.itemId, [p])}>Exclude</Button>
+              <Button size="sm" disabled={!!working} title="No ads any more for this colour; it stays for sale" onClick={() => askExclude(p.itemId, [p])}>Exclude</Button>
               <Button size="sm" variant="danger" disabled={!!working} title="The whole product offline in Shopify" onClick={() => askDraft(p.itemId, [p])}>Draft</Button>
             </span>
           ),
@@ -399,7 +402,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       </Panel>
 
       {/* 5. Exclude; a new store starts without ticks */}
-      <ExcludePanel key={s.store} s={s} th={th} />
+      <ExcludePanel key={s.store} s={s} />
 
       {/* 5b. Optimise */}
       {s.optimise.length > 0 && (
@@ -465,7 +468,7 @@ export default function GoogleScalingPage() {
         }
       })
       .catch((e) => {
-        if (!silent) setData({ today: "", usdPerEur: 0, thresholds: { excludeSpend: 0, cpcMax: 0, cpcMinSpend: 0, brandSpend: 0 }, stores: [], error: String(e) })
+        if (!silent) setData({ today: "", usdPerEur: 0, thresholds: { excludeSpend: 0, cpcMax: 0, brandSpend: 0 }, stores: [], error: String(e) })
       })
       .finally(() => {
         if (!silent) setLoading(false)

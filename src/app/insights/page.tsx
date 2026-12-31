@@ -1,8 +1,8 @@
 "use client"
 // Insights: our own version of Adgain's Insights page (owner, 21 Dec 2026: "also make a own version of it"). One Google
 // store at a time: ad spend, Google's conversions, Shopify sales and refunds per product, and per size / colour on a
-// click. Labels only: nothing here changes a product. Sizes the Drafting SOP takes out go to Product Actions.
-import Link from "next/link"
+// click. Labels only: nothing here changes a product. ?store=&product= opens one product (the link on every Draft line of
+// Product Actions, owner 31 Dec 2026).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
@@ -12,7 +12,8 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { LIFE_FROM, type WindowProduct } from "@/lib/product-alerts"
-import { sizeOut, SIZE_OUT_ROAS, SIZE_OUT_SPEND_EUR, type InsightVariant } from "@/lib/insights"
+import type { InsightVariant } from "@/lib/insights"
+import { ProductCheck } from "@/components/insights/ProductCheck"
 import { roasOf } from "@/lib/finance-guards"
 import { catalogNotComplete, spendNotRead } from "@/lib/catalog-save"
 import { useLiveReload } from "@/lib/live"
@@ -66,6 +67,13 @@ export default function InsightsPage() {
   const [names, setNames] = useState<Record<string, Record<string, string> | "loading" | "error">>({})
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<"spend" | "roas" | "sales">("spend")
+  const [check, setCheck] = useState<string | null>(null) // the product id in the address: opened on top
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search), s = q.get("store") || "", id = q.get("product") || ""
+    if (!STORES.includes(s)) return
+    setStore(s)
+    if (/^\d+$/.test(id)) setCheck(id)
+  }, [])
 
   const asked = useRef("") // the store and period on screen: an answer for another one is dropped
   // silent = reloads by itself: a failed or half read keeps the numbers on screen (audit, 22 Dec 2026)
@@ -124,8 +132,6 @@ export default function InsightsPage() {
 
   const tot = rows.reduce((t, r) => ({ spend: t.spend + r.spend, sales: t.sales + r.sales, refunds: t.refunds + r.refunds, units: t.units + r.units }), { spend: 0, sales: 0, refunds: 0, units: 0 })
   const gv = (ins?.variants || []).reduce((t, v) => ({ eur: t.eur + v.spend_eur, conv: t.conv + v.conv_value }), { eur: 0, conv: 0 })
-  const sinceLive = period === "live"
-  const flagged = sinceLive && ins?.sizes ? rows.reduce((n, r) => n + r.variants.filter(sizeOut).length, 0) : 0
   const ready = !!products && !!ins
   const cell = (n: number | null, d = 2) => (n == null ? <span style={{ color: "var(--text-dim)" }}>—</span> : n.toFixed(d))
   const openRow = (k: string, r: Row) => {
@@ -147,7 +153,7 @@ export default function InsightsPage() {
     <PageShell
       title="Insights"
       breadcrumb="Front End → Insights"
-      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales and refunds from Shopify (a refund counts on the day of its order, as on Product Performance). ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
+      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales and refunds from Shopify (a refund counts on the day of its order, as on Product Performance). ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product.`}
       stats={[
         { label: "Ad spend", value: ready && !noSpend ? money(tot.spend) : "—" },
         { label: "Sales", value: ready ? money(tot.sales) : "—", sub: ready ? `${tot.units} units` : undefined },
@@ -156,7 +162,8 @@ export default function InsightsPage() {
         { label: "Google ROAS", value: ready && gv.eur ? (gv.conv / gv.eur).toFixed(2) : "—", sub: "Google's own count" },
       ]}
     >
-      <div className="mb-4"><SlidingTabs label="Store" value={store} onChange={setStore} tabs={STORES.map((s) => ({ value: s, label: storeLabel(s) }))} /></div>
+      <div className="mb-4"><SlidingTabs label="Store" value={store} onChange={(s) => { setStore(s); setCheck(null) }} tabs={STORES.map((s) => ({ value: s, label: storeLabel(s) }))} /></div>
+      {check && <ProductCheck key={`${store}|${check}`} store={store} productId={check} onClose={() => setCheck(null)} />}
       <FilterBar right={<Button size="sm" onClick={() => load()}>Refresh</Button>}>
         <PillSelect label="Period" value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ value: p.value, label: p.label }))} />
         <PillSelect label="Sort" value={sort} onChange={(v) => setSort(v as typeof sort)} options={[{ value: "spend", label: "Ad spend" }, { value: "roas", label: "ROAS" }, { value: "sales", label: "Sales" }]} />
@@ -166,7 +173,6 @@ export default function InsightsPage() {
       {incomplete && <Notice tone="warning">Shopify didn&apos;t give all sales of {storeLabel(store)} just now, so sales and ROAS are too low. Click Refresh in a minute.</Notice>}
       {ready && noSpend && <Notice tone="warning">{noSpend}</Notice>}
       {ins && ins.errors.length > 0 && <Notice tone="info">Sizes and colours: {ins.errors.join("; ")}</Notice>}
-      {flagged > 0 && <Notice tone="warning">{flagged} size{flagged === 1 ? "" : "s"} here {flagged === 1 ? "has" : "have"} €{SIZE_OUT_SPEND_EUR}+ ad spend and ROAS under {SIZE_OUT_ROAS} since live. They&apos;re in <Link href="/product-actions" className="underline">Product Actions</Link> as &quot;Take size offline&quot; when still on sale.</Notice>}
       {!ready && !error && <Loading>Loading {storeLabel(store)}…</Loading>}
       {ready && !shown.length && !(noSpend && !rows.length) && <EmptyState title="No products">No product with ad spend or sales in this period.</EmptyState>}
       {ready && shown.length > 0 && (
@@ -225,7 +231,6 @@ export default function InsightsPage() {
                                     <th className={`${TH} text-right`}>Units</th>
                                     <th className={`${TH} text-right`}>Sales</th>
                                     <th className={`${TH} text-right`} title="Sales ÷ ad spend">ROAS</th>
-                                    <th className={`${TH} text-left`}></th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -238,7 +243,6 @@ export default function InsightsPage() {
                                       <td className={`${TD} text-right`}>{v.units ?? "—"}</td>
                                       <td className={`${TD} text-right`}>{v.sales != null ? `${sign}${v.sales.toFixed(2)}` : "—"}</td>
                                       <td className={`${TD} text-right`} style={{ color: roasColor(v.roas, r.be) }}>{cell(v.roas)}</td>
-                                      <td className={TD}>{sinceLive && sizeOut(v) ? <Badge tone="red" title={`€${v.spend_eur.toFixed(2)} ad spend since live, ROAS under ${SIZE_OUT_ROAS}: Drafting SOP takes this size out`}>Take out</Badge> : null}</td>
                                     </tr>
                                   ))}
                                 </tbody>

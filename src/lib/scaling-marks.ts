@@ -16,11 +16,11 @@ export type Marks = {
 export const variantOf = (itemId: string): string => itemId.split("_").pop() || ""
 
 export const excludeAction = (n: number): Action => ({
-  level: "do", title: `Exclude ${n} product item(s)`,
-  detail: "They waste spend under the SOP rules. Tick them in the list below and press Exclude, or draft the whole product. Check daily, exclude every 2 days: Google's conversions land late.",
+  level: "do", title: `Exclude ${n} colour${n === 1 ? "" : "s"}`,
+  detail: "€40 or more ad spend in 30 days and not one sale in any size. Tick them in the list below and press Exclude: the ads of that colour stop, it stays for sale.",
   rule: EXCLUDE_RULE,
 })
-const EXCLUDE_RULE = "SOP 5: $25 + ROAS < 1.8 · CPC > $1.50 after $5 · 0 Shopify sales"
+const EXCLUDE_RULE = "Coach Kevin, 31 Dec 2026: no sizes, only a whole colour with €40+ and no sale"
 export const NOTHING_TODAY: Action = { level: "ok", title: "Nothing to change today", detail: "No scaling step, roll-back or exclusion is due. Check again tomorrow.", rule: "SOP 4–6: check daily" }
 
 export function withMarks(s: StoreScaling, m: Marks): StoreScaling {
@@ -29,11 +29,13 @@ export function withMarks(s: StoreScaling, m: Marks): StoreScaling {
     return { ...p, image: m.photos[variantOf(p.itemId)] || shop?.image || null, status: shop?.status || null, variants: shop?.variants ?? null, variant: m.names?.[variantOf(p.itemId)] || null }
   })
   const gone = new Set(m.excluded || [])
-  const all = mark(s.exclude)
-  const exclude = all.filter((p) => !gone.has(p.itemId) && (p.status === null || p.status === "active"))
-  const excluded = all.filter((p) => gone.has(p.itemId)).length
+  // Numbers saved before 31 Dec 2026 list single sizes: those are never excluded any more
+  const all = mark(s.exclude.filter((p) => p.items?.length))
+  const off = (p: ProductRow) => p.items!.every((id) => gone.has(id)) // every size of the colour
+  const exclude = all.filter((p) => !off(p) && (p.status === null || p.status === "active"))
+  const excluded = all.filter(off).length
   // The to-do counts the same products as the list
-  const at = s.actions.findIndex((a) => a.rule === EXCLUDE_RULE)
+  const at = s.actions.findIndex((a) => a.rule === EXCLUDE_RULE || a.rule.startsWith("SOP 5: $25"))
   let actions = s.actions
   if (at >= 0) actions = exclude.length ? s.actions.map((a, i) => (i === at ? excludeAction(exclude.length) : a)) : s.actions.filter((_, i) => i !== at)
   if (at >= 0 && !actions.some((a) => a.level === "do" || a.level === "warn")) actions = [NOTHING_TODAY, ...actions.filter((a) => a.title !== NOTHING_TODAY.title)]
@@ -44,35 +46,65 @@ export function withMarks(s: StoreScaling, m: Marks): StoreScaling {
   }
 }
 
-// The Exclude list for Product Actions (owner, 31 Dec 2026: "these all should be automatically be pushed to product actions
-// if they are under the sop rules"): one line per product with the sizes and colours that break SOP 5. Never on old or half
-// numbers: a list older than a day, or a store whose exclusions weren't read, says so instead.
+// ---- What to exclude (coach Kevin, 31 Dec 2026, asked whether he excludes sizes: "Alleen als ze bijvoorbeeld 40€ spend
+// hebben zonder sale. Dan zou je t kunnen doen. Dus alleen de variant uitzetten. Alleen variants af en toe"; owner: "no
+// sizes only variant colors sometimes"). So never a size: only a whole colour, from €40 ad spend without a sale.
+export const COLOUR_SPEND_EUR = 40
+export type Sold = Record<string, Record<string, number>> // units per product id, per variant id; "" = a line without one
+const cents = (n: number) => Math.round(n * 100) / 100
+/** Products with €40 or more on Item IDs without a sale: only there can a colour reach it. sold null = Google's count only. */
+export function wasteProducts(rows: ProductRow[], sold: Sold | null): string[] {
+  const by = new Map<string, number>()
+  for (const r of rows) if (!r.conv30 && !sold?.[r.productId]?.[variantOf(r.itemId)]) by.set(r.productId, (by.get(r.productId) || 0) + r.spend30)
+  return Array.from(by).filter(([, spend]) => cents(spend) >= COLOUR_SPEND_EUR).map(([id]) => id)
+}
+/** One row per colour of a product with €40+ and no sale in any of its sizes, not at Google and not in Shopify.
+ *  colours = every variant id of the product → its colour ("" = none). One colour only: that is the whole product, which
+ *  the draft rules judge. A sale whose colour isn't known could be of any colour, so then nothing is advised. */
+export function wastedColours(rows: ProductRow[], title: string, colours: Record<string, string>, sold: Record<string, number>): ProductRow[] {
+  const names = Array.from(new Set(Object.values(colours)))
+  if (names.length < 2 || names.includes("") || Object.keys(sold).some((v) => sold[v] && !colours[v])) return []
+  return names.flatMap((colour) => {
+    const ids = Object.keys(colours).filter((v) => colours[v] === colour)
+    const own = rows.filter((r) => ids.includes(variantOf(r.itemId))).sort((a, b) => b.spend30 - a.spend30)
+    const sum = (f: (r: ProductRow) => number) => cents(own.reduce((n, r) => n + f(r), 0))
+    const spend30 = sum((r) => r.spend30), clicks30 = sum((r) => r.clicks30), spend7 = sum((r) => r.spend7), spend14 = sum((r) => r.spend14)
+    if (spend30 < COLOUR_SPEND_EUR || own.some((r) => r.conv30) || ids.some((v) => sold[v])) return []
+    const id = own[0].itemId.slice(0, own[0].itemId.lastIndexOf("_") + 1)
+    return [{
+      itemId: own[0].itemId, productId: own[0].productId, title, colour, items: ids.map((v) => id + v),
+      spend30, clicks30, conv30: 0, value30: 0, roas30: 0, cpc30: clicks30 ? spend30 / clicks30 : null,
+      spend7, roas7: spend7 ? 0 : null, spend14, conv14: 0, roas14: spend14 ? 0 : null, spendLast3: sum((r) => r.spendLast3),
+      shopifyUnits30: own[0].shopifyUnits30, reason: `€${spend30.toFixed(2)} on ${colour} in 30 days, 0 sales`,
+    }]
+  })
+}
+
+// The Exclude list for Product Actions (owner, 31 Dec 2026: "these all should be automatically be pushed to product
+// actions"): one line per product with its colours. Never on old or half numbers: a list older than a day, or a store whose
+// sales or exclusions weren't read, says so instead.
 export interface ExcludeInput {
   store: string; product_id: string; title: string
-  // Google's own numbers of each size (30 full days) and which SOP 5 rule it breaks
-  items: { id: string; name: string | null; spend: number; clicks: number; sales: number; value: number; rule: ExcludeRule }[]
-  // The SOP's limits; the dollar ones in the ad account's euros. profit = its "unless it is selling profitably"
-  limits: { spend: number; cpc: number; cpcSpend: number; roas: number; profit: number }
+  colours: { name: string; ids: string[]; spend: number; clicks: number }[] // ids = the Item IDs of all its sizes
+  limit: number // COLOUR_SPEND_EUR
   from: string; to: string; read_at: string // which days, and when they were read from Google Ads
 }
-export type ExcludeRule = "cpc" | "roas" | "sales"
-type Saved = { today: string; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number }; stores: StoreScaling[]; googleUnread?: string[] }
+type Saved = { today: string; stores: StoreScaling[]; googleUnread?: string[]; salesUnread?: string[] }
 const daysFrom = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 const MAX_AGE_MS = 24 * 3600_000
 export function excludeList(data: Saved | null, savedAt: string | null, now = Date.now()): { items: ExcludeInput[]; errors: string[] } {
   if (!data || !savedAt) return { items: [], errors: ["Google Ads Scaling has no numbers yet"] }
   if (now - Date.parse(savedAt) > MAX_AGE_MS) return { items: [], errors: [`the numbers are from ${savedAt.slice(0, 10)}, waiting for new ones`] }
-  const th = data.thresholds
-  const limits = { spend: th.excludeSpend, cpc: th.cpcMax, cpcSpend: th.cpcMinSpend, roas: EXCLUDE_ROAS, profit: TARGET_ROAS }
-  const items: ExcludeInput[] = [], errors = (data.googleUnread || []).map((s) => `Google Ads of ${s} not read`)
+  const items: ExcludeInput[] = []
+  const errors = [...(data.googleUnread || []).map((s) => `Google Ads of ${s} not read`), ...(data.salesUnread || []).map((s) => `Shopify sales of ${s} not read`)]
   for (const s of data.stores) {
     // SOP 2-3: the test campaign and the first 4 days of the main campaign are left alone
     if (!s.exclude.length || !s.main || s.main.dayN <= LEARNING_DAYS) continue
     if (s.unmarked?.includes("Google Ads")) { errors.push(`what ${s.store} excludes already not read`); continue }
     const by = new Map<string, ExcludeInput>()
     for (const p of s.exclude) {
-      const e = by.get(p.productId) || { store: s.store, product_id: p.productId, title: p.title, items: [], limits, from: daysFrom(data.today, -30), to: daysFrom(s.today, -1), read_at: savedAt }
-      e.items.push({ id: p.itemId, name: p.variant || null, spend: p.spend30, clicks: p.clicks30, sales: p.conv30, value: p.value30, rule: /^CPC/.test(p.reason) ? "cpc" : /ROAS/.test(p.reason) ? "roas" : "sales" })
+      const e = by.get(p.productId) || { store: s.store, product_id: p.productId, title: p.title, colours: [], limit: COLOUR_SPEND_EUR, from: daysFrom(data.today, -30), to: daysFrom(s.today, -1), read_at: savedAt }
+      e.colours.push({ name: p.colour || "", ids: p.items || [], spend: p.spend30, clicks: p.clicks30 })
       by.set(p.productId, e)
     }
     items.push(...Array.from(by.values()))

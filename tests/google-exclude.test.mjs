@@ -164,7 +164,7 @@ test("no room left in Google's daily limit: refused before anything is sent", as
 
 // ---- the page's side ----
 const { withMarks, excludeAction, NOTHING_TODAY } = await load("lib/scaling-marks.ts")
-const row = (n) => ({ itemId: ID(n), productId: `9${n}`, title: `Coat ${n}`, roas14: 1 })
+const row = (n) => ({ itemId: ID(n), productId: `9${n}`, title: `Coat ${n}`, colour: "Navy", items: [ID(n)], roas14: 1 }) // one colour, here with one size
 const store = (over = {}) => ({ store: "Susan & Allen", exclude: [row(1), row(2), row(3), row(4)], optimise: [], recheck: [], winners: [row(5)], actions: [excludeAction(4)], ...over })
 const live = (n) => ({ [`9${n}`]: { image: `p${n}.jpg`, status: "active", variants: 6 } })
 
@@ -172,9 +172,18 @@ test("excluded and offline products leave the list and the to-do; photos: the co
   const s = withMarks(store(), { products: { ...live(1), ...live(2), 93: { image: null, status: "draft", variants: 1 }, ...live(5) }, photos: { 11: "blue.jpg" }, excluded: [ID(2)] })
   assert.deepEqual(s.exclude.map((p) => [p.itemId, p.image, p.variants]), [[ID(1), "blue.jpg", 6]]) // 4 isn't in Shopify any more
   assert.deepEqual(s.excludeOff, { excluded: 1, offline: 2 })
-  assert.equal(s.actions[0].title, "Exclude 1 product item(s)")
+  assert.equal(s.actions[0].title, "Exclude 1 colour")
   assert.equal(s.winners[0].image, "p5.jpg")
   assert.deepEqual(s.unmarked, [])
+})
+
+test("a colour is off only when every size of it is; single sizes saved before 31 Dec 2026 are never listed", () => {
+  const two = { ...row(1), items: [ID(1), ID(2)] }, { items: _items, colour: _colour, ...size } = row(3)
+  const m = (excluded) => ({ products: { ...live(1), ...live(3) }, photos: {}, excluded })
+  assert.equal(withMarks(store({ exclude: [two] }), m([ID(1)])).exclude.length, 1)
+  assert.equal(withMarks(store({ exclude: [two] }), m([ID(1), ID(2)])).exclude.length, 0)
+  const old = withMarks(store({ exclude: [size], actions: [{ ...excludeAction(4), rule: "SOP 5: $25 + ROAS < 1.8 · CPC > $1.50 after $5 · 0 Shopify sales" }] }), m([]))
+  assert.deepEqual([old.exclude, old.actions, old.excludeOff], [[], [NOTHING_TODAY], { excluded: 0, offline: 0 }])
 })
 
 test("nothing left to exclude: the to-do goes too", () => {
@@ -189,7 +198,7 @@ test("Shopify or Google not read: every product stays in the list, and it says w
   const s = withMarks(store(), { products: null, photos: {}, excluded: null })
   assert.equal(s.exclude.length, 4)
   assert.equal(s.exclude[0].status, null)
-  assert.equal(s.actions[0].title, "Exclude 4 product item(s)")
+  assert.equal(s.actions[0].title, "Exclude 4 colours")
   assert.deepEqual(s.unmarked, ["Shopify", "Google Ads"])
 })
 
@@ -239,18 +248,18 @@ test("the button's request: owner only, a Google store, real Item IDs, at most 2
 
 // ---- Product Actions: the same list, applied by the Approve and apply job (owner, 31 Dec 2026) ----
 const shopify = (names = {}) => (_url, body) => json({ data: { nodes: body.variables.ids.map((id) => { const n = id.split("/").pop(); return id.includes("/Product/") ? { legacyResourceId: n, status: "ACTIVE", variantsCount: { count: 3 } } : { legacyResourceId: n, title: names[n] || "Default Title" } }) } })
-const waste = (n, over = {}) => ({ ...row(n), spend30: 10 + n, clicks30: n, conv30: 0, value30: 0, reason: `CPC €${n}.00`, ...over })
+const waste = (n, over = {}) => ({ ...row(n), spend30: 40 + n, clicks30: n, conv30: 0, value30: 0, reason: "", ...over })
 const listOf = async () => (await (await load("app/api/google-scaling/route.ts")).GET(new Request("https://dash.test/api/google-scaling?list=exclude"))).json()
-const saved = (s, hours = 1) => [{ key: "google-scaling-last-good-v2", ran_at: new Date(Date.now() - hours * 3600e3).toISOString(), ok: true, result: { today: "2026-12-31", thresholds: { excludeSpend: 23.59, cpcMax: 1.42, cpcMinSpend: 4.72 }, stores: [{ today: "2026-12-31", ...s }] } }]
+const saved = (s, hours = 1) => [{ key: "google-scaling-last-good-v2", ran_at: new Date(Date.now() - hours * 3600e3).toISOString(), ok: true, result: { today: "2026-12-31", thresholds: { excludeSpend: 23.59, cpcMax: 1.42 }, stores: [{ today: "2026-12-31", ...s }] } }]
 const running = { name: "PMax", dayN: 20 }
 
-test("the list for Product Actions: per product, with the store's own size names, without what is excluded already", async () => {
+test("the list for Product Actions: the colours per product, without what is excluded already", async () => {
   const g = fakeGoogle({ tree: [node(1, "SUBDIVISION"), node(2, "UNIT_INCLUDED", 1), node(3, "UNIT_EXCLUDED", 1, ID(2).toLowerCase())] })
-  const second = waste(1, { itemId: "shopify_US_91_12", spend30: 6 })
-  world(g, { tables: { sync_status: saved(store({ main: running, exclude: [waste(1), waste(2), second] })) }, shop: shopify({ 11: "M / Navy", 12: "L / Navy" }) })
+  const second = waste(1, { itemId: "shopify_US_91_12", items: ["shopify_US_91_12", "shopify_US_91_13"], colour: "Khaki", spend30: 61 })
+  world(g, { tables: { sync_status: saved(store({ main: running, exclude: [waste(1), waste(2), second] })) }, shop: shopify() })
   const r = await listOf()
   assert.deepEqual(r.errors, [])
-  assert.deepEqual(r.items.map((x) => [x.store, x.product_id, x.title, x.items.map((i) => [i.id, i.name, i.spend, i.rule])]), [["Susan & Allen", "91", "Coat 1", [[ID(1), "M / Navy", 11, "cpc"], ["shopify_US_91_12", "L / Navy", 6, "cpc"]]]])
+  assert.deepEqual(r.items.map((x) => [x.store, x.product_id, x.title, x.colours]), [["Susan & Allen", "91", "Coat 1", [{ name: "Navy", ids: [ID(1)], spend: 41, clicks: 1 }, { name: "Khaki", ids: ["shopify_US_91_12", "shopify_US_91_13"], spend: 61, clicks: 1 }]]])
 })
 
 test("no list on old or missing numbers; older than 3 hours is fine and never makes the page wait for a new build", async () => {
@@ -258,7 +267,6 @@ test("no list on old or missing numbers; older than 3 hours is fine and never ma
   const tables = (h) => ({ tables: { sync_status: saved(store({ main: running, exclude: [waste(1)] }), h) }, shop: shopify() })
   world(g, tables(20))
   assert.equal((await listOf()).items.length, 1)
-  assert.equal((await listOf()).items[0].items[0].name, null) // one size only: Shopify's "Default Title" is no name
   world(g, tables(25))
   assert.deepEqual([(await listOf()).items.length, /waiting for new ones/.test((await listOf()).errors[0])], [0, true])
   world(g, { shop: shopify() })
@@ -277,7 +285,7 @@ test("the job sends a store's exclusions to Google once and gives every product 
   assert.equal((await PUT(req)).status, 200)
   const job = w.tables.sync_status.find((r) => r.key === "apply-run:Susan & Allen").result
   assert.deepEqual([job.ok, job.failed, job.finished], [2, 1, true])
-  assert.equal(job.results["exclude|1"].msg, "1 size excluded in Google Ads")
+  assert.equal(job.results["exclude|1"].msg, "Excluded in Google Ads (1 size)")
   assert.match(job.results["exclude|3"].msg, /no Item ID/)
   assert.deepEqual(excluded(g), [ID(1).toLowerCase(), ID(2).toLowerCase()])
   assert.deepEqual(g.asked, ["read", "read", "check", "change", "read"])

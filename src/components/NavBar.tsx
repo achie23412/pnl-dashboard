@@ -330,7 +330,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/price-ladder": "price ladder steps increase slow gradual",
   "/season-board": "season seasonal calendar trends",
   "/gmc-health": "gmc merchant center disapproved disapproval counterfeit feed limit price suggestion google health",
-  "/insights": "insights adgain roas per product size colour variant spend clicks google conversions refunds break even take size offline",
+  "/insights": "insights adgain roas per product size colour variant spend clicks google conversions refunds break even draft check",
   "/performance": "product performance adgain dashboard cost cv conversion value qty refunds clicks ctr cpc cpa roas 7 14 30 days ber break even trend export csv filters presets columns draft",
   "/google-scaling": "google ads scaling scale budget pmax test campaign exclude exclusions winners winner campaign brand search roas cpc oak ascend sop",
 }

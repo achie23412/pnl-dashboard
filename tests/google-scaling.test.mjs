@@ -77,3 +77,67 @@ test("a saved copy without a store's Google account is built again after an hour
   assert.deepEqual(await ask({ googleUnread: ["Helen Downey"] }, 60), { built: true, asked: true })
   assert.deepEqual(await ask({ googleUnread: ["Helen Downey"] }, 30), { built: false, asked: false }) // at most once an hour: Google's daily limit
 })
+
+// Coach Kevin, 31 Dec 2026: no sizes, only a whole colour with €40+ and no sale. From Google's rows and Shopify's orders to
+// the Exclude list. Product 1: Khaki = 11, 12, 13 · Green = 14 (on Shopify's second page).
+const spent = (variant, euros, conversions = 0) => ({
+  customer: { timeZone: "Europe/Dublin", currencyCode: "EUR" }, segments: { date: day(2), hour: 12, productItemId: `shopify_ie_1_${variant}`, productTitle: "Trousers / S" },
+  campaign: { name: "PMax", advertisingChannelType: "PERFORMANCE_MAX", status: "ENABLED", campaignBudget: "b1" }, campaignBudget: { amountMicros: "50000000" },
+  metrics: { costMicros: String(euros * 1e6), clicks: "30", impressions: "100", conversions, conversionsValue: conversions * 40 },
+})
+const wf = async (rows, orders, { failColours = false } = {}) => {
+  testEnv({ GOOGLE_ADS_CLIENT_ID: "x", GOOGLE_ADS_CLIENT_SECRET: "x", GOOGLE_ADS_REFRESH_TOKEN: "x", GOOGLE_ADS_DEVELOPER_TOKEN: "x" })
+  globalThis.__cache?.clear()
+  const asked = []
+  const variant = (id, colour) => ({ legacyResourceId: String(id), title: `S / ${colour}`, selectedOptions: [{ name: "Size", value: "S" }, { name: "Colour", value: colour }] })
+  fakeWorld({
+    keys: { sync_status: ["key"], google_budget_history: ["store", "campaign", "budget_date"] },
+    hosts: {
+      "myshopify.com": (url, body) => {
+        const mine = url.hostname.startsWith("qqs4yc-x4")
+        if (url.pathname.endsWith("orders.json")) return json({ orders: mine ? orders : [] })
+        if (!/variants\(first: 250/.test(body?.query || "")) return json({})
+        asked.push(body.variables.id)
+        if (failColours) return json({ errors: "down" }, 500)
+        const second = body.variables.after === "p2"
+        return json({ data: { product: { title: "Trousers", variants: { nodes: second ? [variant(14, "Green")] : [variant(11, "Khaki"), variant(12, "Khaki"), variant(13, "Khaki")], pageInfo: { hasNextPage: !second, endCursor: second ? null : "p2" } } } } })
+      },
+      "googleapis.com": (url, body) => {
+        if (url.hostname.startsWith("oauth2")) return json({ access_token: "x", expires_in: 3000 })
+        return json([{ results: url.pathname.includes("8598830443") && !/change_event/.test(JSON.stringify(body)) ? rows : [] }])
+      },
+      "windsor.ai": () => json({ data: [] }),
+      "frankfurter.dev": (url) => json(url.pathname.endsWith("latest") ? { rates: { USD: 1.1, GBP: 0.85, AUD: 1.7 } } : { rates: { [day(3)]: { USD: 1.1, GBP: 0.85, AUD: 1.7 } } }),
+    },
+  })
+  const { buildScaling } = await load("lib/google-scaling.ts")
+  const data = await buildScaling()
+  return { data, asked, s: data.stores.find((x) => x.store === "Walsh & Farley") }
+}
+const sale = (id, variant, back = 1) => ({ id, created_at: `${day(back)}T10:00:00Z`, cancelled_at: null, line_items: [{ id, product_id: 1, variant_id: variant, variant_title: "S", title: "Trousers", quantity: 1, price: "39.95" }], refunds: [] })
+
+test("a colour that took €40 without a sale is on the Exclude list with all its Item IDs; no single size is", async () => {
+  const { s, data, asked } = await wf([spent(11, 30), spent(12, 14.73), spent(14, 90, 2)], [sale(1, 14)])
+  assert.deepEqual(s.exclude.map((p) => [p.title, p.colour, p.items, p.spend30, p.clicks30]), [["Trousers", "Khaki", ["shopify_IE_1_11", "shopify_IE_1_12", "shopify_IE_1_13"], 44.73, 60]])
+  assert.equal(s.actions.filter((a) => a.title === "Exclude 1 colour").length, 1)
+  assert.equal(asked.length, 2) // both pages of the one product that can have such a colour
+  assert.equal(data.salesUnread, undefined)
+})
+
+test("a dear click, or €30 on one size, is no reason any more; then Shopify isn't asked for colours either", async () => {
+  const { s, asked } = await wf([spent(11, 30), spent(14, 90, 2)], [sale(1, 14)])
+  assert.deepEqual([s.exclude, asked], [[], []])
+  assert.ok(!s.actions.some((a) => /Exclude/.test(a.title)))
+})
+
+test("a sale this morning of a size without ads spares the colour", async () => {
+  const { s } = await wf([spent(11, 30), spent(12, 14.73), spent(14, 90, 2)], [sale(1, 13, 0)])
+  assert.deepEqual(s.exclude, [])
+})
+
+test("Shopify's colours not read: nothing is advised, the page says so and tries again within the hour", async () => {
+  const { s, data } = await wf([spent(11, 30), spent(12, 14.73), spent(14, 90, 2)], [sale(1, 14)], { failColours: true })
+  assert.deepEqual(s.exclude, [])
+  assert.ok(s.actions.some((a) => a.level === "warn" && a.title === "Shopify sales not read"))
+  assert.deepEqual(data.salesUnread, ["Walsh & Farley"])
+})

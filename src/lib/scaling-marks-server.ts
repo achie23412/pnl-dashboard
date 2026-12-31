@@ -42,9 +42,10 @@ async function markStore(s: StoreScaling): Promise<StoreScaling> {
   if (!rows.length) return s
   const list = (f: (p: (typeof rows)[number]) => string) => Array.from(new Set(rows.map(f))).filter((x) => /^\d+$/.test(x)).sort().join(",")
   const say = (what: string) => (e: unknown) => { console.error(`Google Ads Scaling, ${s.store}, ${what}:`, e instanceof Error ? e.message : String(e)); return null }
+  const colours = (s.exclude || []).flatMap((p) => p.items || []) // the Item IDs of the colours on the Exclude list
   const [shop, excluded] = await Promise.all([
     withTimeLimit(shopMarks(s.store, list((p) => p.productId), list((p) => variantOf(p.itemId))), 8000).catch(say("photos not read")),
-    s.exclude.length ? withTimeLimit(excludedOf(s.store, s.exclude.map((p) => p.itemId)), 8000).catch(say("exclusions not read")) : [],
+    colours.length ? withTimeLimit(excludedOf(s.store, colours), 8000).catch(say("exclusions not read")) : [],
   ])
   return withMarks(s, { products: shop?.products || null, photos: shop?.photos || {}, names: shop?.names, excluded })
 }

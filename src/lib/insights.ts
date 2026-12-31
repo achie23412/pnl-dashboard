@@ -2,10 +2,8 @@
 // numbers per size / colour (Windsor) next to Shopify's sales of that size / colour (the saved order copy). Pure: no
 // database here, so tests can load it (tests/insights.test.mjs). Reading is in insights-server.ts.
 
-// Drafting SOP (Ascend): a size or colour with €30 or more ad spend since live and ROAS since live under 0.7 is taken
-// out on its own; the rest of the product stays live.
-export const SIZE_OUT_SPEND_EUR = 30
-export const SIZE_OUT_ROAS = 0.7
+// One product opened on the page: the link on every Draft line of Product Actions (owner, 31 Dec 2026)
+export const insightsHref = (store: string, productId: string) => `/insights?store=${encodeURIComponent(store)}&product=${productId}`
 
 export type GoogleVariant = { productId: string; variantId: string; title: string; spend: number; clicks: number; conversions: number; conversionValue: number }
 export type ShopVariant = { qty: number; revenue: number; productId: string; title: string; variant: string }
@@ -16,7 +14,7 @@ export interface InsightVariant {
   variant: string // "M / Black"
   product: string // Shopify title, else Google's
   spend: number // store currency
-  spend_eur: number // Windsor's own EUR, for the SOP's €30
+  spend_eur: number // Windsor's own EUR
   clicks: number
   conversions: number // Google's count
   conv_value: number // Google's conversion value, ad-account money like spend_eur
@@ -60,19 +58,4 @@ export function joinVariants(google: GoogleVariant[], shop: Map<string, ShopVari
   const rows = Array.from(out.values())
   for (const v of rows) v.roas = v.sales != null && v.spend > 0 ? r2(v.sales / v.spend) : null
   return rows.sort((a, b) => b.spend - a.spend || (b.sales ?? 0) - (a.sales ?? 0))
-}
-
-/** The SOP's size check on since-live numbers: €30+ spend and ROAS under 0.7 (no sales = ROAS 0). Needs Shopify sizes. */
-export const sizeOut = (v: InsightVariant) => v.sales != null && v.spend_eur >= SIZE_OUT_SPEND_EUR && (v.roas ?? 0) < SIZE_OUT_ROAS
-
-// A product with sizes to take out, as Product Actions shows it (/api/insights?view=sizes)
-export interface SizeOutInput {
-  store: string
-  product_id: string
-  title: string
-  variants: { id: string; title: string; spend_eur: number; roas: number }[]
-  all: boolean // these are every variant still on sale: taking them out drafts the product
-  from: string // "since live" = the dashboard's first day of numbers
-  spend_min_eur: number // SIZE_OUT_SPEND_EUR
-  roas_under: number // SIZE_OUT_ROAS
 }

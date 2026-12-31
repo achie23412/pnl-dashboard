@@ -9,9 +9,9 @@
 // converted at today's ECB rate):
 //   target ROAS 2.5 · scale +20% after 2–3 on-target days in a row (small budgets 50→80→120→180)
 //   50%+ dip after scaling → budget −15% · PMax days 1–4: change nothing · CPC > $1.50 → don't scale
-//   exclude: $25 spent + ROAS < 1.8 (1.8–2.2 optimise) · CPC > $1.50 after $5 unless profitable
-//   · spend with 0 Shopify sales · winner campaign from ~€250/day: ROAS ≥ 2.2, 14d, ≥ 3 conversions
-//   · brand search: Google-only stores from ~$400/day
+//   exclude: no sizes, only a whole colour with €40+ and 0 sales (coach Kevin, 31 Dec 2026; replaces the SOP's rules per
+//   Item ID, see scaling-marks.ts) · ROAS 1.8–2.2 optimise · winner campaign from ~€250/day: ROAS ≥ 2.2, 14d,
+//   ≥ 3 conversions · brand search: Google-only stores from ~$400/day
 import { fetchWindsor } from "./windsor"
 import { googleAdsDirectConfigured, fetchGoogleCampaignRowsDirect, fetchGoogleProductRowsDirect, googleFailText, type GoogleAccountFail } from "./google-ads-direct"
 
@@ -43,6 +43,7 @@ import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
 import { unitsIn30Days, type StatsRead } from "./product-stats"
 import { EXCLUDE_ROAS, excludeAction, LEARNING_DAYS, NOTHING_TODAY, TARGET_ROAS } from "./scaling-marks"
+import { wastedIn } from "./scaling-colours"
 import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
@@ -51,7 +52,6 @@ export const SOP = {
   optimiseRoas: 2.2,
   excludeSpendUsd: 25,
   cpcMaxUsd: 1.5,
-  cpcMinSpendUsd: 5,
   learningDays: LEARNING_DAYS,
   testDays: 2,
   minStreak: 2,
@@ -87,6 +87,9 @@ export interface ProductRow {
   status?: string | null // of the whole product: active, draft, archived, deleted
   variants?: number | null // how many sizes and colours the product has
   variant?: string | null // this size and colour as the store names it
+  // On the Exclude list a row is one colour in all its sizes: its name and every Item ID of it, also sizes without spend
+  colour?: string
+  items?: string[]
 }
 // Calendar day in a timezone (the store's own day, same as daily_revenue / daily_spend)
 const dayInTz = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
@@ -116,7 +119,7 @@ export interface StoreScaling {
   excludeOff?: { excluded: number; offline: number } // left out of the Exclude list: excluded in Google Ads, not live in Shopify
   unmarked?: string[] // "Shopify", "Google Ads": not read just now, so photos or what is off already are missing
 }
-export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[]; googleUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for; googleUnread: stores whose Google Ads account wasn't read
+export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string }; salesUnread?: string[]; googleUnread?: string[] } // salesUnread: stores Shopify gave no (complete) sales for; googleUnread: stores whose Google Ads account wasn't read
 
 const num = (v: unknown) => Number(v) || 0
 const roasOf = (value: number, spend: number) => (spend > 0 ? value / spend : null)
@@ -173,7 +176,7 @@ export async function buildScaling(): Promise<ScalingData> {
   ])
   const usd = rates.USD
   const fromUsd = (x: number) => x / usd
-  const th = { excludeSpend: round2(fromUsd(SOP.excludeSpendUsd)), cpcMax: round2(fromUsd(SOP.cpcMaxUsd)), cpcMinSpend: round2(fromUsd(SOP.cpcMinSpendUsd)), brandSpend: Math.round(fromUsd(SOP.brandSpendUsd)) }
+  const th = { excludeSpend: round2(fromUsd(SOP.excludeSpendUsd)), cpcMax: round2(fromUsd(SOP.cpcMaxUsd)), brandSpend: Math.round(fromUsd(SOP.brandSpendUsd)) }
 
   const sb = getServiceClient()
   // The same numbers as the Daily Report and Main Hub: Shopify revenue and Google spend per STORE day
@@ -239,6 +242,43 @@ export async function buildScaling(): Promise<ScalingData> {
     const { data } = await sb.from("google_budget_history").select("store,campaign,budget_date,budget").gte("budget_date", from35)
     for (const r of (data || []) as { store: string; campaign: string; budget_date: string; budget: number }[]) savedBudget.set(`${r.store}|${r.campaign}|${String(r.budget_date).slice(0, 10)}`, num(r.budget))
   }
+
+  // Each Item ID (a size of a colour) with its numbers over the store's last 30 full days
+  const itemRows = GMC_STORES.map((store) => {
+    const today = dayInTz(STORE_TIMEZONE[store] || "Europe/Amsterdam"), yesterday = addDays(today, -1)
+    const pr = prodRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.channel === "Google" && WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store)
+    const items: Record<string, ProductRow & { _v7: number; _v14: number; _firstSpend: string }> = {}
+    for (const r of pr) {
+      const raw = String(r.product_item_id || "")
+      const m = raw.match(/^shopify_[a-z]+_(\d+)_/i)
+      if (!m) continue
+      const d = String(r.date).slice(0, 10)
+      if (d > yesterday) continue // full store days only
+      const it = items[raw] || (items[raw] = {
+        itemId: googleItemId(raw), productId: m[1], title: String(r.product_title || ""),
+        spend30: 0, clicks30: 0, conv30: 0, value30: 0, roas30: null, cpc30: null,
+        spend7: 0, roas7: null, spend14: 0, conv14: 0, roas14: null, spendLast3: 0,
+        shopifyUnits30: null, reason: "", _v7: 0, _v14: 0, _firstSpend: d,
+      })
+      const sp = num(r.spend), v = num(r.conversion_value), cv = num(r.conversions)
+      it.spend30 += sp; it.clicks30 += num(r.clicks); it.conv30 += cv; it.value30 += v
+      if (d >= addDays(today, -7)) { it.spend7 += sp; it._v7 += v }
+      if (d >= addDays(today, -SOP.winnerDays)) { it.spend14 += sp; it.conv14 += cv; it._v14 += v }
+      if (d >= addDays(today, -3)) it.spendLast3 += sp
+      if (sp > 0 && d < it._firstSpend) it._firstSpend = d
+    }
+    return Object.keys(items).map((k) => {
+      const it = items[k]
+      return {
+        ...it,
+        spend30: round2(it.spend30), value30: round2(it.value30), conv30: round2(it.conv30), spend7: round2(it.spend7), spend14: round2(it.spend14), conv14: round2(it.conv14), spendLast3: round2(it.spendLast3),
+        roas30: roasOf(it.value30, it.spend30), cpc30: it.clicks30 > 0 ? it.spend30 / it.clicks30 : null,
+        roas7: roasOf(it._v7, it.spend7), roas14: roasOf(it._v14, it.spend14),
+        shopifyUnits30: unitsIn30Days(shopifyStats, store, it.productId), // null = not read
+      }
+    })
+  })
+  const wasted = await Promise.all(GMC_STORES.map((store, si) => (shopifyStats.unread.includes(store) ? null : wastedIn(store, itemRows[si], addDays(today, 1)))))
 
   const stores = GMC_STORES.map((store, si): StoreScaling => {
     // Every day on this page is the store's own calendar day, same as the Daily Report and Main Hub
@@ -464,61 +504,27 @@ export async function buildScaling(): Promise<ScalingData> {
     }
 
     // ---- products (SOP 5, 6, 7) ----
-    const pr = prodRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.channel === "Google" && WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store)
-    const items: Record<string, ProductRow & { _v7: number; _v14: number; _firstSpend: string }> = {}
-    for (const r of pr) {
-      const raw = String(r.product_item_id || "")
-      const m = raw.match(/^shopify_[a-z]+_(\d+)_/i)
-      if (!m) continue
-      const d = String(r.date).slice(0, 10)
-      if (d > yesterday) continue // full store days only
-      const it = items[raw] || (items[raw] = {
-        itemId: googleItemId(raw), productId: m[1], title: String(r.product_title || ""),
-        spend30: 0, clicks30: 0, conv30: 0, value30: 0, roas30: null, cpc30: null,
-        spend7: 0, roas7: null, spend14: 0, conv14: 0, roas14: null, spendLast3: 0,
-        shopifyUnits30: null, reason: "", _v7: 0, _v14: 0, _firstSpend: d,
-      })
-      const sp = num(r.spend), v = num(r.conversion_value), cv = num(r.conversions)
-      it.spend30 += sp; it.clicks30 += num(r.clicks); it.conv30 += cv; it.value30 += v
-      if (d >= addDays(today, -7)) { it.spend7 += sp; it._v7 += v }
-      if (d >= addDays(today, -SOP.winnerDays)) { it.spend14 += sp; it.conv14 += cv; it._v14 += v }
-      if (d >= addDays(today, -3)) it.spendLast3 += sp
-      if (sp > 0 && d < it._firstSpend) it._firstSpend = d
-    }
-    const list = Object.keys(items).map((k) => {
-      const it = items[k]
-      return {
-        ...it,
-        spend30: round2(it.spend30), value30: round2(it.value30), conv30: round2(it.conv30), spend7: round2(it.spend7), spend14: round2(it.spend14), conv14: round2(it.conv14), spendLast3: round2(it.spendLast3),
-        roas30: roasOf(it.value30, it.spend30), cpc30: it.clicks30 > 0 ? it.spend30 / it.clicks30 : null,
-        roas7: roasOf(it._v7, it.spend7), roas14: roasOf(it._v14, it.spend14),
-        shopifyUnits30: unitsIn30Days(shopifyStats, store, it.productId), // null = not read: the 0-sales rule below is skipped
-      }
-    })
+    const list = itemRows[si]
     const strip = (p: (typeof list)[number], reason: string): ProductRow => {
       const { _v7, _v14, _firstSpend, ...rest } = p
       void _v7; void _v14; void _firstSpend
       return { ...rest, reason }
     }
-    const exclude: ProductRow[] = [], optimise: ProductRow[] = [], recheck: ProductRow[] = [], winners: ProductRow[] = []
+    const exclude = wasted[si] || [], optimise: ProductRow[] = [], recheck: ProductRow[] = [], winners: ProductRow[] = []
     for (const p of list) {
       const r = p.roas30 ?? 0
-      if (p.spend30 >= th.excludeSpend && r < SOP.excludeRoas) exclude.push(strip(p, `€${p.spend30.toFixed(2)} spent, ROAS ${r.toFixed(2)} < ${SOP.excludeRoas}`))
-      else if (p.spend30 >= th.cpcMinSpend && p.cpc30 != null && p.cpc30 > th.cpcMax && r < SOP.targetRoas) exclude.push(strip(p, `CPC €${p.cpc30.toFixed(2)} > $${SOP.cpcMaxUsd.toFixed(2)} after €${p.spend30.toFixed(2)}, not profitable`))
-      else if (p.spend30 >= th.excludeSpend && p.shopifyUnits30 === 0) exclude.push(strip(p, `€${p.spend30.toFixed(2)} spent, 0 Shopify sales in 30 days`))
-      else if (p.spend30 >= th.excludeSpend && r < SOP.optimiseRoas) optimise.push(strip(p, `ROAS ${r.toFixed(2)}: between ${SOP.excludeRoas} and ${SOP.optimiseRoas}, optimise first`))
+      if (p.spend30 >= th.excludeSpend && r >= SOP.excludeRoas && r < SOP.optimiseRoas) optimise.push(strip(p, `ROAS ${r.toFixed(2)}: between ${SOP.excludeRoas} and ${SOP.optimiseRoas}, optimise first`))
       // spent before, nothing in the last 3 days, and back above target: maybe excluded too early
       if (p.spendLast3 === 0 && p.spend30 > 0 && r >= SOP.targetRoas && p.conv30 >= 1) recheck.push(strip(p, `No spend in the last 3 days, 30-day ROAS ${r.toFixed(2)}`))
       if ((p.roas14 ?? 0) >= SOP.winnerRoas && p.conv14 >= SOP.winnerConversions) winners.push(strip(p, `ROAS ${(p.roas14 ?? 0).toFixed(2)} over 14 days, ${Math.round(p.conv14)} conversions`))
     }
-    exclude.sort((a, b) => b.spend30 - a.spend30)
     optimise.sort((a, b) => b.spend30 - a.spend30)
     recheck.sort((a, b) => (b.roas30 ?? 0) - (a.roas30 ?? 0))
     winners.sort((a, b) => (b.roas14 ?? 0) - (a.roas14 ?? 0))
 
-    // Shopify didn't give this store's sales: say so, instead of listing its products as 0 sales (audit, 22 Dec 2026)
-    if (list.length && shopifyStats.unread.includes(store)) {
-      actions.push({ level: "warn", title: "Shopify sales not read", detail: "The rule \"0 Shopify sales → exclude\" is off for this store until they are. The page tries again within the hour.", rule: "Never advise on half the sales" })
+    // Shopify didn't give this store's sales or colours: say so, never "nothing to exclude" (audit, 22 Dec 2026)
+    if (list.length && !wasted[si]) {
+      actions.push({ level: "warn", title: "Shopify sales not read", detail: "So the page can't say which colour to exclude for this store. It tries again within the hour.", rule: "Never advise on half the sales" })
     }
     if (exclude.length) {
       actions.push(excludeAction(exclude.length))
@@ -551,5 +557,6 @@ export async function buildScaling(): Promise<ScalingData> {
   })
 
   const googleUnread = Array.from(new Set(unread.map((f) => f.store)))
-  return { today, usdPerEur: usd, thresholds: th, stores, ...(shopifyStats.unread.length ? { salesUnread: shopifyStats.unread } : {}), ...(googleUnread.length ? { googleUnread } : {}) }
+  const salesUnread = GMC_STORES.filter((_, i) => !wasted[i])
+  return { today, usdPerEur: usd, thresholds: th, stores, ...(salesUnread.length ? { salesUnread } : {}), ...(googleUnread.length ? { googleUnread } : {}) }
 }

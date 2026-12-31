@@ -122,10 +122,10 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
           : `${storeLabel(s)}: kill bad tests, no scaling`,
         why: numbers,
         source: isGoogle
-          ? "OAK × Ascend Google Ads SOP: 50%+ dip → scale back 15%; exclude products with $25 spent + ROAS < 1.8"
+          ? "OAK × Ascend Google Ads SOP: 50%+ dip → scale back 15%. Coach Kevin, 31 Dec 2026: no sizes excluded, only a whole colour with €40+ and no sale"
           : "Simo: kill at $10 CPC>$1 + 0 ATC / $20 0 ATC / $30 0 sales / $60 <2 sales; only scale with net profit >20%",
         fix: isGoogle
-          ? `Open Product Alerts for ${s}: draft the rule 1/4/7/8 products that fit today's 15% feed room, then in Google Ads exclude products with $25 spent and ROAS < 1.8${drop >= 50 ? " and lower the PMax budget by 15%" : ""}. Don't raise budgets until ROAS is back above break-even.`
+          ? `Open Product Alerts for ${s}: draft the rule 1/4/7/8 products that fit today's 15% feed room, and the colours to exclude in the same list${drop >= 50 ? ". Lower the PMax budget by 15%" : ""}. Don't raise budgets until ROAS is back above break-even.`
           : `In Meta/TikTok Ads Manager, turn off the ads/campaigns that hit a kill rule. Don't scale anything on ${s} until net profit is above 20% again.`,
         href: `/product-actions?tab=todo&store=${q(s)}`,
         hrefLabel: "Product Actions → To do",
@@ -170,11 +170,11 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
       priority: "normal",
       title: "Run product exclusions", // the stores show behind it
       store: activeGoogle.join(", "),
-      why: `These stores had Google spend in the last 3 days. Also re-check the excluded list and remove exclusions that are back above target with sales.`,
-      source: "OAK × Ascend Google Ads SOP steps 5–6: check daily, exclude every 2 days ($25 + ROAS < 1.8, or CPC > $1.50 after $5)",
-      fix: "On Product Performance (last 30 days), sort by ad spend: products with $25+ spend and ROAS under 1.8 go on the exclusion list in Google Ads.",
-      href: "/product-actions?tab=numbers",
-      hrefLabel: "Product Actions → Numbers",
+      why: "These stores had Google spend in the last 3 days. A colour that wastes ad spend comes into Product Actions by itself; what is excluded already has to be checked again.",
+      source: "Coach Kevin, 31 Dec 2026: no sizes, only a whole colour with €40+ ad spend and no sale. OAK × Ascend Google Ads SOP step 6: re-check exclusions",
+      fix: "On Google Ads Scaling, per store: exclude the colours under Exclude, and take back what is under Re-check exclusions.",
+      href: "/google-scaling",
+      hrefLabel: "Google Ads Scaling",
     })
     if (new Date(today + "T00:00:00Z").getUTCDay() === 1) {
       todos.push({

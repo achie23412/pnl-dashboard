@@ -212,6 +212,20 @@ export function variantSalesOf(copy: OrderCopy, from: string, to: string): Varia
   return out
 }
 
+/** Units sold per variant of these products, from `from` to `to`; "" = a line without its variant. null as above. */
+export function variantUnitsOf(copy: OrderCopy, products: string[], from: string, to: string): Record<string, Record<string, number>> | null {
+  if (!copy.detail || !copy.variants) return null
+  const out: Record<string, Record<string, number>> = Object.fromEntries(products.map((id) => [id, {}]))
+  for (const [, day, items] of copy.orders) {
+    if (day < from || day > to) continue
+    for (const [p, qty, , v] of items) {
+      const of = out[copy.products[p][1]], vid = v !== undefined && v >= 0 ? copy.variants[v][1] : ""
+      if (of) of[vid] = (of[vid] || 0) + qty
+    }
+  }
+  return out
+}
+
 // Same name check as findProductIds (product-apply.ts): lower case, only letters and digits
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 // The name before a GMC SEO tail: "Men's Cowboy Boots – Pointed Toe, Western Stitching" → "men s cowboy boots"

@@ -20,6 +20,6 @@ export function excluder(send: (store: string, ids: string[]) => Promise<Exclude
     try { r = await sent } catch (e) { return { id: it.id, ok: false, status: "failed", msg: why(e) } }
     const left = ids.filter((x) => !r.done.includes(x)).length
     if (left) return { id: it.id, ok: false, status: "failed", msg: `${left} of ${ids.length} not excluded when read back: check in Google Ads` }
-    return { id: it.id, ok: true, status: "applied", msg: `${ids.length} size${ids.length === 1 ? "" : "s"} excluded in Google Ads${r.note ? `. ${r.note}` : ""}` }
+    return { id: it.id, ok: true, status: "applied", msg: `Excluded in Google Ads (${ids.length} size${ids.length === 1 ? "" : "s"})${r.note ? `. ${r.note}` : ""}` }
   }
 }
