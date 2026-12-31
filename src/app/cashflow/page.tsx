@@ -7,6 +7,8 @@ import type { CashflowData } from "@/lib/cashflow"
 import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
+import { AmountInput } from "@/components/cashflow/AmountInput"
+import { amountText, typedAmount } from "@/lib/typed-amount"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 import { More, FoldLine } from "@/components/Section"
 
@@ -52,44 +54,26 @@ const BANK_PREFIX = "Bank: " // bank accounts are typed-in balances saved as "Ba
 function AddBankAccount({ onAdd }: { onAdd: (name: string, v: number) => Promise<void> }) {
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
-  const v = Number(amount.replace(",", "."))
-  const ok = name.trim() !== "" && amount !== "" && Number.isFinite(v)
+  const v = typedAmount(amount)
+  const ok = name.trim() !== "" && v != null
   return (
     <div className="flex items-center gap-1.5 pt-1">
       <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-40" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="Bank account, e.g. Revolut EUR" value={name} onChange={(e) => setName(e.target.value)} />
       <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>€</span>
       <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-24 tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ""))} />
-      <Button variant="ghost" size="sm" disabled={!ok} onClick={async () => { await onAdd(name.trim(), v); setName(""); setAmount("") }}>Add</Button>
+      <Button variant="ghost" size="sm" disabled={!ok} onClick={async () => { if (v == null) return; await onAdd(name.trim(), v); setName(""); setAmount("") }}>Add</Button>
     </div>
   )
 }
 
 function ManualBalanceCell({ processor, saved, onSave }: { processor: string; saved?: { balance: number; date: string }; onSave: (proc: string, v: number) => Promise<void> }) {
   const [editing, setEditing] = useState(false)
-  const [input, setInput] = useState("")
-  const commit = async () => {
-    const v = Number(input.replace(",", "."))
-    setEditing(false)
-    if (input !== "" && Number.isFinite(v)) await onSave(processor, v)
-  }
 
   if (editing) {
     return (
       <div className="flex items-center gap-1">
         <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>€</span>
-        <input
-          autoFocus
-          className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-20 tabular-nums"
-          style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }}
-          placeholder="0.00"
-          value={input}
-          onChange={(e) => setInput(e.target.value.replace(/[^0-9.,-]/g, ""))}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commit()
-            if (e.key === "Escape") setEditing(false)
-          }}
-          onBlur={commit}
-        />
+        <AmountInput start={saved ? amountText(saved.balance) : ""} className="text-[11.5px] w-20" onSave={(v) => onSave(processor, v)} onClose={() => setEditing(false)} />
       </div>
     )
   }
@@ -97,7 +81,7 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
   if (saved) {
     const age = Math.round((Date.now() - Date.parse(saved.date + "T12:00:00")) / 86400000)
     return (
-      <button onClick={() => { setInput(String(saved.balance)); setEditing(true) }} className="text-left group" title="Click to change the balance">
+      <button onClick={() => setEditing(true)} className="text-left group" title="Click to change the balance">
         <span className="tabular-nums" style={{ color: "var(--green)" }}>€{saved.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })}</span>
         <span className="text-[10.5px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
         <span className="text-[10.5px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
@@ -120,6 +104,7 @@ export default function CashflowPage() {
   const [loading, setLoading] = useState(true)
   const [allDays, setAllDays] = useState(false)
   const [manual, setManual] = useState<Manual>({})
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   // USAdrop orders not on an invoice yet = money we still owe USAdrop (USAdrop prices only; no price = $0)
   // last: the latest uploaded USAdrop invoice (its orders count as paid and leave the open invoices)
@@ -177,8 +162,14 @@ export default function CashflowPage() {
   }
 
   const saveManual = async (proc: string, v: number) => {
-    const r = await fetch("/api/processor-balances", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ processor: proc, balance_eur: v }) })
-    if (r.ok) setManual((m) => ({ ...m, [proc]: { balance: v, date: new Date().toISOString().slice(0, 10) } }))
+    try {
+      const r = await fetch("/api/processor-balances", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ processor: proc, balance_eur: v }) })
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `HTTP ${r.status}`)
+      setManual((m) => ({ ...m, [proc]: { balance: v, date: new Date().toISOString().slice(0, 10) } }))
+      setSaveError(null)
+    } catch (e) {
+      setSaveError(`${proc.replace(/^[^:]+: /, "")} €${v.toLocaleString("en-IE", { maximumFractionDigits: 2 })} wasn't saved (${e instanceof Error ? e.message : String(e)}). Type it in again.`)
+    }
   }
 
   useEffect(() => {
@@ -321,6 +312,7 @@ export default function CashflowPage() {
       description="Kevin's balance sheet: liquid funds + non-liquid funds − open invoices = total balance. Shopify, Whop, PayPal and USAdrop are live; bank, ad accounts and other bills are typed in. All in EUR. The details (per store, Whop payouts, daily flow) are folded away below."
     >
       {error && <Notice tone="error">Could not load the cashflow: {error}.</Notice>}
+      {saveError && <Notice tone="error">{saveError}</Notice>}
       {loading && !data && <Loading>Loading payouts and balances…</Loading>}
 
       {data && t && (

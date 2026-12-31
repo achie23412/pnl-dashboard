@@ -1,6 +1,6 @@
 import { fetchOrders, type SGOrder } from "@/lib/shipgoods"
 import { quotedLineCosts } from "@/lib/quoted-cogs"
-import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
+import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
@@ -44,9 +44,6 @@ export interface OrderCogsLine {
   items?: { title: string; variant: string; qty: number; usd: number | null }[]
 }
 
-const localDay = (iso: string, tz: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso))
-
 const priceOf = (o: SGOrder): number | null => {
   const a = o.amounts || ({} as SGOrder["amounts"])
   const v = [a.charged, a.total, a.product_total].find((x) => x != null && Number(x) > 0)
@@ -77,8 +74,9 @@ export async function orderCogsChecked(from: string, to: string, perDay: boolean
 async function collect(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; lines: OrderCogsLine[]; errors: string[]; failed: string[] }> {
   const since = new Date(Date.parse(from + "T00:00:00Z") - 31 * 86400000).toISOString()
   const billingStart = since.slice(0, 10)
-  const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
-    .toISOString().slice(0, 10)
+  // Bills up to today, not only of the week after: money ShipGoods pays back has its own, later bill date, so one old day kept
+  // the full price of an order that costs $0 in the 30-day view (31 Dec 2026)
+  const billingEnd = [new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000), new Date()].map((d) => d.toISOString().slice(0, 10)).sort()[1]
 
   const [orders, lineCosts, usadrop, sw, notOurs] = await Promise.all([
     fetchOrders(since),
@@ -90,11 +88,13 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
   // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
   const billedCosts = new Map<string, number>()
   const refunded = new Set<string>() // orders with a ShipGoods refund row
+  const kept = new Map<string, number>() // what ShipGoods charged minus what it paid back
   const quoted = new Set<string>() // orders with an item costed at its price on the ShipGoods quotation sheet
   const lines: OrderCogsLine[] = []
   const mismatch = new Map<string, { over: number; over_usd: number; under: number; under_usd: number }>()
   for (const l of lineCosts) {
     billedCosts.set(l.order_id, (billedCosts.get(l.order_id) || 0) + l.cogs)
+    kept.set(l.order_id, (kept.get(l.order_id) || 0) + l.billed)
     if (l.billed < 0) refunded.add(l.order_id)
     if (l.quoted_items > 0) quoted.add(l.order_id)
     if (l.over || l.under) {
@@ -107,10 +107,15 @@ async function collect(from: string, to: string, perDay: boolean): Promise<{ row
   const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number; over: number; over_usd: number; under: number; under_usd: number; usadrop?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; usadrop_usd?: number; paid?: number; paid_usd?: number }>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
-    if (!store || String(o.status).toLowerCase().includes("cancel")) continue
+    if (!store) continue
+    // Cancelled at ShipGoods costs nothing only when they kept no money for it: a bill they didn't pay back is a cost, as in
+    // Profit & Loss (31 Dec 2026)
+    if (String(o.status).toLowerCase().includes("cancel") && !((kept.get(o.order_id) || 0) > 0.005)) continue
     // A fully refunded order costs $0, it doesn't go back to its full price (audit, 22 Dec 2026)
     const p = orderCost(billedCosts.get(o.order_id), refunded.has(o.order_id), priceOf(o))
-    const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
+    // The day as ShipGoods writes it: created_at is the shop's own time with a wrong "+08:00" behind it. Worked out from that
+    // label, almost half of Lumé's orders landed on the day before their sale and their bill (31 Dec 2026)
+    const day = String(o.created_at).slice(0, 10)
     if (day < from || day > to) continue
     // Owner, 12 Dec 2026: "from now only use USAdrop quotes". A USAdrop order is costed below from USAdrop
     // (invoice, else its quotes), even if ShipGoods billed it.

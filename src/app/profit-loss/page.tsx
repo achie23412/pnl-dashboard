@@ -360,14 +360,15 @@ export default function ProfitLossPage() {
             ]
             const money = (n: number) => eur(n)
             const pc = (n: number) => (n > 0.005 ? "var(--green)" : n < -0.005 ? "var(--red)" : "var(--text-muted)")
-            const row = (label: React.ReactNode, l: Line, strong = false, dot?: string) => (
+            // store = the store's key, for its open orders: the shown name can be another one ("Maeve & Shelby" is Helen Downey; 31 Dec 2026)
+            const row = (label: React.ReactNode, l: Line, strong = false, dot?: string, store = "") => (
               <>
                 <td className="px-4 py-3.5 text-left" style={{ color: "var(--text)", fontWeight: strong ? 600 : 500 }}>
                   <span className="inline-flex items-center gap-2.5">{dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: dot }} />}{label}</span>
                 </td>
                 <td className="px-4 py-3.5 text-right">{l.orders}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.gross)}</td>
-                <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}{typeof label === "string" && openOf(label) > 0 && <span title={`${openOf(label)} order${openOf(label) === 1 ? "" : "s"} without a USAdrop quote yet (counted $0)`} style={{ color: "var(--orange)" }}> !</span>}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}{openOf(store) > 0 && <span title={`${openOf(store)} order${openOf(store) === 1 ? "" : "s"} without a USAdrop quote yet (counted $0)`} style={{ color: "var(--orange)" }}> !</span>}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.ad)}</td>
                 <td className="px-4 py-3.5 text-right" style={{ color: l.refunds > 0.005 ? "var(--red)" : undefined }}>{money(l.refunds)}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.mb + l.txn)}</td>
@@ -453,7 +454,7 @@ export default function ProfitLossPage() {
                     </thead>
                     <tbody>
                       {storeLines.filter((s) => s.line.gross > 0 || s.line.ad > 0 || s.line.refunds > 0).map((s) => (
-                        <tr key={s.store} className="row-hover" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(storeLabel(s.store), s.line, false, STORE_COLORS[s.store] || "#666")}</tr>
+                        <tr key={s.store} className="row-hover" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(storeLabel(s.store), s.line, false, STORE_COLORS[s.store] || "#666", s.store)}</tr>
                       ))}
                       <tr style={{ borderTop: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)" }}>{row("Total", t, true)}</tr>
                       {showMtd && (
