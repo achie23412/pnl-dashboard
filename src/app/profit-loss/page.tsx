@@ -388,7 +388,7 @@ export default function ProfitLossPage() {
                     </div>
                     {noDataStores.length > 0 && (
                       <div className="text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
-                        {noDataStores.join(", ")}: no sales, ad spend or COGS yet, so not in the table
+                        {noDataStores.map(storeLabel).join(", ")}: no sales, ad spend or COGS yet, so not in the table
                       </div>
                     )}
                   </div>

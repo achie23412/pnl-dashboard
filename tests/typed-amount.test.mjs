@@ -61,4 +61,5 @@ test("Profit & Loss looks for open orders with the store's key, not with the nam
   assert.doesNotMatch(page, /openOf\(label\)/) // "Maeve & Shelby" is saved as Helen Downey: its "!" never came
   assert.match(page, /row\(storeLabel\(s\.store\), s\.line, false, [^)]*, s\.store\)/)
   assert.match(page, /openOf\(store\) > 0 && <span/)
+  assert.match(page, /noDataStores\.map\(storeLabel\)\.join/) // the line under the table named the old store
 })
