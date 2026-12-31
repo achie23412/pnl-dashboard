@@ -7,7 +7,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { storeName } from "./slack-format"
-import { openCase, patchCase, getCase, getCaseById, syncToSlack, withProductId, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
+import { openCase, patchCase, getCase, getCaseById, syncToSlack, promiseStands, withProductId, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
@@ -236,6 +236,7 @@ export async function sendOneToSlack(p: { store: string; product_title: string; 
 
 // Case → Quality Checks page: the case's answers and status onto the row. No answer 72 h after the post = "Unverified,
 // do not scale" (TSA SA-OPS-02). Reading Slack and reminders are done by the case engine.
+const NO_ANSWER = "No answer in 72 h: do not scale"
 export async function syncQcSlack(): Promise<{ checked: number; done: number; problems: number; unverified: number }> {
   const db = getServiceClient()
   const { data } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").in("status", ["requested", "problem"])
@@ -246,9 +247,11 @@ export async function syncQcSlack(): Promise<{ checked: number; done: number; pr
     let c = await getCaseById(id)
     if (!c) continue
     checked++
+    // Closed as "no answer" while they had promised the photos: open again, asked once about their promise, then closed for good
+    if (c.status === "unverified" && !c.data.chased && Date.now() - Date.parse(c.closed_at || "") < 14 * 86400000 && promiseStands(c)) c = await patchCase(c, { status: "waiting_supplier", note: null, overdue: false, log: "they promised it: asked about it once before it closes" })
     if (c.overdue && c.status === "waiting_supplier") { c = await patchCase(c, { status: "unverified", note: "no answer in 72 h" }); unverified++ }
     const m = qcFromCase(c, r.status, SUPPLIER_NAME[c.supplier])
-    const next = { ...(r.data || {}), ...m.data, slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, synced_at: now(), ...(c.status === "unverified" ? { note: "No answer in 72 h: do not scale" } : {}) } as QcData
+    const next = { ...(r.data || {}), ...m.data, slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, synced_at: now(), ...(c.status === "unverified" ? { note: NO_ANSWER } : (r.data as { note?: string } | null)?.note === NO_ANSWER ? { note: undefined } : {}) } as QcData
     if (m.status === "ok") done++
     if (m.status === "problem") problems++
     const same = (k: keyof QcData) => JSON.stringify(next[k] ?? null) === JSON.stringify(r.data?.[k] ?? null)

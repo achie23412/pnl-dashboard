@@ -182,7 +182,7 @@ test("\"will resend it\" and nothing after 3 working days: asked once, in their 
 })
 test("not chased: too fresh, answered by us since, a question to us, a no, an order on hold, night in China", async () => {
   promise("will resend it", { history: [said("will resend it", "2027-01-02T02:00:00.000Z")] })
-  promise("will resend it", { history: [said("will resend it", "2026-12-29T02:00:00.000Z"), { at: "2026-12-30T02:00:00.000Z", by: "team", text: "team: ok thanks" }] })
+  promise("will resend it", { history: [said("will resend it", "2026-12-29T02:00:00.000Z"), { at: "2026-12-30T02:00:00.000Z", by: "team", text: "team: no, refund the customer instead" }] })
   promise("will resend it, can you send a photo?")
   promise("we can't resend it")
   assert.deepEqual(await lines(), [])
@@ -193,6 +193,15 @@ test("at most 3 a day per supplier, and what they promised to check is asked as 
   const first = await lines()
   assert.deepEqual([first.length, first[0]], [3, 'On 29 Dec you wrote: "let me check first" What is the answer?'])
   assert.equal((await lines()).length, 0); at("2027-01-05T03:00:00Z"); assert.equal((await lines()).length, 2)
+})
+test("\"ok thank you\", \"update me when done\" or only a photo doesn't end a promise; the 3 days count from the last word", async () => {
+  const after = (text, at, by = "team") => promise("will credit it", { kind: "credits", order_number: null, title: "Supplier credits, week 52", history: [said("will credit it", "2026-12-20T02:00:00.000Z"), { at, by, text }] })
+  const old = [after("team: update me when done pls", "2026-12-28T02:00:00.000Z"), after("USAdrop: okay thankyou", "2026-12-28T02:00:00.000Z", "USAdrop"), after("team:", "2026-12-28T02:00:00.000Z")]
+  const fresh = after("team: thanks!", "2027-01-03T02:00:00.000Z")
+  assert.deepEqual(await lines(), old.map(() => 'On 20 Dec you wrote: "will credit it" Is it done? Please tell us on which invoice it is.'))
+  assert.equal(row(fresh).data.chased, undefined)
+  const p = (text) => openPromise([said("will ship", "2027-01-01T00:00:00Z"), { at: "2027-01-02T00:00:00Z", by: "USAdrop", text: `USAdrop: ${text}` }], "USAdrop", (t) => /will/.test(t), () => null)
+  assert.ok(p("ok 👍")); assert.equal(p("done"), null, "done is an answer"); assert.equal(p("it is sent"), null)
 })
 test("what counts as their last word", () => {
   const p = (h) => openPromise(h, "USAdrop", (t) => /will/.test(t), () => null)

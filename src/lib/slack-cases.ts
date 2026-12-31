@@ -529,6 +529,10 @@ export const chasedToday = (cases: Pick<Case, "supplier" | "data">[]): Record<Su
   for (const c of cases) if (c.data.chased && Date.now() - Date.parse(c.data.chased) < ONE_A_DAY) out[c.supplier]++
   return out
 }
+// They promised it and the bot didn't ask about it yet, or did in the last 3 days. A quality check stays open that long:
+// "we will provide it in the next two days" closed as "no answer" after 72 hours, five times in a week (31 Dec 2026)
+export const promiseStands = (c: Pick<Case, "history" | "supplier" | "data">): boolean =>
+  !!openPromise(c.history || [], SUPPLIER_NAME[c.supplier], saidLater, asksUs) && (!c.data.chased || Date.now() - Date.parse(c.data.chased) < 3 * DAY)
 // Prices have the weekly list, out of stock has its own question every week
 const CHASE: Kind[] = ["not_shipped", "order_quote", "stuck", "change", "bad_item", "qc", "sizing", "quote", "credits"]
 const askedInSlack = (c: Case) => c.fields.find((f) => f.k === "Asked in Slack")?.v
@@ -570,7 +574,7 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
   // (owner, 31 Dec 2026: "Chase promises"). A credit they agreed to is followed on the next bill (case-sources.ts)
   if ((cur.status === "waiting_supplier" || (cur.status === "checking" && cur.kind !== "credits")) && CHASE.includes(cur.kind) && !cur.data.chased && !held && inChinaDay(Date.now()) && (chased?.[cur.supplier] || 0) < CHASE_A_DAY) {
     const p = openPromise(cur.history || [], SUPPLIER_NAME[cur.supplier], saidLater, asksUs)
-    if (p && workHours(p.at, cur.supplier, hol, !!meta.calendar) >= PROMISE_HOURS) {
+    if (p && workHours(p.quiet, cur.supplier, hol, !!meta.calendar) >= PROMISE_HOURS) {
       const line = chaseLine(p, cur.kind)
       cur = await patchCase(cur, { line, log: `asked about their promise: ${line}`, data: { chased: now() } })
       if (chased) chased[cur.supplier]++
@@ -607,7 +611,7 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
   // Overdue = this long without a word from the supplier: from their newest reply, not from the opening date (audit,
   // 22 Dec 2026: an answered case was put back on "hasn't answered" in the same run). The reminders still use h.
   const quiet = workHours(latest(base, cur.supplier_replied_at, cur.data.last_reply_at, cur.data.released_at), c.supplier, hol, !!meta.calendar)
-  if (meta.overdueAfterHours && quiet >= meta.overdueAfterHours && !cur.overdue) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
+  if (meta.overdueAfterHours && quiet >= meta.overdueAfterHours && !cur.overdue && !(cur.kind === "qc" && promiseStands(cur))) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
   return cur
 }
 

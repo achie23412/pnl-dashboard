@@ -56,16 +56,19 @@ export function mayPost(kind: string, isOrder: boolean, at: number): boolean {
 
 // ---- A promise that isn't done (owner, 31 Dec 2026: "Chase promises", "go fix also") ----
 // "I will resend it", "let me check": 3 working days later still open = one line in the thread with their own words, once
-// per case. Not when one of us wrote after it: then a person is on it.
+// per case. Not when one of us wrote something new after it: then a person is on it. "Ok thank you", "update me when done"
+// or only a photo is nothing new: the promise still stands (found on the real threads of December).
 export const PROMISE_HOURS = 72
+const SMALL = /^(?:ok(?:ay)?|k|thanks?|thank\s?you|thx|great|perfect|good|nice|noted|got it|alright|sure|please|pls|hi|hello|friend|dear|team|(?:update|tell) (?:me|us)|let (?:me|us) know|any (?:news|updates?)|(?:when|once|if) (?:it'?s |it is |you'?re |you are )?done|\W)*$/i
 type Line = { at: string; by: string; text: string }
 const own = (t: string) => t.replace(/^[^:]{1,40}:\s*/, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
-export function openPromise(history: Line[], supplier: string, promised: (t: string) => boolean, asksUs: (t: string) => string | null): { at: string; said: string } | null {
+export function openPromise(history: Line[], supplier: string, promised: (t: string) => boolean, asksUs: (t: string) => string | null): { at: string; said: string; quiet: string } | null {
   // The bot's own notes and an emoji say nothing new; anybody of ours who wrote or clicked after it is on it
-  const talk = history.filter((h) => h.by !== "bot" && h.by !== "Slack tick" && !/ on it: working on it$/.test(h.text))
+  const all = history.filter((h) => h.by !== "bot" && h.by !== "Slack tick" && !/ on it: working on it$/.test(h.text))
+  const talk = all.filter((h) => !SMALL.test(own(h.text)))
   const last = talk[talk.length - 1]
   if (!last || last.by !== supplier || !promised(own(last.text)) || asksUs(own(last.text))) return null // a question to us: we answer first
-  return { at: last.at, said: own(last.text) }
+  return { at: last.at, said: own(last.text), quiet: all[all.length - 1].at } // quiet = nobody wrote since
 }
 const DAYS = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 export function chaseLine(p: { at: string; said: string }, kind: string): string {

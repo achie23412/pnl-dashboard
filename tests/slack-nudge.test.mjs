@@ -166,6 +166,24 @@ test("a quality check found at night waits for their morning; the owner's own Se
   at("2026-12-24T01:15:00Z"); await quick(); assert.ok(db.tables.slack_cases.every((c) => c.ts), "the first one goes at 09:15 in China")
 })
 
+test("a quality check with a promise stays open until the bot asked about it once; one that closed on a promise opens again", async () => {
+  const said = (text, at) => ({ at, by: "ShipGoods", text: `ShipGoods: ${text}` })
+  const qc = (t, text, x = {}) => {
+    const c = posted({ kind: "qc", supplier: "shipgoods", store: "LUMEGLASSES", order_number: null, product: t, title: `${t} (Lumé) — Best seller`, opened_at: "2026-12-16T02:00:00.000Z", reminders: 9, history: [said(text, "2026-12-17T02:00:00.000Z")], supplier_replied_at: "2026-12-17T02:00:00.000Z", ...x, data: { posted_at: "2026-12-16T02:00:00.000Z" } })
+    db.tables.cs_product_flags.push({ kind: "qc", store: "LUMEGLASSES", product_title: t, status: x.status ? "problem" : "requested", note: null, data: { case_id: c.id, ...(x.status ? { note: "No answer in 72 h: do not scale" } : {}) }, updated_at: T0 })
+    return c
+  }
+  const open = qc("Verona", "We will provide it in the next two days"), shut = qc("Lustre", "We will provide it as soon as possible", { status: "unverified", closed_at: "2026-12-21T02:00:00.000Z" })
+  const none = qc("Bergen", "ok"), old = qc("Menton", "We will provide it", { status: "unverified", closed_at: "2026-12-01T02:00:00.000Z" })
+  const all = [await quick(), await quick()].flat()
+  assert.deepEqual([row(open.id).status, row(shut.id).status, row(shut.id).closed_at, row(none.id).status, row(old.id).status], ["waiting_supplier", "waiting_supplier", null, "unverified", "unverified"])
+  assert.equal(all.filter((t) => /On 17 Dec you wrote: "We will provide it (in the next two days|as soon as possible)" Is it done\? Please send the photos and the answers here\./.test(t)).length, 2)
+  assert.equal(db.tables.cs_product_flags.find((r) => r.product_title === "Lustre").data.note, undefined)
+  at("2026-12-29T03:00:00.000Z"); await quick(); await quick()
+  assert.deepEqual([row(open.id).status, row(shut.id).status], ["unverified", "unverified"], "asked, still nothing: closed for good")
+  assert.deepEqual(await quick(), [])
+})
+
 test("the suppliers' own words of 24 Dec, and no empty lines in a message", () => {
   assert.equal(parseWords("<@U0CMAAPAFGV> Yes ，updated").supplier_confirmed, "Yes")
   assert.match(parseWords("sorry,it shipped").supplier_confirmed, /^No, shipped/)
