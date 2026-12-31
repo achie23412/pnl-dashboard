@@ -186,13 +186,14 @@ export default function CompetitorsPage() {
   }
 
   async function runAutoMatch(domain: string) {
-    setAutoMatchLoading(domain)
+    setAutoMatchLoading(domain); setRefreshMsg(null)
     try {
-      await fetch("/api/competitors/coverage", {
+      const res = await fetch("/api/competitors/coverage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "auto_match", domain }),
       })
+      if (!res.ok) setRefreshMsg(`Matches not updated: ${(await res.json().catch(() => null))?.error || `HTTP ${res.status}`}`) // 31 Dec 2026
       await loadCoverageDetail(domain)
       await loadCoverageSummary()
     } catch { /* ignore */ }

@@ -17,7 +17,8 @@ import { quotationAlert, latestUrgent } from "@/lib/case-costs"
 import { importSheetQuotes, applyQuoteAnswers, checkSheetAccess, cleanQuoteSheet, QUOTE_SHEET_URL, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
 import { dropDeletedQuotes } from "@/lib/deleted-quotes"
 import { syncUsadropOrders, lastUsadropOrderSync, usadropLoginSet } from "@/lib/usadrop-api"
-import { liveQuoteRows } from "@/lib/live-quote-rows"
+import { liveQuoteRows, loadSavedLive } from "@/lib/live-quote-rows"
+import { toQuoteCount } from "@/lib/to-quote"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -62,6 +63,9 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("sheet_check") === "1" && role === "owner") return NextResponse.json(await checkSheetAccess())
   let items: ProductQuote[]
   try { items = (await loadQuotes()).filter((q) => !q.deleted_at) } catch (e) { return readError(e) } // not the deleted ones (lib/deleted-quotes.ts)
+  // Only the number for the menu: the same count as the page's To quote tab, without reading the stores, the rates or
+  // sending the whole list (31 Dec 2026)
+  if (req.nextUrl.searchParams.get("count") === "1") return loadSavedLive().then((live) => NextResponse.json({ to_quote: toQuoteCount(live, items) }), readError)
   // Our price now of every product on the list, from Shopify (owner, 22 Dec 2026). On its own, so the list itself never
   // waits for Shopify. Never for USAdrop's login: it doesn't see our prices.
   if (req.nextUrl.searchParams.get("our_prices") === "1") {

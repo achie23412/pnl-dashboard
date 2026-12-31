@@ -93,6 +93,11 @@ export function keepUnreadStores<P extends { store: string }>(products: P[], fai
   return { products: [...products.filter((p) => !unread[p.store]), ...old.filter((p) => unread[p.store])], unread }
 }
 
+// Supplier Cases: why the prices behind the overcharged products are missing, null = they were read. A failed read used to
+// look like "nobody charges too much" (31 Dec 2026)
+export const pricesUnread = (ok: boolean, status: number, data: { products?: unknown; error?: string } | null): string | null =>
+  ok && Array.isArray(data?.products) ? null : data?.error || (ok ? "no products in the answer" : `HTTP ${status}`)
+
 // Live reload of a list that reads every live product from Shopify (Ready for Quotation, Supplier Costs' price status):
 // when you come back to the tab and after a data sync, not on every 3-minute tick or every single save. A save of that
 // list reloads it by itself, so each typed quote read all stores twice (audit, 22 Dec 2026)

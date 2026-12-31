@@ -20,6 +20,9 @@ export function tidyMoney(text: string): string {
   return text.replace(/([$€£])([−-]?)(\d+)/g, (_, cur, min, d) => `${min ? "−" : ""}${cur}${group(d)}`)
 }
 
+/** A price while it is typed: "9,95" is 9.95. The comma used to be dropped, so it was saved as 995 (31 Dec 2026). */
+export const typedPrice = (text: string): string => text.replace(",", ".").replace(/[^0-9.]/g, "")
+
 /** "2026-12-07" (or a full timestamp) as "7 Dec"; another year than this one shows too. Anything else stays. */
 export function tidyDay(iso: string | null | undefined, thisYear = new Date().getFullYear()): string {
   const m = (iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/)

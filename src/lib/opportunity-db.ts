@@ -295,14 +295,18 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
   // fixed 2,000-id slices were read: every daily upsert uses new ids, so the range grew to millions of ids with few
   // rows each, and the product-ideas rebuild ran past the 300 s limit (16 Dec 2026). A page that times out (busy
   // database) is tried again with 250 rows after a short pause.
+  // The rows aren't spread evenly over the ids: old products keep their low id while every daily save uses up new ones,
+  // so more and more rows ended up in one or two lanes and were read page after page while the others were done. A lane
+  // that is done now takes over the second half of the ids the widest lane still has to read (31 Dec 2026)
   const LANES = 8
   // Paging needs the id of each row
   const cols = columns === "*" || columns.split(",").map((c) => c.trim()).includes("id") ? columns : `${columns},id`
   const span = Math.ceil((hi - lo + 1) / LANES)
-  const lane = async (start: number, end: number): Promise<T[]> => {
-    const rows: T[] = []
-    let last = start - 1
+  type Part = { start: number; last: number; end: number; rows: T[]; done?: boolean }
+  const parts: Part[] = Array.from({ length: LANES }, (_, k) => ({ start: lo + k * span, last: lo + k * span - 1, end: Math.min(hi + 1, lo + (k + 1) * span), rows: [] }))
+  const read = async (p: Part): Promise<void> => {
     for (let n = 0; n < 2000; n++) {
+      const { last, end } = p
       let size = 1000
       let data: unknown[] | null = null
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -315,16 +319,31 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
         await new Promise((res) => setTimeout(res, 1500))
       }
       const got = (data || []) as T[]
-      for (const g of got) rows.push(g)
+      const id = (r: T) => Number((r as Record<string, unknown>).id)
+      for (const g of got) if (id(g) < p.end) p.rows.push(g) // p.end: another lane may have taken the rest while this page was read
       if (got.length < size) break
-      last = Number((got[got.length - 1] as Record<string, unknown>).id)
+      p.last = id(got[got.length - 1])
+      if (p.last >= p.end - 1) break
     }
-    return rows
+    p.done = true
   }
-  const parts = await Promise.all(Array.from({ length: LANES }, (_, k) => lane(lo + k * span, Math.min(hi + 1, lo + (k + 1) * span))))
+  await Promise.all(parts.slice().map(async (own) => {
+    await read(own)
+    for (;;) {
+      const left = (p: Part) => (p.done ? 0 : p.end - p.last)
+      const widest = parts.reduce((a, b) => (left(b) > left(a) ? b : a))
+      if (left(widest) < 4000) return // about to finish by itself
+      const mid = widest.last + Math.ceil(left(widest) / 2)
+      const half: Part = { start: mid, last: mid - 1, end: widest.end, rows: [] }
+      widest.end = mid
+      parts.push(half)
+      await read(half)
+    }
+  }))
+  parts.sort((a, b) => a.start - b.start) // the rows in the order of their id, as before
   const out: T[] = []
   // One by one: pushing a whole lane as arguments overflowed the call stack once a lane passed ~100k rows
   // ("Maximum call stack size exceeded", Product Ideas rebuild, 18 Dec 2026)
-  for (const p of parts) for (const r of p) out.push(r)
+  for (const p of parts) for (const r of p.rows) out.push(r)
   return out
 }

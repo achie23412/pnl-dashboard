@@ -9,6 +9,7 @@ import { stopOrder } from "@/lib/slack-lists"
 import { saveAgreed, handleFromLink } from "@/lib/usadrop-agreed"
 import { shopOrder, adminUrl, brand, ADDRESS_CHECK_KEY } from "@/lib/case-sources"
 import { cancelRefunded } from "@/lib/refund-cancel"
+import { askedToCancel } from "@/lib/refund-cancel-rules"
 import { announce, addHoliday } from "@/lib/case-more"
 import { pushAll } from "@/lib/case-run"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
@@ -147,6 +148,12 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
       const items = (s.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ")
       const details = String(b.details || "").trim()
       if (req === "Change" && !details) throw new Error("Say what changes (e.g. size M instead of L)")
+      // Still open with the same request = that one, never a second message for the order (31 Dec 2026). A different change
+      // is a real new request. Cases read from Slack are saved with a "#". Not readable = nothing is sent
+      const { data: asked, error: notRead } = await getServiceClient().from("slack_cases").select("*").eq("kind", "change").eq("store", store).in("order_number", [order, `#${order}`]).is("closed_at", null)
+      if (notRead) throw new Error(`Couldn't check if this was asked already: ${notRead.message}`)
+      const same = ((asked || []) as Case[]).find((c) => (req === "Cancel" ? askedToCancel(c) : c.fields.some((f) => f.k === "New" && f.v.trim().toLowerCase() === details.toLowerCase())))
+      if (same) return { case: same, existing: true }
       const r = await openCase({
         kind: "change", key: `${store}|${order}|${Date.now()}`, supplier: sup, store, order_number: order, title: `Order #${order} (${brand(store)}) — ${req}`,
         fields: [

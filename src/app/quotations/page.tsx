@@ -22,6 +22,7 @@ import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
 import { judgePrice, fixPlace, type OurPriceNow, type PriceAdvice } from "@/lib/price-now"
 import type { QuoteProduct } from "@/lib/our-prices"
 import { toQuote, type ToQuote } from "@/lib/to-quote"
+import { typedPrice } from "@/lib/tidy-number"
 import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
@@ -115,7 +116,7 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 min-w-[226px]">
       <div className="flex items-center gap-1 w-full">
         <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>$</span>
-        <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} title={country ? `Price per item incl. shipping to ${COUNTRY_NAME[country as QuoteCountry] || country} (USD)` : undefined} />
+        <input value={unit} onChange={(e) => setUnit(typedPrice(e.target.value))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} title={country ? `Price per item incl. shipping to ${COUNTRY_NAME[country as QuoteCountry] || country} (USD)` : undefined} />
         {country && <span className="text-[11.5px] font-semibold">to {country}</span>}
       </div>
       <PickLine className="text-[12px] whitespace-nowrap" on={stock} onChange={setStock}>In stock</PickLine>
@@ -131,7 +132,7 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
             {others.map((c) => (
               <label key={c} className="flex items-center gap-1 text-[11.5px]">
                 <span style={{ color: "var(--text-muted)" }}>{c} $</span>
-                <input value={px[c] || ""} onChange={(e) => setPx({ ...px, [c]: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="–" className="w-[58px] px-2 py-0.5 rounded-lg text-[12px]" style={input} title={`Price per item incl. shipping to ${COUNTRY_NAME[c]} (USD)`} />
+                <input value={px[c] || ""} onChange={(e) => setPx({ ...px, [c]: typedPrice(e.target.value) })} inputMode="decimal" placeholder="–" className="w-[58px] px-2 py-0.5 rounded-lg text-[12px]" style={input} title={`Price per item incl. shipping to ${COUNTRY_NAME[c]} (USD)`} />
               </label>
             ))}
           </div>
@@ -613,6 +614,8 @@ export default function QuotationsPage() {
   // What USAdrop still has to quote: live products without a price first, then the new listings (owner, 24 Dec 2026)
   const todo = useMemo(() => (items && liveAll ? toQuote(liveAll, items) : null), [items, liveAll])
   const todoN = todo ? todo.live.length + todo.fresh.length : 0
+  // The menu shows this same number while the page is open (31 Dec 2026). role = the list was really read
+  useEffect(() => { if (todo && role) window.dispatchEvent(new CustomEvent("quotations-count", { detail: todoN })) }, [todo, todoN, role])
   // USAdrop sees New listings on "Waiting for quote" first (Celine, 18 Dec 2026: the 77 waiting were the part they quote)
   useEffect(() => { if (supplier && tab === "new") setStatus("waiting") }, [supplier, tab])
 

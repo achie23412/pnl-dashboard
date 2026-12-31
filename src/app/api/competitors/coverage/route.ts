@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
 
 export const maxDuration = 30
 export const dynamic = "force-dynamic"
@@ -148,15 +149,26 @@ export async function POST(req: NextRequest) {
       .order("bestseller_rank", { ascending: true })
       .limit(50)
 
-    const { data: ownProducts } = await db
-      .from("own_products")
-      .select("id, store, title, product_type, handle")
-
     if (!cpProducts || cpProducts.length === 0) {
       return NextResponse.json({ matched: 0, total: 0 })
     }
 
-    const ownNorm = ((ownProducts as OwnRow[]) || []).map((o) => ({
+    // Every own product (paged: the table is over 1,000 rows and a plain read stopped there), and what is saved for these
+    // best-sellers: a match you checked or set by hand stays as it is. One of the two not read = nothing is saved, else
+    // your checks were wiped or everything became "Not covered" (31 Dec 2026)
+    let ownProducts: OwnRow[]
+    const yours = new Set<number>()
+    try {
+      ownProducts = await selectAll<OwnRow>(db, "own_products", "id,store,title,product_type,handle", undefined, "id")
+      const { data: saved, error } = await db.from("product_coverage").select("competitor_product_id,verified,auto_matched")
+        .in("competitor_product_id", (cpProducts as CpRow[]).map((p) => p.id))
+      if (error) throw new Error(`product_coverage: ${error.message}`)
+      for (const c of (saved || []) as CoverageRow[]) if (c.verified || c.auto_matched === false) yours.add(c.competitor_product_id)
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+
+    const ownNorm = ownProducts.map((o) => ({
       ...o,
       words: normalizeTitle(o.title),
     }))
@@ -165,6 +177,7 @@ export async function POST(req: NextRequest) {
     const upserts: Array<Record<string, unknown>> = []
 
     for (const cp of cpProducts as CpRow[]) {
+      if (yours.has(cp.id)) continue
       const cpWords = normalizeTitle(cp.title)
       let bestMatch: { id: number; title: string; score: number; type: string } | null = null
 
@@ -207,9 +220,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (upserts.length > 0) {
-      await db
+      const { error } = await db
         .from("product_coverage")
         .upsert(upserts, { onConflict: "competitor_product_id" })
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
     return NextResponse.json({ ok: true, matched, total: cpProducts.length })

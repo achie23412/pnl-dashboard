@@ -399,3 +399,43 @@ test("LAUNCH-COST: only new drafts that were never launched get the estimate fro
   assert.deepEqual([est(4), r.jobs.find((j) => j.id === 4).status], [undefined, "published"]) // a live product has no estimate at all
   assert.deepEqual(calls.priced, [])
 })
+
+// ---- A lighter and faster list (31 Dec 2026)
+test("the list says how many variants the source has, without sending them; everything the pages show stays", async () => {
+  const before = { title: "Coat", url: "", description: "Warm", productType: "Coat", vendor: "V", tags: ["wool"], images: ["https://a.com/1.jpg"], options: [{ name: "Size", values: ["S", "M"] }], price: 40, bodyHtml: "<p>Warm</p>", variants: [{ title: "S", price: "40", sku: "A" }, { title: "M", price: "40", sku: "B" }] }
+  db = fakeDb({ listing_jobs: [job(1, { before }), job(2, { status: "rejected", before: structuredClone(before) }), job(3, { before: { ...before, variants: undefined } })] })
+  shop.set(gid(1), product()); shop.set(gid(3), product())
+  const { jobs } = await (await route.GET(req(null, "?sync=1"))).json()
+  const { bodyHtml: _h, variants: _v, ...rest } = before
+  for (const id of [1, 2]) assert.deepEqual(jobs.find((j) => j.id === id).before, { ...rest, variants: [{}, {}] })
+  assert.ok(!("variants" in jobs.find((j) => j.id === 3).before)) // not known stays not known
+  assert.equal(row(1).before.variants[0].title, "S") // the saved listing keeps them
+})
+
+test("the stores are asked at the same time, and one that doesn't answer doesn't stop the other", async () => {
+  const CC = "Carter & Collins"
+  db = fakeDb({ listing_jobs: [job(1, { status: "published", published_at: "2026-12-30T09:00:00.000Z" }), job(2, { store: CC, status: "published", published_at: "2026-12-30T09:00:00.000Z" })] })
+  for (const n of [1, 2]) shop.set(gid(n), product())
+  const real = globalThis.fetch
+  let open = 0, most = 0, broken = null
+  globalThis.fetch = async (url, init) => {
+    open++; most = Math.max(most, open)
+    await new Promise((r) => setTimeout(r, 10))
+    open--
+    if (broken && String(url).includes(broken)) throw new Error("no answer")
+    broken ??= null
+    hosts.add(new URL(url).hostname)
+    return real(url, init)
+  }
+  const hosts = new Set()
+  await route.GET(req(null, "?sync=1"))
+  assert.equal(hosts.size, 2)
+  assert.equal(most, 2)
+  assert.deepEqual([row(1).status, row(2).status], ["in_shopify", "in_shopify"])
+  // Again, with the first store down
+  Object.assign(row(1), { status: "published" }); Object.assign(row(2), { status: "published" })
+  broken = Array.from(hosts)[0]
+  const r = await (await route.GET(req(null, "?sync=1"))).json()
+  assert.deepEqual([row(1).status, row(2).status].sort(), ["in_shopify", "published"])
+  assert.match(JSON.stringify(r.sync), /no answer/)
+})

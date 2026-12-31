@@ -7,6 +7,7 @@ import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
+import { pricesUnread } from "@/lib/supplier-guards"
 
 interface Order {
   order_id: string
@@ -79,6 +80,7 @@ export default function SupplierCasesPage() {
   const [overchargedProducts, setOverchargedProducts] = useState<SupplierProduct[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [priceError, setPriceError] = useState<string | null>(null) // the prices weren't read: the overcharged products are missing
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterType, setFilterType] = useState<FilterValue>(EMPTY_FILTER)
   // Priority filter: only high or only medium priority
@@ -102,8 +104,11 @@ export default function SupplierCasesPage() {
         fetch(`/api/supplier-data${q}`),
       ])
       const scData = await scRes.json()
-      const sdData = await sdRes.json()
+      const sdData = await sdRes.json().catch(() => null)
       if (!scRes.ok) throw new Error(scData.error || "Failed")
+      const unread = pricesUnread(sdRes.ok, sdRes.status, sdData)
+      if (unread && silent) return // a live reload without the prices keeps the list that is there
+      setPriceError(unread)
 
       const summary = scData.summary as Summary
       const orders = scData.orders as Order[]
@@ -149,7 +154,7 @@ export default function SupplierCasesPage() {
 
       // Overcharged products from supplier-data
       const overcharged: SupplierProduct[] = []
-      if (sdRes.ok && sdData.products) {
+      if (!unread) {
         for (const p of sdData.products as SupplierProduct[]) {
           if (p.price_alert || cogsAbove(p)) {
             overcharged.push(p)
@@ -176,8 +181,8 @@ export default function SupplierCasesPage() {
             action: "Ask the supplier for the quoted price, or update the quote",
           })
         }
-        setOverchargedProducts(overcharged)
       }
+      setOverchargedProducts(overcharged)
 
       setCases(aggregated.sort((a, b) => {
         const sev = { high: 0, medium: 1, low: 2 }
@@ -217,7 +222,7 @@ export default function SupplierCasesPage() {
         { label: "Open cases", value: loading ? "—" : String(cases.length) },
         { label: "High priority", value: loading ? "—" : String(highCount) },
         { label: "Medium priority", value: loading ? "—" : String(medCount) },
-        { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length) },
+        { label: "Overcharged products", value: loading || priceError ? "—" : String(overchargedProducts.length) },
       ]}
       actions={
         <Button onClick={() => fetchData(false, true)} disabled={loading}>
@@ -239,6 +244,7 @@ export default function SupplierCasesPage() {
       </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load supplier cases: {error}.</Notice>}
+      {!loading && !error && priceError && <Notice tone="error">Prices couldn&apos;t be read, overcharged products are missing: {priceError}</Notice>}
       {loading && <Loading>Loading supplier cases…</Loading>}
 
       {!loading && filtered.length > 0 && (
@@ -285,7 +291,7 @@ export default function SupplierCasesPage() {
         <EmptyState title="No cases match these filters">Remove the store or type filter{sev ? ", or set Priority to All" : ""}.</EmptyState>
       )}
 
-      {!loading && cases.length === 0 && !error && (
+      {!loading && cases.length === 0 && !error && !priceError && (
         <EmptyState title="No supplier cases">No overcharged products, wrong addresses or stuck orders.</EmptyState>
       )}
 

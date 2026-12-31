@@ -6,6 +6,20 @@ import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
+import { savedLive, type SavedLive } from "@/lib/to-quote"
+
+// The live products that still need a quote, saved after each good read for the menu's number (/api/quotations?count=1).
+// null = never saved yet
+const SAVED_KEY = "quote-live-list"
+export async function loadSavedLive(): Promise<SavedLive[] | null> {
+  const { data, error } = await getServiceClient().from("sync_status").select("result,ran_at").eq("key", SAVED_KEY).maybeSingle()
+  if (error) throw new Error(`The saved list of live products: ${error.message}`)
+  const rows = (data?.result as { rows?: SavedLive[] } | null)?.rows
+  if (!rows) return null
+  // What USAdrop answered after that read is done already
+  const done = new Set((await loadLiveAnswers()).filter((a) => a.quoted_at > String(data!.ran_at)).map((a) => `${a.store}|${a.id}`))
+  return rows.filter((r) => !done.has(`${r.store}|${r.id}`))
+}
 
 // The quote of the listing each live product was made from ("store|product id"), the newest listing first, as in
 // quoteCogsForListings: USAdrop was already asked under the competitor's link, so it isn't asked again under ours
@@ -71,6 +85,9 @@ export async function liveQuoteRows(role: string | null) {
   const ranked = [...rows].sort((a, b) => b.sales_30d - a.sales_30d || (fact.get(`${b.store}|${b.id}`)?.spend_30d || 0) - (fact.get(`${a.store}|${a.id}`)?.spend_30d || 0) || a.title.localeCompare(b.title))
   const rank = new Map(ranked.map((r, i) => [`${r.store}|${r.id}`, i + 1]))
   const out = ranked.map((r) => ({ ...r, rank: rank.get(`${r.store}|${r.id}`)! }))
+  // Only when every store, the prices and the listings were read: else products are missing or look unquoted
+  if (!prices.error && !listingError && feeds.every((f) => !f.error))
+    await getServiceClient().from("sync_status").upsert({ key: SAVED_KEY, ran_at: new Date().toISOString(), ok: true, result: { rows: savedLive(out) } }, { onConflict: "key" }).then(() => null, () => null)
   return { rows: out, errors: [...feeds.map((f) => f.error).filter(Boolean) as string[], ...facts.errors, ...(listingError ? [listingError] : [])], price_error: prices.error }
 }
 

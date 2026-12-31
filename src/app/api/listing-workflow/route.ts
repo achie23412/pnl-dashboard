@@ -87,9 +87,11 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
   for (const j of inShop) byStore.set(j.store, [...(byStore.get(j.store) || []), j])
   const changed: { id: number; patch: Record<string, unknown> }[] = []
   const errors: string[] = []
-  for (const [store, list] of Array.from(byStore)) {
+  // All stores at the same time: each has its own Shopify limit (31 Dec 2026: one after the other added up their waiting
+  // time on every load). Within one store one question at a time, as before.
+  await Promise.all(Array.from(byStore).map(async ([store, list]) => {
     let st: Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null>
-    try { st = await shopifyStatuses(store, list.map((j) => j.shopify_product_id!)) } catch (e) { errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`); continue }
+    try { st = await shopifyStatuses(store, list.map((j) => j.shopify_product_id!)) } catch (e) { errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`); return }
     for (const j of list) {
       const gid = j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`
       if (!(gid in st)) continue
@@ -123,7 +125,7 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
         }
       } catch (e) { errors.push(`${store} collections: ${e instanceof Error ? e.message : String(e)}`) }
     }
-  }
+  }))
   const now = new Date().toISOString()
   for (const c of changed) {
     await db.from("listing_jobs").update({ ...c.patch, updated_at: now }).eq("id", c.id)
@@ -288,12 +290,14 @@ const fromLight = (r: Job & { title?: string | null }): Job => {
   return { ...j, before: null, after: title ? { title, description: "", features: [], fileNames: [] } : null, gmc: null }
 }
 // The answer: the source's own HTML is never shown on a page (its text is in description), and a product put live more
-// than 7 days ago only needs its title
+// than 7 days ago only needs its title. Of the source's variants the pages only show how many there are, so each one goes
+// out empty: with their titles, prices and options the answer was too big to be kept for an instant open (31 Dec 2026)
 function slimJob(j: Job, weekAgo: string): Job {
   if (j.status === "published" && !recentlyLive(j, weekAgo)) return fromLight({ ...j, title: j.after?.title || j.before?.title || null })
   if (!j.before) return j
   const { bodyHtml: _html, ...before } = j.before
   void _html
+  if (Array.isArray(before.variants)) before.variants = before.variants.map(() => ({}) as SourceProduct["variants"][number])
   return { ...j, before: before as SourceProduct }
 }
 
