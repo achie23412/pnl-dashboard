@@ -464,8 +464,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/slack-overview": {
     what: "Everything we asked USAdrop and ShipGoods in Slack in the last 30 days, per order or product on one line: answered or not, really done or not, and the money they still owe us. It only reads: it never posts.",
     steps: [
+      "Overall opens first: how many of our messages each supplier answered or did, how fast, and what we can do better. Click a number or Show for the exact lines behind it.",
+      "Ask these first: orders, cancels and money without an answer. Copy makes one message of the most urgent ones; paste it in Slack yourself and tag their name.",
       "Start with Waiting for us: the supplier asked something and nobody answered, or they cancelled an order and the customer isn't refunded in Shopify yet. Click the chat's name on that line to open the message in Slack and answer there.",
-      "No answer: we asked and heard nothing. Longest waiting first.",
+      "No answer: we asked and heard nothing. Longest waiting first. Any emoji they put on our message counts as an answer: they're working on it.",
       "Not done yet: they answered, but Shopify or their bill doesn't show it's done.",
       "Money back: every amount we asked back, what they said and what came back.",
     ],
@@ -473,6 +475,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Done means Shopify or the bill shows it, not that the supplier said so.",
       "USAdrop pays back to its wallet, which the dashboard can't read. Check Wallet → Top Up History in USAdrop, then press Credit received on Supplier Chats.",
       "Not read yet = Slack didn't give that thread in time. Press Refresh for the rest.",
+      "Replying = 80% or more answered or done, Mostly silent = under 40%, over the last 7 days (30 days when we asked fewer than 5 things that week). Messages of the last 24 hours don't count against them.",
+      "Slack doesn't say when an emoji was put there, so it counts as an answer but has no reply time.",
     ],
     connects: [{ label: "Supplier Chats", href: "/supplier-chats", why: "the open cases with their buttons" }, { label: "COGS Invoices", href: "/cogs-invoices", why: "the invoices the money is checked on" }],
     when: "Every working day, before you message a supplier.",

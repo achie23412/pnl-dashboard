@@ -48,7 +48,7 @@ fake("@/lib/slack-channels", { channelId: async (n) => n, TOPICS: [], channelNam
 fake("@/lib/coach-report", { slackPaused: async () => slack.paused, slackApi: async (m, b) => {
   if (m === "chat.postMessage") { const ts = `${Math.floor(Date.now() / 1000)}.${String(++slack.n).padStart(6, "0")}`; slack.out.push({ ...b, ts }); return { ts } }
   if (m === "chat.update") { slack.out.push({ ...b, edit: true }); return {} }
-  if (m === "conversations.replies") return { messages: [{ ts: b.ts, bot_id: "B" }, ...slack.replies.filter((r) => r.thread === b.ts && (!b.oldest || Number(r.ts) > Number(b.oldest)))] }
+  if (m === "conversations.replies") return { messages: [{ ts: b.ts, bot_id: "B", reactions: slack.reactions }, ...slack.replies.filter((r) => r.thread === b.ts && (!b.oldest || Number(r.ts) > Number(b.oldest)))] }
   if (m === "auth.test") return { team_id: "T1" }
   if (m === "users.info") return { user: { team_id: "T1", name: b.user === "SUP" ? "Test-USAdrop" : "Test team" } }
   throw new Error(`unexpected Slack call ${m}`)
@@ -491,4 +491,11 @@ test("the supplier's answer is read in full, never guessed", () => {
 test("asked on a working day, never on their holiday", () => {
   assert.equal(R.nextAsk("2026-12-19T10:00:00Z", "2026-12-24T10:00:00Z"), "2026-12-28T01:00:00.000Z") // the 26th is a Saturday
   assert.equal(R.nextAsk("2026-12-24T10:00:00Z", "2026-12-24T10:00:00Z", [{ from: "2026-12-30", to: "2027-01-03" }]), "2027-01-04T01:00:00.000Z")
+})
+
+test("an emoji on the out-of-stock message is no yes or no: we still ask after 7 days", async () => {
+  await run(); posts(); slack.reactions = [{ name: "eyes", count: 1, users: ["SUP"] }]
+  at("2026-12-24T09:15:00Z"); await run()
+  assert.equal(cases()[0].data.emoji, undefined)
+  at("2026-12-31T02:00:00Z"); assert.equal((await run()).asked.length, 1)
 })

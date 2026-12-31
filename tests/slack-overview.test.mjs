@@ -9,6 +9,7 @@ fake("@/lib/coach-report", { slackApi: async (method, body) => { slack.calls.pus
 fake("@/lib/slack-channels", { channelId: async (n) => `C_${n}`, channelName: (t, s) => (s === "usadrop" ? `usadrop-${t}` : t), TOPICS: ["open-orders"] })
 fake("@/lib/slack-cases", { knowPeople: async () => ({}), sideOf: (u) => ({ UTEAM: "team", UANGEL: "team", USUP: "supplier" })[u] || "unknown" })
 const { ordersOf, buildRows, moneyLines, moneyTotals, orderVerdict, asksUs, refused, promised, plain, isRequest } = await import("../src/lib/slack-overview-rules.ts")
+const { emojiFrom, emojiOnly } = await import("../src/lib/slack-words.ts")
 
 const NOW = Date.parse("2026-12-29T09:00:00Z")
 const T = (d, h = 10) => new Date(Date.UTC(2026, 11, d, h)).toISOString()
@@ -58,6 +59,53 @@ test("no answer, answered in the thread, answered in a new message, asked again"
   assert.equal(by("1041").tab, "open"); assert.equal(by("1041").label, "Answered, not done")
   assert.equal(by("1042").tab, "open"); assert.equal(by("1042").label, "Promised, not done")
   assert.equal(by("1043").tab, "none"); assert.equal(by("1043").label, "No new answer"); assert.equal(by("1043").times, 2)
+})
+
+test("any emoji from them = working on it: no 'no answer' any more, and never done", () => {
+  const f = facts([order(WF, "1040"), order(WF, "1041"), order(WF, "1042"), order(WF, "1043"), order(WF, "1044", { shipped: T(20) }), order(WF, "1045"), order(WF, "1046"), order(WF, "1047"), order(WF, "1048"), order(WF, "1049")])
+  const ask = (no, more = {}) => msg("team", 15, `<@USUP> ${no} - walsh and farley, any update?`, more)
+  const chase = (more = {}) => msg("team", 20, "<@USUP> any news please?", more)
+  const rows = buildRows([chat("open-orders",
+    ask("1040", { emoji: "🙏" }), ask("1041", { emoji: "👀", replies: [chase()] }), ask("1042", { replies: [chase({ emoji: "👀" })] }), ask("1043", { emoji: "👀", replies: [msg("supplier", 16, "We will ship it tomorrow")] }),
+    ask("1044", { emoji: "👀" }), ask("1045", { emoji: "👀", replies: [msg("supplier", 16, "Which size?")] }), ask("1046", { replies: [msg("supplier", 16, "We will ship it tomorrow"), chase({ emoji: "👀" })] }),
+    msg("bot", 14, "*NOT SHIPPED* · Order 1047 (Walsh &amp; Farley)", { replies: [msg("bot", 19, "Still waiting for an answer", { emoji: "👀" })] }),
+    ask("1048", { replies: [msg("supplier", 16, "Sorry, we cannot refund it"), chase({ emoji: "👀" })] }), ask("1049", { emoji: "👀", replies: [msg("supplier", 16, "Sorry, we cannot refund it")] }),
+    msg("team", 28, "<@USUP> can you send me the price list?", { emoji: "👀" }))], [], f, NOW)
+  const by = (no) => { const r = rows.find((x) => x.what.includes(no)); return [r.tab, r.label, r.tone] }
+  assert.deepEqual(by("1047"), ["open", "Working on it, 14 d", "amber"]) // on the dashboard's own reminder
+  assert.deepEqual(by("1048"), ["open", "Working on it, 8 d", "amber"]) // a no, asked again, now looked at
+  assert.deepEqual(by("1049"), ["open", "They said no", "red"]) // looked at, then a no
+  assert.deepEqual(by("1040"), ["open", "Working on it, 13 d", "amber"])
+  assert.equal(rows.find((r) => r.what.includes("1040")).said.text, "put 🙏 on it")
+  assert.deepEqual(by("1041"), ["none", "No new answer", "red"]) // asked again after it
+  assert.deepEqual(by("1042"), ["open", "Working on it, 8 d", "amber"]) // on the question in the thread
+  assert.deepEqual(by("1043"), ["open", "Promised, not done", "amber"])
+  assert.deepEqual(by("1044"), ["done", "Done", "green"])
+  assert.deepEqual(by("1045"), ["us", "They ask us", "amber"])
+  assert.deepEqual(by("1046"), ["open", "Working on it, 8 d", "amber"])
+  assert.deepEqual(by("price list"), ["open", "Working on it", "amber"]) // no answer yet, so not "Answered"
+  assert.deepEqual(["1040", "1042", "1043", "1044", "1041"].map((no) => { const r = rows.find((x) => x.what.includes(no)); return [r.working, r.hours == null] }), [[true, true], [true, true], [undefined, false], [undefined, true], [undefined, true]], "an emoji has no time, and a real answer isn't 'only an emoji'")
+})
+
+test("an answer that is only an emoji = working on it; with words, a number or a tick it's a normal answer", () => {
+  const f = facts([order(WF, "1040"), order(WF, "1041"), order(WF, "1042"), order(WF, "1043")])
+  const ask = (no, said, more = {}) => msg("team", 15, `<@USUP> ${no} - walsh and farley, any update?`, { replies: [msg("supplier", 16, said)], ...more })
+  const rows = buildRows([chat("open-orders", ask("1040", "👍🏼"), ask("1041", "<@UTEAM> :ok_hand::skin-tone-2:"), ask("1042", "👍 we will ship it tomorrow"), ask("1043", "🙏", { tick: true }))], [], f, NOW)
+  const by = (no) => { const r = rows.find((x) => x.what.includes(no)); return [r.tab, r.label, r.said.text, !!r.working] }
+  assert.deepEqual(by("1040"), ["open", "Working on it, 13 d", "👍", true])
+  assert.deepEqual(by("1041"), ["open", "Working on it, 13 d", "👌", true])
+  assert.deepEqual(by("1042").slice(0, 2), ["open", "Promised, not done"])
+  assert.deepEqual([by("1043")[0], by("1043")[3]], ["open", false], "a tick wins")
+})
+
+test("the emojis themselves: their name, their own only, never a tick", () => {
+  const sup = (u) => u === "USUP"
+  assert.equal(emojiFrom([{ name: "eyes", users: ["UTEAM"] }, { name: "+1::skin-tone-2", users: ["USUP"] }, { name: "white_check_mark", users: ["USUP"] }], sup), "👍")
+  assert.equal(emojiFrom([{ name: "party_parrot", users: ["USUP"] }], sup), ":party_parrot:")
+  assert.equal(emojiFrom([{ name: "+1", users: ["USUP"] }, { name: "+1::skin-tone-3", users: ["USUP"] }], sup), "👍")
+  assert.equal(emojiFrom([{ name: "heavy_check_mark", users: ["USUP"] }], sup), undefined); assert.equal(emojiFrom(undefined, sup), undefined); assert.equal(emojiFrom([{ name: "eyes" }], sup), undefined)
+  for (const [x, y] of [["👀", "👀"], [":eyes:", "👀"], ["  :+1::skin-tone-2: ", "👍"], ["❤️", "❤"], ["👍🏽 🙏", "👍🙏"], [":eyes: :eyes:", "👀"]]) assert.equal(emojiOnly(x)?.replace(/\uFE0F/g, ""), y, x)
+  for (const x of ["", "ok", "👍 ok", "1", "✅", ":white_check_mark:", "?", "10:30:45", "👍 2"]) assert.equal(emojiOnly(x), undefined, x)
 })
 
 test("a thread Slack didn't give is 'not read yet', never 'no answer'", () => {
@@ -142,6 +190,8 @@ test("money: a no, a promise and a question count per order; 'let me check' is n
   assert.deepEqual(run([line("1011", 5), line("1012", 3)], [say(17, "I will deduct it from the next bill.")]), { 1011: "Said yes, not seen", 1012: "Said yes, not seen" })
   assert.deepEqual(run([line("1011", 5), line("1012", 3)], [say(17, "#1011 (Walsh & Farley)--package in transit，cannot refund")]), { 1011: "They said no", 1012: "No answer" })
   assert.deepEqual(run([line("1011", 5)], [say(17, "let me check first")]), { 1011: "No yes yet" })
+  const seen = msg("bot", 14, "*SUPPLIER CREDITS, WEEK 51*", { emoji: "👌" })
+  assert.deepEqual(moneyLines([credits(seen, [line("1011", 5)])], [chat("supplier-payments", seen)], new Map(), none).map((l) => [l.label, l.state, l.asked]), [["Working on it", "none", 5]])
   assert.deepEqual(run([line("1011", 5)], [say(17, "Please provide me with pictures so that we can issue a refund")]), { 1011: "They ask us first" })
   assert.deepEqual(run([line("1011", 5), line("1012", 3)], [say(15, "We didn’t overcharge you."), msg("team", 15, "Differences like #1011 aren't OK"), say(16, "We will apply for the price difference refund for you. This is only for these two orders.")]), { 1011: "Said yes, not seen", 1012: "They said no" })
   assert.deepEqual(run([line("1011", 5)], [say(17, "we will refund it"), msg("supplier", 18, "", { files: ["w.png"] })]), { 1011: "They sent a picture as proof" })
@@ -171,7 +221,7 @@ test("reading Slack: waits when it's too fast, keeps unchanged threads, says wha
   const { readSlackChats } = await import("../src/lib/slack-history.ts")
   fakeDb({ sync_status: [{ key: "slack-people", result: { people: [{ id: "USUP", name: "Cici" }] } }] })
   const root = (ts, more) => ({ ts, user: "UTEAM", text: `ask ${ts}`, ...more })
-  const roots = [root("10.1", { reply_count: 1, latest_reply: "11.1" }), root("20.1", { reply_count: 1, latest_reply: "21.1" }), root("30.1", { reactions: [{ name: "white_check_mark", users: ["USUP"] }] }), root("40.1", { reactions: [{ name: "white_check_mark", users: ["UTEAM"] }], text: "login: a password: b" })]
+  const roots = [root("10.1", { reply_count: 1, latest_reply: "11.1" }), root("20.1", { reply_count: 1, latest_reply: "21.1", reactions: [{ name: "eyes", users: ["UTEAM", "USUP"] }] }), root("30.1", { reactions: [{ name: "white_check_mark", users: ["USUP"] }] }), root("40.1", { reactions: [{ name: "white_check_mark", users: ["UTEAM"] }, { name: "eyes", users: ["UTEAM"] }], text: "login: a password: b" })]
   let limited = 2
   slack.calls = []
   slack.answer = (method, b) => {
@@ -183,6 +233,7 @@ test("reading Slack: waits when it's too fast, keeps unchanged threads, says wha
   const r = await readSlackChats({ names: ["open-orders"], days: 30, saved, budgetMs: 5000, wait: 5 })
   const [a, b, c, d] = r.channels[0].messages
   assert.equal(a.replies[0].text, "kept"); assert.equal(b.replies[0].text, "yes"); assert.equal(b.replies[0].who, "Cici"); assert.equal(r.unread, 0)
+  assert.deepEqual([a.emoji, b.emoji, c.emoji, d.emoji], [undefined, "👀", undefined, undefined], "an emoji counts from them, not from us; a tick is no emoji")
   assert.equal(c.tick, true); assert.equal(d.tick, undefined, "our own tick is no answer"); assert.equal(d.text, "(login details, not shown here)")
   assert.equal(slack.calls.filter((x) => x.method === "conversations.replies" && x.ts === "10.1").length, 0)
   assert.ok(slack.calls.every((x) => /^conversations\.(history|replies)$/.test(x.method)), "nothing is posted")
@@ -190,7 +241,18 @@ test("reading Slack: waits when it's too fast, keeps unchanged threads, says wha
   const newer = await readSlackChats({ names: ["open-orders"], days: 30, saved: { "C_open-orders|10.1": { ...saved["C_open-orders|10.1"], last: "10.5" } }, budgetMs: 5000, wait: 5 })
   assert.equal(newer.channels[0].messages[0].replies[0].text, "yes", "a thread with a new reply is read again")
 
+  // Our question is the last word in a thread that didn't change: looked at again for a 👀, and a refused look keeps the copy
+  const ours = { "C_open-orders|10.1": { n: 1, last: "11.1", replies: [{ ts: "11.1", at: T(1), who: "Angel", side: "team", text: "any news?", files: [] }] } }
+  const plainAnswer = slack.answer
+  slack.answer = (method, b) => (method === "conversations.replies" && b.ts === "10.1" ? { ok: true, messages: [root("10.1"), { ts: "11.1", user: "UTEAM", text: "any news?", reactions: [{ name: "eyes", users: ["USUP"] }] }] } : plainAnswer(method, b))
+  const look = await readSlackChats({ names: ["open-orders"], days: 30, saved: ours, budgetMs: 5000, wait: 5 })
+  assert.equal(look.channels[0].messages[0].replies[0].emoji, "👀")
+  slack.answer = plainAnswer
   limited = 1e9
+  slack.calls = []
+  const kept = await readSlackChats({ names: ["open-orders"], days: 30, saved: { ...ours, "C_open-orders|20.1": { ...saved["C_open-orders|10.1"], last: "21.1" } }, budgetMs: 5000, wait: 1000 })
+  assert.equal(slack.calls.filter((x) => x.method === "conversations.replies").length, 1, "one look, no waiting")
+  assert.equal(kept.channels[0].messages[0].unread, undefined); assert.equal(kept.channels[0].messages[0].replies[0].text, "any news?")
   const late = await readSlackChats({ names: ["open-orders"], days: 30, saved, budgetMs: 40, wait: 10 })
   assert.equal(late.unread, 1); assert.equal(late.channels[0].messages[1].unread, true); assert.equal(late.threads["C_open-orders|20.1"], undefined)
 })
@@ -213,7 +275,7 @@ test("the whole read: Slack, the cases, Shopify and both suppliers' bills togeth
   assert.equal(by("1086").tab, "none"); assert.match(by("51020").fact, /Shopify didn't answer/)
   assert.ok(o.warnings.some((w) => /USAdrop's invoices/.test(w)) && o.warnings.some((w) => /Susan & Allen/.test(w)))
   assert.deepEqual(o.money.map((m) => [m.order, m.back]).sort(), [["1085", 29.72], ["120496", 12.27]])
-  assert.equal((await savedOverview()).at, o.at)
+  assert.equal((await savedOverview()).at, o.at); assert.deepEqual([o.wrote.usadrop.hours.length, o.wrote.shipgoods.last], [24, null])
   assert.ok(slack.calls.every((x) => /^conversations\.(history|replies)$/.test(x.method)))
   assert.ok(gql.every(([, q]) => /^name:/.test(q)))
   assert.ok(db)

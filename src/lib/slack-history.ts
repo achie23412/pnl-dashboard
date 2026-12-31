@@ -6,6 +6,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { slackApi } from "@/lib/coach-report"
 import { channelId } from "@/lib/slack-channels"
 import { knowPeople, sideOf } from "@/lib/slack-cases"
+import { TICKS, emojiFrom } from "@/lib/slack-words"
 import type { Channel, Msg } from "@/lib/slack-overview-rules"
 
 type Raw = {
@@ -15,7 +16,7 @@ type Raw = {
 }
 type Person = { id: string; name: string }
 export type SavedThreads = Record<string, { n: number; last: string; replies: Msg[] }>
-const TICKS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
+const LOOK_AGAIN = 25 // the newest ones only, and without waiting: the other Slack jobs need the same read limit
 const SECRET = /passw(or|oo)r?d|wachtwoord|\blog\s?in\s*:/i
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -51,19 +52,24 @@ export async function readSlackChats({ names, days, saved = {}, budgetMs = 90_00
 
   // The threads, newest first, four at a time
   const threads: SavedThreads = {}, raw = new Map<string, Raw[]>(), failed = new Set<string>()
-  const todo: { key: string; id: string; m: Raw }[] = []
+  const todo: { key: string; id: string; m: Raw; look?: boolean }[] = [], again: typeof todo = []
   for (const c of out) for (const m of roots.get(c.name) || []) if ((m.reply_count || 0) > 0) {
     const key = `${c.id}|${m.ts}`, old = saved[key]
-    if (old && old.n === m.reply_count && old.last === (m.latest_reply || "")) threads[key] = old
-    else todo.push({ key, id: c.id, m })
+    if (old && old.n === m.reply_count && old.last === (m.latest_reply || "")) {
+      threads[key] = old
+      // Nothing new was written, but they can have put an emoji or a tick on our last question in it: looked at again, after the rest
+      if (old.replies.length && old.replies[old.replies.length - 1].side !== "supplier") again.push({ key, id: c.id, m, look: true })
+    } else todo.push({ key, id: c.id, m })
   }
-  todo.sort((a, b) => b.m.ts.localeCompare(a.m.ts))
+  for (const l of [todo, again]) l.sort((a, b) => b.m.ts.localeCompare(a.m.ts))
+  todo.push(...again.slice(0, LOOK_AGAIN))
   await Promise.all([1, 2, 3, 4].map(async () => {
     for (let t = todo.shift(); t; t = todo.shift()) {
       try {
-        const r = await call<{ messages?: Raw[] }>("conversations.replies", { channel: t.id, ts: t.m.ts, limit: 200 })
+        const ask = { channel: t.id, ts: t.m.ts, limit: 200 }
+        const r = t.look ? ((await slackApi("conversations.replies", ask, false)) as { messages?: Raw[] }) : await call<{ messages?: Raw[] }>("conversations.replies", ask)
         raw.set(t.key, (r.messages || []).filter((x) => x.ts !== t!.m.ts))
-      } catch { failed.add(t.key) }
+      } catch { if (!threads[t.key]) failed.add(t.key) } // read before = that copy stays
     }
   }))
 
@@ -72,13 +78,14 @@ export async function readSlackChats({ names, days, saved = {}, budgetMs = 90_00
   await knowPeople([...Array.from(roots.values()).flat(), ...Array.from(raw.values()).flat()]).catch(() => null)
   const { data } = await getServiceClient().from("sync_status").select("result").eq("key", "slack-people").maybeSingle()
   const people = new Map(((data?.result as { people?: Person[] } | null)?.people || []).map((p) => [p.id, p.name]))
+  const them = (u: string) => sideOf(u) === "supplier"
   const row = (m: Raw): Msg => {
     const bot = !!m.bot_id || m.subtype === "bot_message", text = (m.text || "").slice(0, 1500)
     return {
       ts: m.ts, at: new Date(Number(m.ts) * 1000).toISOString(), subtype: m.subtype || undefined,
       who: bot ? m.bot_profile?.name || m.username || "bot" : people.get(m.user || "") || m.user_profile?.display_name || m.user_profile?.real_name || m.user || "?",
       side: bot ? "bot" : sideOf(m.user), text: SECRET.test(text) ? "(login details, not shown here)" : text, files: (m.files || []).map((f) => f.name || f.filetype || "file"),
-      tick: (m.reactions || []).some((r) => TICKS.includes(r.name) && (r.users || []).some((u) => sideOf(u) === "supplier")) || undefined,
+      tick: (m.reactions || []).some((r) => TICKS.includes(r.name) && (r.users || []).some(them)) || undefined, emoji: emojiFrom(m.reactions, them),
     }
   }
   for (const c of out) for (const m of roots.get(c.name) || []) {

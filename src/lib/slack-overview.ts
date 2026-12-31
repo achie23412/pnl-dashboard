@@ -13,12 +13,13 @@ import { shipgoodsBills } from "@/lib/refund-cancel"
 import { billOf } from "@/lib/refund-cancel-rules"
 import { readInvoiceOrders } from "@/lib/usadrop-invoices"
 import { readSlackChats, type SavedThreads } from "@/lib/slack-history"
+import { wroteAt, type Wrote } from "@/lib/slack-overall"
 import { buildRows, moneyLines, moneyTotals, ordersOf, type Bill, type CaseIn, type Channel, type Facts, type MoneyLine, type OrderFact, type Row } from "@/lib/slack-overview-rules"
 
 export const OVERVIEW_KEY = "slack-overview"
 const THREADS_KEY = "slack-overview-threads"
 export const OVERVIEW_DAYS = 30
-export type Overview = { at: string; days: number; rows: Row[]; money: MoneyLine[]; totals: ReturnType<typeof moneyTotals>; warnings: string[] }
+export type Overview = { at: string; days: number; rows: Row[]; money: MoneyLine[]; totals: ReturnType<typeof moneyTotals>; warnings: string[]; wrote?: Wrote } // wrote: not in a copy saved before 31 Dec 2026
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const Q = `query($q: String!) { orders(first: 50, query: $q, sortKey: CREATED_AT, reverse: true) { nodes {
@@ -92,7 +93,8 @@ export async function buildOverview(budgetMs = 200_000): Promise<Overview> {
   for (const c of slack.channels) for (const m of c.messages) for (const x of [m, ...(m.replies || [])]) for (const t of x.text.match(/<@(\w+)>/g) || []) if (sideOf(t.slice(2, -1)) === "team") writers.add(t.slice(2, -1))
   const facts: Facts = { orders, unread, billsRead: !!bills, invoicesRead: !!invoices, firstUsadrop: Object.fromEntries(Object.entries(sw).map(([s, x]) => [s, x.order])), team: writers }
   const money = moneyLines(cases, slack.channels, byId, (_c, store, number) => { const o = orders.get(`${store}|${number}`); return { id: o?.id || null, usd: o?.billed ?? inv.get(`${store}|${number}`) ?? null } })
-  const out: Overview = { at: new Date().toISOString(), days: OVERVIEW_DAYS, rows: buildRows(slack.channels, cases, facts), money, totals: moneyTotals(money), warnings }
+  const rows = buildRows(slack.channels, cases, facts)
+  const out: Overview = { at: new Date().toISOString(), days: OVERVIEW_DAYS, rows, money, totals: moneyTotals(money), warnings, wrote: wroteAt(slack.channels) }
   const { error } = await db.from("sync_status").upsert({ key: OVERVIEW_KEY, ran_at: out.at, ok: true, result: out }, { onConflict: "key" })
   if (error) out.warnings.push(`This overview couldn't be saved: ${error.message}`)
   return out

@@ -270,3 +270,43 @@ export function quotationText(p: { mention: string; total: number; page: string;
     "Click Download Excel there, fill in the price per item incl. shipping (USD), or No under In stock if you can't get it, and click Import filled-in Excel. The Excel has the same order. Please don't answer here.",
   ].join("\n")
 }
+
+// ---- Emojis ----
+// Any emoji a supplier puts on our message, or sends as their whole answer = they're working on it (owner, 31 Dec 2026: "any
+// emoji also counts as response that they're working on it"). A tick keeps its own meaning: they say it's done.
+export const TICKS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
+const EMOJI: Record<string, string> = {
+  white_check_mark: "✅", heavy_check_mark: "✔️", ballot_box_with_check: "☑️", eyes: "👀", "+1": "👍", thumbsup: "👍", ok_hand: "👌", pray: "🙏", raised_hands: "🙌", saluting_face: "🫡", muscle: "💪", clap: "👏", handshake: "🤝",
+  heart: "❤️", smile: "😄", blush: "😊", slightly_smiling_face: "🙂", grinning: "😀", hourglass: "⌛", hourglass_flowing_sand: "⏳", arrows_counterclockwise: "🔄", rocket: "🚀", fire: "🔥", x: "❌", "-1": "👎", thumbsdown: "👎",
+}
+const bare = (name: string) => name.replace(/:/g, " ").trim().split(/\s+/)[0] // "+1::skin-tone-2" = "+1"
+const emojiText = (name: string) => EMOJI[bare(name)] || `:${bare(name)}:`
+const CODE = /:[a-z0-9_+'-]+:(?::skin-tone-\d:)?/g, PICTURE = /[\uD83C-\uD83E][\uDC00-\uDFFF]|[\u231A-\u23FF\u2600-\u27BF\u2B00-\u2BFF]/g
+export function emojiFrom(reactions: { name: string; users?: string[] }[] | undefined, theirs: (user: string) => boolean): string | undefined {
+  const names = (reactions || []).filter((r) => !TICKS.includes(bare(r.name)) && (r.users || []).some(theirs)).map((r) => emojiText(r.name))
+  return Array.from(new Set(names)).slice(0, 3).join("") || undefined
+}
+// A message that is nothing but emojis: those emojis. Words, a number or only a tick = not this
+export function emojiOnly(text: string): string | undefined {
+  const t = text.replace(/<@\w+>|\uD83C[\uDFFB-\uDFFF]/g, ""), found = [...(t.match(CODE) || []).map(emojiText), ...(t.replace(CODE, "").match(PICTURE) || [])]
+  if (!found.length || t.replace(CODE, "").replace(PICTURE, "").replace(/[\uFE0F\u200D\s]/g, "")) return undefined
+  return found.every((x) => /[\u2705\u2714\u2611]/.test(x)) ? undefined : Array.from(new Set(found)).slice(0, 3).join("")
+}
+
+// ---- One message with everything that still needs an answer ----
+// Copied by a person on Slack Overview and pasted in Slack by hand; the dashboard never posts it (owner, 31 Dec 2026)
+const ASK: Record<string, (shipped: boolean) => string> = {
+  Cancel: () => "needs to be cancelled and we need the COG refunded. Is it done?",
+  "Not shipped": () => "not shipped yet. On which day does it ship?",
+  Address: (s) => (s ? "to which address did you send it?" : "is the address changed? Please don't ship it before that."),
+  Change: (s) => (s ? "did it ship with the change we asked for?" : "is the change done?"),
+  "Wrong item": () => "the customer got a wrong item. Do you resend it or not?",
+  Tracking: () => "the tracking doesn't move. Where is the parcel?",
+  Credits: () => "please confirm the credits.",
+}
+export const askLine = (kind: string, subject: string, shipped: boolean): string => `${subject.replace(/,\s*$/, "")}: ${(ASK[kind] || (() => "please answer."))(shipped)}`
+export const ASK_MAX = 10 // a longer message isn't answered line by line
+export function askText(lines: string[]): string {
+  const l = lines.slice(0, ASK_MAX)
+  return l.length ? `Hi, ${l.length === 1 ? "this one still needs" : `these ${l.length} still need`} an answer from you today. Please reply per line:\n${l.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : ""
+}

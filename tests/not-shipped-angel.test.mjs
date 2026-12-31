@@ -27,7 +27,7 @@ fake("coach-report", { slackPaused: async () => false, slackApi: async (m, b) =>
   return m === "users.info" ? { user: { team_id: "T2", name: "Test-USAdrop" } } : {}
 } })
 const { syncOrderCases, syncOrderQuoteCases } = await import("../src/lib/case-sources.ts")
-const { readThread, syncToSlack, getCaseById, patchCase } = await import("../src/lib/slack-cases.ts")
+const { readThread, syncToSlack, getCaseById, patchCase, tickDeadlines } = await import("../src/lib/slack-cases.ts")
 const { saysDone, saysMore } = await import("../src/lib/address-rules.ts")
 
 const at = (t) => mock.timers.setTime(Date.parse(t))
@@ -140,4 +140,23 @@ test("the words", () => {
   for (const t of ["", "ok", "not done", "sent to the supplier", "done?", "when done"]) assert.equal(saysDone(t), false, t)
   assert.equal(saysMore("emailed the customer"), false)
   for (const t of ["emailed, they want a refund", "emailed. They replied: size L instead"]) assert.equal(saysMore(t), true, t)
+})
+
+// Any emoji of the supplier on the message counts as an answer (owner, 31 Dec 2026: "any emoji also counts as response that
+// they're working on it"): no reminder, not on the overdue list, and never done
+test("an emoji from the supplier on the message = working on it: no reminder, not overdue, not done", async () => {
+  const days = async (reactions) => {
+    orders = [late({ hours: 80 })]; db.tables.slack_cases.length = 0; at(T0); root = {}; await run()
+    at("2026-12-25T02:00:00.000Z"); root = { reactions }
+    const c = one(); await readThread(await getCaseById(c.id)); await readThread(await getCaseById(c.id))
+    const quiet = one().history.filter((h) => /working on it/.test(h.text)).length
+    const hist = one().overdue
+    at("2026-12-29T03:00:00.000Z"); await tickDeadlines(await getCaseById(c.id), []); return { c: one(), quiet, hist, posts: await push() }
+  }
+  const eyes = await days([{ name: "eyes", count: 1, users: [CELINE] }])
+  assert.equal(eyes.quiet, 1, "once, not on every run"); assert.equal(eyes.c.data.emoji, "👀"); assert.equal(eyes.c.status, "waiting_supplier"); assert.equal(eyes.c.closed_at, null)
+  assert.equal(eyes.c.supplier_replied_at, null, "no time from Slack = no reply time on the scorecard")
+  assert.equal(eyes.c.last_reminder_at, null); assert.deepEqual(eyes.posts.filter((p) => p.startsWith("thread")), [])
+  const ours = await days([{ name: "eyes", count: 1, users: [ANGEL] }])
+  assert.equal(ours.quiet, 0, "ours doesn't count"); assert.ok(ours.c.last_reminder_at, "so the reminder goes out as always")
 })

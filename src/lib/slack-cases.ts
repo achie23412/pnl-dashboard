@@ -21,7 +21,7 @@ import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { costLines, priceSaid, LINK_FIELD } from "./cheaper-rules"
-import { parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, ANSWER_LINE } from "./slack-words"
+import { emojiFrom, parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, ANSWER_LINE } from "./slack-words"
 import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
@@ -970,6 +970,10 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   if (tick.close && angelTick) { cur = await patchCase(cur, { ...EMAILED, data: { tick_used: tick.used }, by: "Slack tick", log: "customer emailed (Angel's tick)" }); changed = true }
   else if (tick.close && cur.kind !== "stock") { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
   else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
+  // Any other emoji of theirs on the message = they're working on it (owner, 31 Dec 2026): the same as a reply, so no reminder.
+  // Slack doesn't say when it was put there: it's no reply time for the scorecard. Out of stock needs a yes or no in words
+  const emoji = root && cur.kind !== "stock" && !cur.closed_at ? emojiFrom(root.reactions, (u) => sideOf(u) === "supplier") : undefined
+  if (emoji && emoji !== cur.data.emoji) { cur = await patchCase(cur, { by: SUPPLIER_NAME[cur.supplier], log: `${SUPPLIER_NAME[cur.supplier]} put ${emoji} on it: working on it`, data: { emoji, last_reply_at: now() }, overdue: false }); changed = true }
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }
 }

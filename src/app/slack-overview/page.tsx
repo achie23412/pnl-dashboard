@@ -8,19 +8,21 @@ import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { SlidingTabs } from "@/components/motion"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { useLiveReload } from "@/lib/live"
-import { day, type MoneyLine, type Row, type Tab } from "@/lib/slack-overview-rules"
+import { day, type MoneyLine, type Row, type Supplier, type Tab } from "@/lib/slack-overview-rules"
+import { SUP, SUPPLIERS, pct, score, took } from "@/lib/slack-overall"
+import { Overall, type Show } from "@/components/SlackOverall"
 import type { Overview } from "@/lib/slack-overview"
 
 const CACHE = "slack-overview"
 const STALE = 60 * 60_000 // read again by itself after an hour: Slack allows about 50 threads a minute
-const SUP = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
 const usd = (n: number) => `$${n.toFixed(2)}`
-type View = Tab | "money"
+type View = "all" | Tab | "money"
 const EMPTY: Record<Tab, string> = { none: "Everything has an answer", us: "Nothing waits for us", open: "Nothing is half done", done: "Nothing done in the last 30 days" }
 const HELP: Record<View, string> = {
+  all: "Both suppliers at a glance: do they answer, what we can do better and what to ask first.",
   none: "We asked, they didn't answer. Longest waiting first.",
   us: "They asked us something and nobody answered yet, or they cancelled an order and our customer isn't refunded.",
-  open: "They answered, but Shopify or their bill doesn't show it's done.",
+  open: "They answered or put an emoji on it (working on it), but Shopify or their bill doesn't show it's done.",
   done: "Shown by Shopify, their bill or their answer. Newest first.",
   money: "Got back = seen on ShipGoods' own bill. USAdrop pays back to its wallet, which only you can see: Wallet → Top Up History. Then press Credit received on Supplier Chats.",
 }
@@ -30,9 +32,10 @@ export default function SlackOverviewPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
-  const [view, setView] = useState<View>("none")
+  const [view, setView] = useState<View>("all")
   const [supplier, setSupplier] = useState("all")
   const [topic, setTopic] = useState("all")
+  const [only, setOnly] = useState<{ ids: string[]; label: string } | null>(null) // the exact lines behind a number of the overall view
   const reading = useRef(false)
 
   const get = useCallback(async (refresh: boolean): Promise<Overview | null> => {
@@ -50,7 +53,7 @@ export default function SlackOverviewPage() {
   useEffect(() => {
     const kept = readCache<Overview>(CACHE)
     if (kept?.rows) setData(kept)
-    get(false).then((o) => { if (!o || Date.now() - Date.parse(o.at) > STALE) refresh() }, (e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setReady(true))
+    get(false).then((o) => { if (!o?.wrote || Date.now() - Date.parse(o.at) > STALE) refresh() }, (e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setReady(true))
   }, [get, refresh])
   useLiveReload(() => (reading.current ? undefined : get(false).catch(() => undefined)))
 
@@ -59,7 +62,14 @@ export default function SlackOverviewPage() {
   const money = useMemo(() => (data?.money || []).filter(fits), [data, fits])
   const count = (t: Tab) => rows.filter((r) => r.tab === t).length
   const n = (t: Tab) => (data?.rows || []).filter((r) => r.tab === t).length
-  const list = view === "money" ? [] : rows.filter((r) => r.tab === view)
+  const list = view === "money" || view === "all" ? [] : rows.filter((r) => r.tab === view && (!only || only.ids.includes(r.id)))
+  const go = (v: View) => { setOnly(null); setView(v) }
+  const show = (s: Show) => {
+    setTopic("all"); setSupplier(s.supplier || "all"); setOnly(s.tab !== "money" && s.ids ? { ids: s.ids, label: s.label || "" } : null); setView(s.tab)
+    window.scrollTo({ top: 0 })
+  }
+  const all = useMemo(() => (data?.wrote ? score(data.rows, Date.parse(data.at)) : null), [data])
+  const each = useMemo(() => (data?.wrote ? SUPPLIERS.map((s) => [s, score(data.rows.filter((r) => r.supplier === s), Date.parse(data.at))] as const) : []), [data])
   const t = data?.totals
 
   return (
@@ -68,11 +78,13 @@ export default function SlackOverviewPage() {
       breadcrumb="Slack → Slack Overview"
       description="Everything we asked USAdrop and ShipGoods in Slack in the last 30 days: what has no answer, what they answered, what is really done, and the money they still owe us."
       stats={data ? [
+        ...(all ? [
+          { label: "Answered or done", value: pct(all.week) == null ? "–" : `${pct(all.week)}%`, sub: `last 7 days${pct(all.before) == null ? "" : ` · ${pct(all.before)}% the week before`}` },
+          { label: "Usual reply time", value: all.hours == null ? "–" : took(all.hours), sub: each.map(([s, x]) => `${SUP[s]} ${x.hours == null ? "–" : took(x.hours)}`).join(" · ") },
+        ] : []),
         { label: "No answer", value: String(n("none")), color: n("none") ? "#ff453a" : undefined },
         { label: "Waiting for us", value: String(n("us")), color: n("us") ? "#ff9f0a" : undefined },
-        { label: "Not done yet", value: String(n("open")) },
-        { label: "ShipGoods owes", value: usd(t!.shipgoods.left), sub: `${usd(t!.shipgoods.back)} came back` },
-        { label: "USAdrop owes", value: usd(t!.usadrop.left), sub: t!.usadrop.back ? `${usd(t!.usadrop.back)} came back` : "wallet not readable" },
+        { label: "They owe us", value: usd(t!.shipgoods.left + t!.usadrop.left), sub: `ShipGoods ${usd(t!.shipgoods.left)} · USAdrop ${usd(t!.usadrop.left)}` },
       ] : undefined}
       actions={<Button onClick={refresh} disabled={busy} title="Reads Slack, Shopify and the bills again. Posts nothing.">{busy ? "Reading Slack…" : "Refresh"}</Button>}
     >
@@ -82,17 +94,19 @@ export default function SlackOverviewPage() {
       {data && (
         <>
           <FilterBar right={<span className="text-[12px]" style={{ color: "var(--text-dim)" }}>Read {new Date(data.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</span>}>
-            <SlidingTabs<View> label="Which messages" value={view} onChange={setView} tabs={[
+            <SlidingTabs<View> label="Which messages" value={view} onChange={go} tabs={[
+              { value: "all", label: "Overall", title: HELP.all },
               { value: "none", label: "No answer", count: count("none"), title: HELP.none }, { value: "us", label: "Waiting for us", count: count("us"), title: HELP.us },
               { value: "open", label: "Not done yet", count: count("open"), title: HELP.open }, { value: "done", label: "Done", count: count("done"), title: HELP.done },
               { value: "money", label: "Money back", count: money.filter((m) => m.state !== "back").length, title: HELP.money },
             ]} />
-            <PillSelect label="Supplier" value={supplier} onChange={setSupplier} options={[{ value: "all", label: "all" }, { value: "usadrop", label: "USAdrop" }, { value: "shipgoods", label: "ShipGoods" }]} />
-            {view !== "money" && <PillSelect label="About" value={topic} onChange={setTopic} options={[{ value: "all", label: "all" }, ...["Orders", "Money", "Prices", "Quality checks", "Questions"].map((x) => ({ value: x, label: x }))]} />}
+            {view !== "all" && <PillSelect label="Supplier" value={supplier} onChange={setSupplier} options={[{ value: "all", label: "all" }, { value: "usadrop", label: "USAdrop" }, { value: "shipgoods", label: "ShipGoods" }]} />}
+            {view !== "money" && view !== "all" && <PillSelect label="About" value={topic} onChange={setTopic} options={[{ value: "all", label: "all" }, ...["Orders", "Money", "Prices", "Quality checks", "Questions"].map((x) => ({ value: x, label: x }))]} />}
           </FilterBar>
-          <Panel pad={false}>
+          {only && view !== "all" && view !== "money" && <div className="mb-3"><Button size="sm" onClick={() => setOnly(null)} title="Show all lines of this tab again">{`Only ${only.label} (${list.length}) ✕`}</Button></div>}
+          {view === "all" ? <Overall data={data} onShow={show} /> : <Panel pad={false}>
             {view === "money" ? <MoneyTable lines={money} /> : list.length ? <Messages rows={list} /> : <EmptyState title={EMPTY[view]} />}
-          </Panel>
+          </Panel>}
         </>
       )}
     </PageShell>
