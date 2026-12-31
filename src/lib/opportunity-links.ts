@@ -12,10 +12,10 @@ import { checkProductLink, type LinkState } from "@/lib/listing-workflow"
 import { setStatus } from "@/lib/opportunity-db"
 import type { OppStatus } from "@/lib/opportunity-engine"
 
-type Ev = { url?: string | null; last_seen?: string | null; bestseller_rank?: number | null; visits?: number }
+type Ev = { url?: string | null; price?: number | null; currency?: string | null; currency_assumed?: boolean; last_seen?: string | null; bestseller_rank?: number | null; visits?: number }
 type IdeaRow = { id: number; status: OppStatus; title: string; source_url: string | null; evidence: Ev[] | null }
 export type LinkCheck = { domain: string; state: LinkState; status: number }
-export type IdeaLink = { id: number; title: string; state: "live" | "gone" | "unknown"; url: string | null; checked: LinkCheck[]; rejected?: boolean }
+export type IdeaLink = { id: number; title: string; state: "live" | "gone" | "unknown"; url: string | null; checked: LinkCheck[]; rejected?: boolean; price?: { amount: number; currency: string } | null }
 
 export const normLink = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
@@ -79,7 +79,9 @@ export async function checkIdeaLinks(ids: number[], opts: { reject?: boolean; bu
       // Out of time: not checked, so not gone (the importer checks it again)
       if (Date.now() - started > budget) { out.push({ id: o.id, title: o.title, state: urls.length ? "unknown" : "gone", url: urls[0] || null, checked: [] }); continue }
       const r = urls.length ? await firstLiveLink(urls) : { state: "gone" as const, url: null, checked: [] }
-      const item: IdeaLink = { id: o.id, title: o.title, ...r }
+      // Its price there, from the last competitor scan; a currency the scan only assumed is no price
+      const ev = r.url ? (o.evidence || []).find((e) => normLink(e.url) === normLink(r.url)) : null
+      const item: IdeaLink = { id: o.id, title: o.title, ...r, price: ev && Number(ev.price) > 0 && ev.currency && !ev.currency_assumed ? { amount: Number(ev.price), currency: ev.currency } : null }
       if (r.state === "gone" && opts.reject !== false && REJECTABLE.includes(o.status)) {
         try {
           await setStatus(db, o.id, "rejected", `Gone: every product link is offline (checked ${day}): ${goneReason(r.checked)}.`, {}, [o.status])
