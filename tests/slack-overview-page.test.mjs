@@ -18,6 +18,7 @@ const copy = (rows, more) => ({ at: new Date().toISOString(), days: 30, rows, mo
 const first = { at: "2026-12-29T09:00:00.000Z", person: false, tag: true }
 const OLD = copy([line("old")])
 const HALF = copy([line("good", { first }), line("half")], { wrote: { usadrop: null, shipgoods: null } })
+const NO_NAMES = copy([line("no names", { first })])
 const NEW = copy([line("new", { first })], { wrote: { usadrop: null, shipgoods: null } })
 const { default: Page } = await load("src/app/slack-overview/page.tsx")
 const shown = (page) => page.all((p) => !!p.onShow && !!p.data).map((p) => p.data.rows.map((r) => r.id).join())
@@ -26,7 +27,7 @@ const reads = () => asked.filter((u) => u.includes("refresh=1")).length
 beforeEach(() => { asked = []; saved = NEW; fresh = NEW; for (const k of Object.keys(kept)) delete kept[k] })
 
 test("a copy from before the update isn't shown, the new one is", async () => {
-  for (const before of [OLD, HALF]) {
+  for (const before of [OLD, HALF, NO_NAMES]) {
     kept["slack-overview"] = JSON.stringify(before)
     const page = open(Page)
     assert.deepEqual(shown(page), [], "nothing from the older copy, not even for a moment")

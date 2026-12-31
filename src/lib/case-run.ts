@@ -8,7 +8,7 @@ import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
 import { openCases, readThread, rereadStockAnswers, tickDeadlines, nudgedToday, chasedToday, onWeekList, isOrderKind, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, quickAddressCheck, syncCsLogCases, syncCreditCases } from "./case-sources"
-import { autoCancelRefunded, deliveredCancels } from "./refund-cancel"
+import { autoCancelRefunded, deliveredCancels, loadCogStates } from "./refund-cancel"
 import { refreshRecentRefunds } from "./refund-pnl"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
 import { syncIssueSizeCharts } from "./issue-size-chart"
@@ -100,8 +100,10 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const onHold = ordersOnHold(open)
   for (const c of open) if (c.kind === "order_quote") onHold.add(orderKey(c.store, c.order_number)) // not quoted yet: they can't ship it
   const nudged = nudgedToday(open), chased = chasedToday(open)
+  // Orders whose COG is back on the supplier's own bill (refund-cog.ts); not readable = null: no question about money then
+  const paid = await loadCogStates().then((x) => new Set(Object.entries(x).filter(([, s]) => s.s === "back").map(([k, s]) => orderKey(k.split("|")[0], s.order)))).catch(() => null)
   for (const c of open) {
-    try { await tickDeadlines(c, hol, onHold, nudged, chased); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+    try { await tickDeadlines(c, hol, onHold, nudged, chased, paid); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // A new USAdrop order with an address problem: on hold within 15 minutes, day and night (owner, 24 Dec 2026)
   const address = await quickAddressCheck().catch(err)

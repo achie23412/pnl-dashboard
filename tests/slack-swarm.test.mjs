@@ -12,9 +12,10 @@ const fake = (name, own = {}) => {
 }
 const S = "Susan & Allen", WF = "Walsh & Farley", L = "LUMEGLASSES"
 const ANGEL = "U0CQCVDPWTW", CELINE = "U0BHKJW287N"
-let db, sent, n, orders, units, history, threads, cancelled, unitsFail, paused, postFails, noNames
+let db, sent, n, orders, units, history, threads, cancelled, unitsFail, paused, postFails, noNames, cogs
 for (const m of ["refund-cancel", "refund-pnl", "case-more", "issue-size-chart", "case-costs", "usadrop-api", "slack-asks", "ai-read", "case-product-id", "stock-auto", "seventeen-track", "usadrop-agreed", "usadrop-invoice-prices",
   "usadrop-invoices", "usadrop-order-quotes", "usadrop-prices", "usadrop-quote-sheet", "shipgoods", "product-quotes", "shopify-sessions", "qc-trigger", "address-slack"]) fake(m)
+fake("refund-cancel", { loadCogStates: async () => { if (!cogs) throw new Error("bills not read"); return cogs } })
 fake("price-slack", { priceUnits: async (strict) => { if (unitsFail && strict) throw new Error("units not read"); return units }, syncPriceSlack: async () => ({}) })
 fake("supplier-cancels", { markSupplierCancelled: async (x) => { cancelled.push(x.order) } })
 fake("gmc-health", { shopify: async () => ({ orders: [] }) })
@@ -44,7 +45,7 @@ const at = (t) => mock.timers.setTime(Date.parse(t))
 const T0 = "2027-01-04T02:30:00.000Z" // Monday 10:30 in China, 03:30 here
 mock.timers.enable({ apis: ["Date"], now: Date.parse(T0) })
 beforeEach(() => {
-  at(T0); sent = []; n = 0; orders = []; units = []; history = []; threads = {}; cancelled = []; unitsFail = paused = postFails = noNames = false
+  at(T0); sent = []; n = 0; orders = []; units = []; history = []; threads = {}; cancelled = []; unitsFail = paused = postFails = noNames = false; cogs = {}
   db = fakeDb({ slack_cases: [], sync_status: [], todos: [], cs_product_flags: [] })
   const from = db.from // the unique to-do key the claims rely on
   db.from = (t) => { const q = from(t); if (t !== "todos") return q; const insert = q.insert; q.insert = (v) => (db.tables.todos.some((r) => r.auto_key === v.auto_key) ? Promise.resolve({ data: null, error: { message: "duplicate key" } }) : insert(v)); return q }
@@ -210,6 +211,32 @@ test("what counts as their last word", () => {
   assert.equal(p([said("will ship", "2027-01-01T00:00:00Z"), { at: "2027-01-02T00:00:00Z", by: "bot", text: "3 days later Shopify still shows no tracking" }])?.said, "will ship", "the bot's own note is no answer")
   assert.equal(p([said("will ship", "2027-01-01T00:00:00Z"), said("shipped", "2027-01-02T00:00:00Z")]), null)
   assert.match(chaseLine({ at: "2027-01-01T00:00:00Z", said: `will credit it ${"x ".repeat(80)}` }, "credits"), /^On 1 Jan you wrote: "will credit it .{40,90}…" Is it done\? Please tell us on which invoice it is\.$/)
+})
+
+test("a promised refund: back on their bill = closed without a question, else asked for the invoice, never a tracking number", async () => {
+  const ask = "Is it done? Please tell us on which invoice it is."
+  const x = (nr, more) => promise("Okay friend, will refunded", { kind: "change", order_number: `#${nr}`, title: `Order #${nr} (Walsh & Farley) — Change`, store: WF, ...more })
+  const back = x(1095), other = x(1096), already = x(1097, { data: { chased: "2026-12-31T09:17:00.000Z" } })
+  const parcel = promise("will resend it", { store: WF, order_number: "#1098" })
+  cogs = { [`${WF}|1`]: { s: "back", order: "#1095" }, [`${WF}|2`]: { s: "claim", order: "#1096" }, [`${WF}|3`]: { s: "back", order: "1097" }, [`${WF}|4`]: { s: "back", order: "#1098" }, [`${S}|5`]: { s: "back", order: "#1096" } }
+  assert.deepEqual((await lines()).sort(), [`On 29 Dec you wrote: "Okay friend, will refunded" ${ask}`, 'On 29 Dec you wrote: "will resend it" Is it done? Please send the tracking number, or the day it will be done.'])
+  assert.deepEqual([back, other, already, parcel].map((c) => row(c).status), ["resolved", "waiting_supplier", "resolved", "waiting_supplier"])
+  assert.equal(row(back).data.chased, undefined); assert.ok(row(back).closed_at)
+  assert.ok(row(back).history.some((h) => /paid back on their bill/.test(h.text)))
+})
+test("what is paid back can't be read: no question about money, a promised parcel is still asked", async () => {
+  const money = promise("we will refund it", { order_number: "#51121" }), credits = promise("will credit it", { kind: "credits", order_number: null, title: "Supplier credits, week 52" })
+  promise("will resend it", { order_number: "#51122" })
+  cogs = null
+  assert.equal((await lines()).length, 2)
+  assert.deepEqual([row(money).data.chased, row(money).status, !!row(credits).data.chased], [undefined, "waiting_supplier", true])
+})
+test("a promise about money or about a parcel", () => {
+  const end = (text, kind) => chaseLine({ at: "2027-01-01T00:00:00Z", said: text }, kind).split("? ")[1]
+  assert.match(end("we will deduct it from the next bill", "change"), /which invoice/)
+  assert.match(end("will provide it tomorrow", "bad_item"), /tracking number/)
+  assert.match(end("will resend it and refund the difference", "bad_item"), /tracking number/)
+  assert.match(end("will send the refund list with photos", "qc"), /photos and the answers/); assert.match(end("we will refund it", "qc"), /photos and the answers/)
 })
 
 // ---- "Ships tomorrow" and then nothing ----

@@ -70,10 +70,12 @@ export function openPromise(history: Line[], supplier: string, promised: (t: str
   if (!last || last.by !== supplier || !promised(own(last.text)) || asksUs(own(last.text))) return null // a question to us: we answer first
   return { at: last.at, said: own(last.text), quiet: all[all.length - 1].at } // quiet = nobody wrote since
 }
+// They promised money, not a parcel. #1095 was asked for "the tracking number" of a refund (31 Dec 2026)
+export const moneyBack = (said: string): boolean => /\b(?:refund|credit|deduct)/i.test(said) && !/\b(?:re-?send|re-?ship|ship|send)/i.test(said)
 const DAYS = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 export function chaseLine(p: { at: string; said: string }, kind: string): string {
   const said = p.said.length > 90 ? `${p.said.slice(0, 88).replace(/\s+\S*$/, "")}…` : p.said
-  const proof = kind === "credits" ? "Please tell us on which invoice it is." : kind === "qc" ? "Please send the photos and the answers here." : "Please send the tracking number, or the day it will be done."
+  const proof = kind === "credits" || (kind !== "qc" && moneyBack(p.said)) ? "Please tell us on which invoice it is." : kind === "qc" ? "Please send the photos and the answers here." : "Please send the tracking number, or the day it will be done."
   // "Let me check" promised an answer, the rest something to be done
   return `On ${DAYS(p.at)} you wrote: "${said}" ${/\bcheck\b/i.test(p.said) && !/\b(resend|refund|ship|credit)/i.test(p.said) ? "What is the answer?" : `Is it done? ${proof}`}`
 }

@@ -28,7 +28,7 @@ import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
 import { ANGEL, addressEmailed, addressGo, addressLines, lateLine, orderKey, saysDone, saysMore } from "./address-rules"
-import { answeredSince, chaseLine, chinaDayHours, inChinaDay, mayPost, mayStillShip, askAgain, openPromise, ONE_A_DAY, PROMISE_HOURS } from "./slack-nudge"
+import { answeredSince, chaseLine, chinaDayHours, inChinaDay, mayPost, mayStillShip, askAgain, openPromise, moneyBack, ONE_A_DAY, PROMISE_HOURS } from "./slack-nudge"
 export { ANGEL }
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
@@ -536,7 +536,7 @@ export const promiseStands = (c: Pick<Case, "history" | "supplier" | "data">): b
 // Prices have the weekly list, out of stock has its own question every week
 const CHASE: Kind[] = ["not_shipped", "order_quote", "stuck", "change", "bad_item", "qc", "sizing", "quote", "credits"]
 const askedInSlack = (c: Case) => c.fields.find((f) => f.k === "Asked in Slack")?.v
-export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>, nudged?: Set<string>, chased?: Record<Supplier, number>): Promise<Case> {
+export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>, nudged?: Set<string>, chased?: Record<Supplier, number>, paid?: Set<string> | null): Promise<Case> {
   if (snap.closed_at || snap.kind === "overflow" || snap.kind === "list") return snap
   // The row as it is now, not the run's list from minutes ago (audit, 20 Dec 2026): a supplier answer that came in through
   // a Slack event meanwhile must stop the reminder, and its status must not be written back to "waiting"
@@ -569,10 +569,15 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
       cur = await patchCase(cur, { data: { customer_late: now() }, needs_look: true, log: `${cur.status === "waiting_customer" ? "the customer" : "customer service"} hasn't moved this in 2 days: on Angel's to-do` })
     }
   }
+  // "Okay friend, will refunded" and it's back on their own bill: done, also when the bot already asked. #1095 (31 Dec 2026) was
+  // asked about $20.72 that came back the same day they said it
+  const word = isOrderKind(cur.kind) && ["waiting_supplier", "checking"].includes(cur.status) ? openPromise(cur.history || [], SUPPLIER_NAME[cur.supplier], saidLater, asksUs) : null
+  const money = !!word && moneyBack(word.said)
+  if (money && paid?.has(orderKey(cur.store, cur.order_number))) return patchCase(cur, { status: "resolved", note: "paid back on their bill", needs_look: false, overdue: false })
   const held = cur.kind === "not_shipped" && (!!cur.data.wait_quote || !!onHold?.has(orderKey(cur.store, cur.order_number)))
   // "Will resend it", "ships tomorrow", "let me check" and 3 working days later still open: asked once, in their own words
   // (owner, 31 Dec 2026: "Chase promises"). A credit they agreed to is followed on the next bill (case-sources.ts)
-  if ((cur.status === "waiting_supplier" || (cur.status === "checking" && cur.kind !== "credits")) && CHASE.includes(cur.kind) && !cur.data.chased && !held && inChinaDay(Date.now()) && (chased?.[cur.supplier] || 0) < CHASE_A_DAY) {
+  if ((cur.status === "waiting_supplier" || (cur.status === "checking" && cur.kind !== "credits")) && CHASE.includes(cur.kind) && !cur.data.chased && !held && !(money && paid === null) && inChinaDay(Date.now()) && (chased?.[cur.supplier] || 0) < CHASE_A_DAY) {
     const p = openPromise(cur.history || [], SUPPLIER_NAME[cur.supplier], saidLater, asksUs)
     if (p && workHours(p.quiet, cur.supplier, hol, !!meta.calendar) >= PROMISE_HOURS) {
       const line = chaseLine(p, cur.kind)
