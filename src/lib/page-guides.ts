@@ -38,7 +38,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "ROAS: green at or above break-even (shown under it), orange between 1x and break-even, red below 1x.",
           "Refund rate: green up to 3%, orange up to 5%, red above 5%. The target is under 5%.",
           "CVR: orders ÷ visits by real people (bots not counted). \"—\" means Shopify visits aren't in yet.",
-          "COGS: only what the supplier billed or USAdrop quoted. An order without a USAdrop price counts €0 and is listed as missing, never estimated.",
+          "COGS: only what the supplier billed or USAdrop quoted. An item without a USAdrop price counts €0 and is listed as missing, never estimated; the other items in that order keep their price.",
         ],
       },
       {

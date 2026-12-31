@@ -80,7 +80,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
       <div className="w-full max-w-[980px] max-h-[85vh] overflow-hidden flex flex-col rounded-2xl" style={{ background: "var(--panel, #141414)", border: "1px solid rgba(255,255,255,0.08)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
           <div>
-            <div className="text-[17px] font-semibold">Orders not quoted by USAdrop yet</div>
+            <div className="text-[17px] font-semibold">Orders with an item USAdrop hasn&apos;t quoted yet</div>
             <div className="text-[12px] mt-1" style={{ color: "var(--text-dim)" }}>
               No quote from USAdrop and no invoice yet. Their COGS counts saved USAdrop prices only (an item without a price counts $0), so COGS isn&apos;t final until USAdrop quotes or bills them. Paste USAdrop&apos;s order list (Product Actions → Numbers → USAdrop invoices) to fill them in. Orders whose items all have a USAdrop price are not here: their COGS is final. After 3 days without a quote, USAdrop gets a message in #usadrop-open-orders. Paid via ShipGoods instead? Click Not USAdrop.
               &quot;With tracking&quot; = USAdrop added a tracking number; it buys and ships nothing until it&apos;s paid.

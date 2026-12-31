@@ -80,12 +80,25 @@ test("the orders behind the COGS add up to it, each with where its cost comes fr
     else {
       assert.deepEqual(of, {
         "#1301": ["$33.40", "USAdrop invoice", false], "#1302": ["$20.00", "USAdrop price per product", false],
-        "#1303": ["$40.00", "Not quoted by USAdrop yet: 1 item at €0", true], "#1304": [undefined, "Refunded before it shipped, no cost", false],
+        "#1303": ["$40.00", "1 of 3 items not quoted, at €0", true], "#1304": [undefined, "Refunded before it shipped, no cost", false],
       })
-      assert.equal(list.find((r) => r.name === "#1303").what, "2× Coat (S) $40.00, 1× Scarf (S) no price yet")
+      assert.equal(list.find((r) => r.name === "#1303").what, "No price yet: 1× Scarf (S) · Priced: 2× Coat (S) $40.00")
       assert.equal(list.find((r) => r.name === "#1301").what, "1× Coat (S)") // one bill for the order: never split into made-up item prices
     }
   }
+})
+
+test("an order with a price and an item USAdrop hasn't quoted says which item is missing, never that the order isn't quoted", () => {
+  const item = (title, variant, qty, usd) => ({ title, variant, qty, usd })
+  const row = (from, usd, items) => D.cogsRows([{ store: WF, date: DAY, eur: 1, from: "supplier", orders: 1 }], [{ store: WF, date: DAY, order: "#1302", shopify_id: "1", usd, from, items }], {}, rates)[0]
+  const part = row("ud_missing", 22.66, [item("Shirt", "Blue / XL", 1, 11.33), item("Hoodie", "XL / White", 1, null), item("Shirt", "White / XL", 1, 11.33)])
+  assert.deepEqual([part.own, part.from, part.warn], ["$22.66", "1 of 3 items not quoted, at €0", true]) // still orange: the cost isn't complete
+  assert.equal(part.what, "No price yet: 1× Hoodie (XL / White) · Priced: 1× Shirt (Blue / XL) $11.33, 1× Shirt (White / XL) $11.33") // the missing one first
+  const none = row("ud_missing", 0, [item("Dress", "Default Title", 2, null)])
+  assert.deepEqual([none.from, none.what, none.warn], ["Not quoted by USAdrop yet", "2× Dress no price yet", true])
+  const full = row("ud_prices", 11.33, [item("Shirt", "Blue / XL", 1, 11.33)])
+  assert.deepEqual([full.from, full.what, full.warn], ["USAdrop price per product", "1× Shirt (Blue / XL) $11.33", false])
+  assert.equal(row("ud_invoice", 30, [item("Shirt", "", 1, null), item("Hoodie", "", 1, null)]).what, "1× Shirt, 1× Hoodie") // one bill, no item prices
 })
 
 test("an order number that fits more than one order gets no products and no link", () => {

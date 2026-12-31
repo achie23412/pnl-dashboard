@@ -113,13 +113,17 @@ export function cogsRows(days: CogsDay[], lines: OrderCogsLine[], sales: Record<
     if (src.get(`${l.store}|${l.date}`)?.from !== "supplier") return
     const s = saleOfLine(l, sales[l.store] || [])
     if (s) used.add(`${l.store}|${s.id}`)
-    const priced = l.items?.some((x) => x.usd != null)
-    const missing = (l.items || []).filter((x) => l.from === "ud_missing" && x.usd == null).reduce((a, x) => a + x.qty, 0)
-    const items = l.items?.length ? l.items.map((x) => `${x.qty}× ${x.title}${x.variant && x.variant !== "Default Title" ? ` (${x.variant})` : ""}${priced || l.from === "ud_missing" ? ` ${x.usd != null ? `$${x.usd.toFixed(2)}` : "no price yet"}` : ""}`).join(", ") : s?.items
+    const all = l.items || [], priced = all.some((x) => x.usd != null), named = (x: (typeof all)[number]) => `${x.qty}× ${x.title}${x.variant && x.variant !== "Default Title" ? ` (${x.variant})` : ""}`
+    const units = (list: typeof all) => list.reduce((a, x) => a + x.qty, 0), cost = (x: (typeof all)[number]) => (x.usd != null ? ` $${x.usd.toFixed(2)}` : "")
+    // An order with a priced item and one USAdrop hasn't quoted shows a cost: say which item is missing, never "not quoted" for
+    // the whole order (owner, 31 Dec 2026: "why is the price shown but still marked as unquoted")
+    const gaps = l.from === "ud_missing" ? all.filter((x) => x.usd == null) : [], part = priced && gaps.length > 0
+    const items = !all.length ? s?.items : part ? `No price yet: ${gaps.map(named).join(", ")} · Priced: ${all.filter((x) => x.usd != null).map((x) => named(x) + cost(x)).join(", ")}`
+      : all.map((x) => named(x) + (gaps.length ? " no price yet" : cost(x))).join(", ")
     rows.push({
       key: `${l.store}|${l.order}|${i}`, store: l.store, name: s?.name || l.order, href: orderUrl(l.store, l.shopify_id || s?.id), day: l.date, when: dayText(l.date), what: items,
       ...(l.usd == null ? { eur: null } : money(l.usd, COGS_CURRENCY, l.date, rates)),
-      from: l.from === "ud_missing" ? `${COGS_FROM.ud_missing}: ${plural(missing, "item")} at €0` : COGS_FROM[l.from], warn: l.from === "ud_missing" || l.from === "sg_waiting",
+      from: part ? `${units(gaps)} of ${units(all)} items not quoted, at €0` : COGS_FROM[l.from], warn: l.from === "ud_missing" || l.from === "sg_waiting",
     })
   })
   for (const d of days) if (d.from === "saved" && d.eur) rows.push({ key: `${d.store}|${d.date}|saved`, store: d.store, name: dayText(d.date), day: d.date, when: dayText(d.date), what: d.orders ? plural(d.orders, "order") : "", eur: d.eur, from: "Saved cost of the day" })

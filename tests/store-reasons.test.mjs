@@ -41,7 +41,7 @@ test("W&F 17 Dec: a loss below break-even names the shortfall, the refund and th
 test("C&C 17 Dec: an order not quoted is named, and COGS isn't judged while costs are missing", () => {
   const r = storeReasons({ ...base, now: { ...day, revenue: 41.68, orders: 1, spend: 122.9 }, cogs: 0, refunds: 0, refundCount: 0, mbFee: 0, mbRate: 0, profit: -84, be: 1.06, notQuoted: 1 })
   const t = texts(r)
-  assert.match(t, /1 order not quoted by USAdrop yet/)
+  assert.match(t, /1 order with an item USAdrop hasn't quoted yet/)
   assert.doesNotMatch(t, /inside the 28-32%/)
   assert.doesNotMatch(t, /media buyer/)
 })

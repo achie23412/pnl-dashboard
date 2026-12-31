@@ -402,11 +402,11 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     const cp = (i.cogs / n.revenue) * 100
     const notFinal = i.notQuoted > 0 || i.notBilled > 0
     if (i.cogsTarget && cp > i.cogsTarget[1]) brief("bad", `COGS ${Math.round(cp)}% of revenue (target ${i.cogsTarget[0]}-${i.cogsTarget[1]}%)${notFinal ? ", costs still missing" : ""}`, 4)
-    else if (notFinal) brief("bad", i.notQuoted > 0 ? `${plural(i.notQuoted, "order")} not quoted yet: real profit is lower` : `${plural(i.notBilled, "order")} not billed yet: real profit is lower`, 4)
+    else if (notFinal) brief("bad", i.notQuoted > 0 ? `${plural(i.notQuoted, "order")} with an item not quoted: real profit is lower` : `${plural(i.notBilled, "order")} not billed yet: real profit is lower`, 4)
     if (i.cogsTarget && cp > i.cogsTarget[1] && !notFinal) reasons.push({ tone: "bad", text: `COGS ${cp.toFixed(1)}% of revenue, above the ${i.cogsTarget[0]}-${i.cogsTarget[1]}% target.` })
     else if (i.cogsTarget && cp > i.cogsTarget[1]) reasons.push({ tone: "bad", text: `COGS already ${cp.toFixed(1)}% of revenue (target ${i.cogsTarget[0]}-${i.cogsTarget[1]}%), with costs still missing.` })
     else if (i.cogsTarget && !notFinal && cp >= i.cogsTarget[0]) reasons.push({ tone: "good", text: `COGS ${cp.toFixed(1)}% of revenue, inside the ${i.cogsTarget[0]}-${i.cogsTarget[1]}% target.` })
-    if (i.notQuoted > 0) reasons.push({ tone: "bad", text: `${i.notQuoted} order${i.notQuoted === 1 ? "" : "s"} not quoted by USAdrop yet: the items without a price count at $0, so the real profit is lower than shown.` })
+    if (i.notQuoted > 0) reasons.push({ tone: "bad", text: `${i.notQuoted} order${i.notQuoted === 1 ? "" : "s"} with an item USAdrop hasn't quoted yet: the items without a price count at $0, so the real profit is lower than shown.` })
     if (i.notBilled > 0) reasons.push({ tone: "bad", text: `${i.notBilled} order${i.notBilled === 1 ? "" : "s"} not billed by ShipGoods yet: counted at €0, so the real profit is lower than shown.` })
   }
 

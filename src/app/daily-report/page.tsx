@@ -494,7 +494,9 @@ export default function DailyReportPage() {
   // order billed); otherwise orange with how many aren't paid yet
   const unpaidOf = (store: string) => udMine.filter((o) => o.store === store && notQuoted(o)).length
   const unpaidAll = udMine.filter(notQuoted).length
-  const unpaidTip = (n: number) => `${n} USAdrop order${n === 1 ? "" : "s"} not quoted yet (no quote, no invoice): COGS counts saved USAdrop prices only (no price = $0), so it isn't final until USAdrop quotes or bills it`
+  // Said in items: an order with one priced and one unquoted item has a cost (owner, 31 Dec 2026)
+  const unquotedText = (store?: string) => { const n = udMine.filter((o) => notQuoted(o) && (!store || o.store === store)).reduce((a, o) => a + (o.unquoted || 0), 0); return `${n} item${n === 1 ? "" : "s"} not quoted` }
+  const unpaidTip = (n: number) => `${n} USAdrop order${n === 1 ? " has" : "s have"} an item without a quote, and no invoice yet: that item counts $0, so COGS isn't final until USAdrop quotes or bills it`
   // Same list, per store and day, for the warning banner
   const unpaidRows = (() => {
     const m = new Map<string, { store: string; unpaid: number; unpaid_shipped: number; unpaid_missing_items: number }>()
@@ -580,15 +582,15 @@ export default function DailyReportPage() {
         { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", ...tile("spend") },
         { ...tile("roas"), label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x` : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined },
         {
-          label: "Not quoted yet",
+          label: "Items not quoted",
           ...(udOrders && !loadError && cogsPaid.total > 0 ? { onClick: () => setUnpaidOpen(true), hint: "Click to see these orders" } : {}),
-          value: loadError ? "—" : udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.unpaid),
+          value: loadError ? "—" : udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.missing),
           color: udOrders && cogsPaid.unpaid > 0 ? "var(--orange)" : udOrders && cogsPaid.total > 0 ? "var(--green)" : undefined,
           sub: loadError ? "Not loaded"
             : udOrders === null ? "Loading USAdrop orders…"
             : cogsPaid.total === 0 ? "No USAdrop orders in this period"
             : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders quoted or billed: COGS final`
-            : `of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final`,
+            : `in ${cogsPaid.unpaid} of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final`,
         },
         { ...tile("profit"), label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined },
       ]}
@@ -627,7 +629,7 @@ export default function DailyReportPage() {
             {fStore.values.length > 0 && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span>}
             {/* one place: the list of USAdrop orders not quoted yet (it opened from a click on the tile; owner, 17 Dec 2026) */}
             <Button size="sm" onClick={() => setUnpaidOpen(true)} disabled={!udOrders} title="The USAdrop orders of these days with no quote and no invoice yet, and how many days each has waited">
-              See orders not quoted
+              See items not quoted
             </Button>
           </>
         }
@@ -733,7 +735,7 @@ export default function DailyReportPage() {
                               )}
                             </>)}
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 && unpaidOf(s.store) === 0 ? "var(--green)" : "var(--orange)" }}>{num("cogs", s.store, <>{fmt(s.cogs)}{(unpaidOf(s.store) > 0 || s.cogsPending > 0) && s.orders > 0 && <span className="block text-[10.5px]" style={{ color: "var(--orange)" }}>{unpaidOf(s.store) ? `${unpaidOf(s.store)} not quoted` : `${s.cogsPending} not billed by ShipGoods`}</span>}</>, unpaidOf(s.store) ? unpaidTip(unpaidOf(s.store)) : s.cogsPending ? `${s.cogsPending} order(s) not billed by ShipGoods yet: counted at EUR 0 (no estimates), so this COGS is incomplete` : "Final: every order is paid / billed")}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 && unpaidOf(s.store) === 0 ? "var(--green)" : "var(--orange)" }}>{num("cogs", s.store, <>{fmt(s.cogs)}{(unpaidOf(s.store) > 0 || s.cogsPending > 0) && s.orders > 0 && <span className="block text-[10.5px]" style={{ color: "var(--orange)" }}>{unpaidOf(s.store) ? unquotedText(s.store) : `${s.cogsPending} not billed by ShipGoods`}</span>}</>, unpaidOf(s.store) ? unpaidTip(unpaidOf(s.store)) : s.cogsPending ? `${s.cogsPending} order(s) not billed by ShipGoods yet: counted at EUR 0 (no estimates), so this COGS is incomplete` : "Final: every order is paid / billed")}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 && unpaidOf(s.store) === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }}>{num("cogs_pct", s.store, s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—", s.cogsPending ? `${s.cogsPending} order(s) not billed by ShipGoods yet: counted at EUR 0 (no estimates), so this COGS is incomplete` : "COGS from real supplier costs only (see the warning above for USAdrop orders not quoted yet)")}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{num("refunds", s.store, fmt(s.refunds))}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
@@ -762,7 +764,7 @@ export default function DailyReportPage() {
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.roas >= 2.5 ? "var(--green)" : totals.roas >= 1.5 ? "var(--orange)" : "var(--red)" }}>{num("roas", null, `${totals.roas.toFixed(2)}x`)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`}>{num("be", null, beCell(totals.roas, totalBe, totals.spend))}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>{num("spend", null, fmt(totals.spend))}</td>
-                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders === 0 ? "var(--text-dim)" : totals.cogsPending === 0 && unpaidAll === 0 ? "var(--green)" : "var(--orange)" }}>{num("cogs", null, <>{fmt(totals.cogs)}{(unpaidAll > 0 || totals.cogsPending > 0) && totals.orders > 0 && <span className="block text-[10.5px] font-normal" style={{ color: "var(--orange)" }}>{unpaidAll ? `${unpaidAll} not quoted` : `${totals.cogsPending} not billed by ShipGoods`}</span>}</>, unpaidAll ? unpaidTip(unpaidAll) : totals.cogsPending ? `${totals.cogsPending} order${totals.cogsPending === 1 ? "" : "s"} not billed by ShipGoods yet: counted at EUR 0 (no estimates)` : "Final: every order is paid / billed")}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders === 0 ? "var(--text-dim)" : totals.cogsPending === 0 && unpaidAll === 0 ? "var(--green)" : "var(--orange)" }}>{num("cogs", null, <>{fmt(totals.cogs)}{(unpaidAll > 0 || totals.cogsPending > 0) && totals.orders > 0 && <span className="block text-[10.5px] font-normal" style={{ color: "var(--orange)" }}>{unpaidAll ? unquotedText() : `${totals.cogsPending} not billed by ShipGoods`}</span>}</>, unpaidAll ? unpaidTip(unpaidAll) : totals.cogsPending ? `${totals.cogsPending} order${totals.cogsPending === 1 ? "" : "s"} not billed by ShipGoods yet: counted at EUR 0 (no estimates)` : "Final: every order is paid / billed")}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.revenue > 0 ? (totals.cogs / totals.revenue * 100 > 35 ? "var(--red)" : totals.cogs / totals.revenue * 100 > 25 ? "var(--orange)" : totals.cogsPending === 0 && unpaidAll === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }}>{num("cogs_pct", null, totals.revenue > 0 ? `${(totals.cogs / totals.revenue * 100).toFixed(1)}%` : "—", unpaidAll ? unpaidTip(unpaidAll) : totals.cogsPending ? `${totals.cogsPending} order${totals.cogsPending === 1 ? "" : "s"} not billed by ShipGoods yet: counted at EUR 0 (no estimates)` : "Final: every order is paid / billed")}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{num("refunds", null, fmt(totals.refunds))}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>

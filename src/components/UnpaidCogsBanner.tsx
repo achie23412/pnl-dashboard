@@ -35,15 +35,15 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
   return (
     <div className="notice relative" style={{ paddingRight: 40, display: "block" }}>
       <button onClick={close} className="absolute top-2.5 right-3 w-6 h-6 rounded-full text-[13px] leading-none hover:bg-white/10" style={{ color: "var(--text-dim)" }} title="Close. It shows again when the unpaid orders change." aria-label="Close">✕</button>
-      <span className="font-semibold" style={{ color: "var(--orange)" }}>Not quoted by USAdrop yet: </span>
-      {total} order{total === 1 ? "" : "s"} in this period {total === 1 ? "isn't" : "aren't"} on an uploaded invoice.{" "}
+      <span className="font-semibold" style={{ color: "var(--orange)" }}>Items not quoted by USAdrop yet: </span>
+      {total} order{total === 1 ? "" : "s"} in this period {total === 1 ? "has" : "have"} one, and no invoice yet.{" "}
       {Array.from(by.entries()).map(([store, c]) => (
         <span key={store} className="mr-2 inline-block">
           <span style={{ color: "var(--text)" }}>{storeLabel(store)}</span>: {c.unpaid} ({c.shipped} with tracking, {c.unpaid - c.shipped} without){c.missing ? ` · ${c.missing} item${c.missing === 1 ? "" : "s"} without a USAdrop price ($0)` : ""}
         </span>
       ))}
       <br />
-      No quote and no invoice from USAdrop yet: their COGS counts saved USAdrop prices only (no price = $0), so profit here can be too high until USAdrop quotes or bills them.{" "}
+      Those items count $0 until USAdrop quotes or bills them, so profit here can be too high. The other items in these orders count at their USAdrop price.{" "}
       <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "var(--accent)" }}>Paste quotes or upload invoice</Link>
     </div>
   )
