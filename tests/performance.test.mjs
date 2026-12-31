@@ -2,9 +2,9 @@
 // 7 / 14 / 30 whole days, our break-even ROAS, filters, sorting and the CSV file.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mergeOrders } from "../src/lib/store-sales.ts"
+import { mergeOrders, paidOnly } from "../src/lib/store-sales.ts"
 import { breakEvenRoas } from "../src/lib/constants.ts"
-import { ranges, buildRows, buildVariants, refundsBy, totals, passes, sorted, toCsv, cleanPreset, readyPresets, roas, roasTone, countryOf, COLS, COL, NO_FILTERS } from "../src/lib/performance.ts"
+import { ranges, buildRows, buildVariants, refundsOf, totals, passes, sorted, toCsv, cleanPreset, readyPresets, roas, roasTone, countryOf, COLS, COL, NO_FILTERS } from "../src/lib/performance.ts"
 
 const R = ranges("2026-11-22", "2026-12-21", "2026-12-22")
 const line = (title, product_id, variant_id, quantity, price, off) => ({ title, product_id, variant_id, variant_title: "M", quantity, price: String(price), ...(off ? { discount_allocations: [{ amount: String(off) }] } : {}) })
@@ -21,7 +21,7 @@ const copy = mergeOrders(null, [
 ], { from: "2026-08-01", synced: "2026-12-22T12:00:00Z" })
 const google = [g("5", "51", "2026-11-25", 40, 80, 8000), g("5", "52", "2026-12-10", 30, 60, 4000), g("5", "51", "2026-12-20", 20, 20, 1000), g("5", "51", "2026-12-22", 99, 99, 99), g("7", "71", "2026-12-20", 12, 10, 900)]
 const be = (ratio) => { const b = breakEvenRoas(ratio, 0.06, 0.1); return Number.isFinite(b) ? b : null }
-const build = (o = {}) => buildRows({ store: "W", google, copy, shop: [item("5", "Coat"), item("6", "Boots", { status: "draft" }), item("7", "Scarf"), item("8", "Old", { status: "archived" })], refunds: [], ranges: R, perEur: 1, cogsOf: (id) => (id === "7" ? null : 15), be, ...o })
+const build = (o = {}) => buildRows({ google, copy, shop: [item("5", "Coat"), item("6", "Boots", { status: "draft" }), item("7", "Scarf"), item("8", "Old", { status: "archived" })], ranges: R, perEur: 1, cogsOf: (id) => (id === "7" ? null : 15), be, ...o })
 const by = (rows, title) => rows.find((r) => r.title === title)
 
 test("7, 14 and 30 days are whole days up to yesterday; the period is what was picked", () => {
@@ -41,13 +41,38 @@ test("spend is turned into the store's currency", () => {
   assert.equal(by(build({ perEur: 1.1 }), "Coat").d7.cost, 22)
 })
 
-test("refunds are their own number and never lower ROAS (owner)", () => {
-  const refunds = [{ store: "W", amount: 60, items: [{ title: "Coat", qty: 1, price: 50, product_id: "5" }, { title: "Scarf", qty: 1, price: 25, product_id: "7" }] }, { store: "Other", amount: 99, items: [{ title: "Coat", qty: 1, price: 50, product_id: "5" }] }]
-  const rows = build({ refunds })
+// The Refunds column (31 Dec 2026): from Shopify itself, on the day of the order, instead of the refund log by refund date
+const money = (id, amount, lines = [], status = "success") => ({ id, refund_line_items: lines.map(([line_item_id, subtotal]) => ({ line_item_id, quantity: 1, subtotal, total_tax: 0 })), transactions: [{ kind: "refund", status, amount: String(amount), currency: "EUR" }] })
+const sale = (id, day, items, refunds) => ({ ...order(id, day, items.map((l, i) => ({ ...l, id: id * 10 + i }))), currency: "EUR", total_price: "500.00", refunds })
+const merged = (list) => mergeOrders(null, list, { from: "2026-08-01", synced: "2026-12-22T12:00:00Z" })
+
+test("refunds are their own number, on the day of the order, and never lower ROAS (owner)", () => {
+  const coat = line("Coat", 5, 51, 1, 50), scarf = line("Scarf", 7, 71, 1, 25)
+  const c = merged([
+    sale(1, "2026-12-10", [coat, scarf], [money(1, 60)]), // money without items: by what was paid for each
+    sale(2, "2026-12-11", [coat, scarf], [money(2, 25, [[21, 25]])]), // the scarf's own refund
+    sale(3, "2026-11-01", [coat], [money(3, 50, [[30, 50]])]), // an order before the period, whenever it was refunded
+    sale(4, "2026-12-12", [coat], [money(4, 50, [[40, 50]], "pending")]), // not back yet
+  ])
+  const rows = build({ copy: c })
   assert.equal(by(rows, "Coat").refunds, 40)
-  assert.equal(by(rows, "Scarf").refunds, 20)
-  assert.equal(roas(by(rows, "Coat").p), 195 / 90)
-  assert.equal(refundsBy(refunds, "W", (id) => id).size, 2)
+  assert.equal(by(rows, "Scarf").refunds, 45)
+  assert.equal(by(rows, "Coat").p.sales, 150)
+  assert.equal(roas(by(rows, "Coat").p), 150 / 90)
+  assert.equal(totals(rows, be).refunds, 85)
+  assert.equal(by(build({ copy: c, ranges: ranges("2026-12-11", "2026-12-12", "2026-12-22") }), "Coat").refunds, 0) // the days picked, not the last 30
+  assert.equal(by(build({ copy: c, ranges: ranges("2026-11-01", "2026-11-01", "2026-12-22") }), "Coat").refunds, 50)
+  assert.match(COL.refunds.title, /really refunded in Shopify, on the day of the order\. Not taken off ROAS/)
+})
+
+test("a copy without refunds in it is an error, never a column of zeros", () => {
+  assert.throws(() => refundsOf({ ...copy, paid: false }, R.p, (id) => id), /not read/)
+})
+
+test("an upsell the customer never paid is no sale, no item and no refund", () => {
+  const o = sale(1, "2026-12-10", [line("Coat", 5, 51, 1, 64.35), line("Scarf", 7, 71, 1, 63.71)], [{ id: 1, refund_line_items: [{ line_item_id: 11, quantity: 1, subtotal: 63.71, total_tax: 0 }], transactions: [] }])
+  const rows = build({ copy: merged([paidOnly({ ...o, total_price: "128.06" }, { received: 64.35, refunds: {} })]) })
+  assert.deepEqual([by(rows, "Coat").p.sales, by(rows, "Scarf").p.sales, by(rows, "Scarf").p.units, by(rows, "Scarf").refunds], [64.35, 0, 0, 0])
 })
 
 test("BER: the dashboard's own formula on what customers paid, on the price when nothing sold, none without a quote", () => {

@@ -40,7 +40,7 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return json as { products: WindowProduct[]; stores: StoreWindow[]; errors?: string[]; incomplete_sales?: string[] }
+  return json as { products: WindowProduct[]; stores: StoreWindow[]; errors?: string[]; incomplete_sales?: string[]; generated_at?: string }
 }
 
 function shopifyLink(a: Alert) {
@@ -181,10 +181,13 @@ export function AlertsTab() {
   const typeChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && isTypeChange(c))
   // Nor does a colour that went off or on by itself today (24 Dec 2026)
   const otherChange = (a: Alert) => (shared.changed[a.store] || []).find((c) => !isTypeChange(c) && !isStockChange(c) && (c.product_id === (a.product_ids[0] || "") || (!!a.product && !!c.title && c.title.toLowerCase() === a.product.toLowerCase())))
+  // A draft is only done by a draft: a size name or price changed today showed "Draft" as applied while the product was still
+  // live, and it couldn't be ticked that day (31 Dec 2026)
+  const draftedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.kind === "draft" && a.product_ids.includes(c.product_id))
   // The product is in today's count already: another fix on it takes no extra place
   const countedToday = (a: Alert) => !!changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (!!a.product && !!changedToday.get(`${a.store}|${a.product.toLowerCase()}`))
   // The price of a draft: that it was put to draft today doesn't make its price right (23 Dec 2026)
-  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" || actionOf(a) === "exclude" ? undefined : actionOf(a) === "ptype" ? typeChangedToday(a) : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : otherChange(a)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" || actionOf(a) === "draft_price" || actionOf(a) === "exclude" ? undefined : actionOf(a) === "ptype" ? typeChangedToday(a) : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : actionOf(a) === "draft" ? draftedToday(a) : otherChange(a)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
@@ -336,6 +339,9 @@ export function AlertsTab() {
     }, Object.assign([] as ListingInput[], { readAt: new Map<string, string | null>() }))
     // Since live (SOP rules 1 and 4), 60 and 90 days (rules 3 and 2): a failed load leaves them out (30-day fallback)
     const opt = (from: string) => loadWindow(from, day(0)).catch(() => null)
+    // The last 7 and 14 whole days, up to and including yesterday, as Adgain counts them: the coach's rule "7 and 14 days red"
+    // (owner, 31 Dec 2026). Failed = no advice at all until it is read (incompleteStores), like the ones above
+    const red = (n: number) => { const from = day(n), to = day(1); return loadWindow(from, to).then((w) => ({ ...w, from, to, read_at: w.generated_at })).catch(() => null) }
     // Price changes of the last 30 days: a product changed after its store data was read isn't offered a variant fix again.
     // They also give "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026).
     // null = the list couldn't be read (never "no changes": review-rule drafts are held then, audit 20 Dec 2026)
@@ -358,8 +364,8 @@ export function AlertsTab() {
     // What Google Ads Scaling says to exclude (SOP 5; owner, 31 Dec 2026)
     const excludeRead = fetch("/api/google-scaling?list=exclude", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
       .then((j: { items?: ExcludeInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as ExcludeInput[], errors: [String(e)] }))
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, sizeRead, draftRead, excludeRead])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, sized, draftPrices, excl]) => {
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead, sizeRead, draftRead, excludeRead, red(7), red(14)])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock, sized, draftPrices, excl, red7, red14]) => {
         const ch = chRead || []
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -399,8 +405,8 @@ export function AlertsTab() {
           return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "settings" && c.at > at && isTypeChange(c))
         }
         // Half the sales = no advice: a store Shopify didn't answer fully for waits (owner, 19 Dec 2026)
-        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
-        const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead })
+        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90, red7, red14], d30.stores.map((s) => s.store))
+        const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead, red7, red14 })
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
@@ -438,7 +444,7 @@ export function AlertsTab() {
     const added = latest.current.filter((a) => !before.has(a.id))
     return { added: added.length, prices: added.filter((a) => ["raise", "lower", "ladder"].includes(actionOf(a))).length, offline: added.filter((a) => a.id.startsWith("stock|")).length, gone: old.filter((a) => !now.has(a.id)).length }
   }, loading)
-  // The full alert list (GMC, prices, listings, seasons, 7 sales windows) is rebuilt after a data sync (every 10 minutes),
+  // The full alert list (GMC, prices, listings, seasons, 9 sales windows) is rebuilt after a data sync (every 10 minutes),
   // a change in any tab or coming back to the tab, not on the 1-minute tick (Supabase disk IO + egress, 15 Dec 2026)
   useLiveReload((reason) => Promise.all([reason === "tick" ? null : loadAlerts(true), loadDone(), loadFacts()]))
 
@@ -871,7 +877,7 @@ export function AlertsTab() {
                   </button>
                   <span className="shrink-0 hidden sm:block text-[12px]" style={{ color: "var(--text-muted)" }}>{a.label || ACTION_LABEL[actionOf(a)]}</span>
                   <span className="shrink-0 hidden lg:block w-[92px] text-right text-[12px]" style={{ color: "var(--text-dim)" }}
-                    title={when === "Optional" ? (a.apply && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.") : when === "Next batch" ? "Today's places are taken: it moves up by itself as soon as there is one" : undefined}>{when}</span>
+                    title={when === "Optional" ? (applyOf(a) && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.") : when === "Next batch" ? "Today's places are taken: it moves up by itself as soon as there is one" : undefined}>{when}</span>
                   <Button size="sm" variant="ghost" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">Mark done</Button>
                 </div>
                 {isOpen && (

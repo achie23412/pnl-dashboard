@@ -29,6 +29,13 @@ export function noSalesIn30Days(m: ProductMetrics): boolean {
   return m.sales_30d <= 0 && (m.spend_30d >= SPEND_THRESHOLD_EUR || (m.spend_30d >= 10 && m.cpc_30d > 1.05))
 }
 
+// 7 and 14 days both red on a product that sells: Kevin's draft rule (22 Dec 2026). To do decides it: it counts whole days and
+// knows the last price change. This list said "don't draft" to the same product (31 Dec 2026).
+export function twoReds(m: ProductMetrics): boolean {
+  const red = (spend: number, roas: number) => spend > 0 && roas < 1
+  return m.sales_30d > 0 && m.spend_30d >= SPEND_THRESHOLD_EUR && red(m.spend_7d, m.roas_7d) && red(m.spend_14d, m.roas_14d)
+}
+
 /** What the rules say about one product: one answer, the first rule that matches decides (none = nothing to say). */
 export function evaluateRules(
   store: string,
@@ -66,6 +73,8 @@ export function evaluateRules(
     })
     return results
   }
+
+  if (twoReds(m)) return results // To do decides
 
   // --- Review rules: only products with 30d spend >= threshold AND 30d ROAS <= 2.2 ---
   if (m.spend_30d < SPEND_THRESHOLD_EUR || m.roas_30d > 2.2) return results

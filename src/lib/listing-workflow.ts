@@ -13,7 +13,7 @@ import { publishEverywhere } from "@/lib/product-settings"
 import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
 import { draftType } from "@/lib/product-type"
 import { sourceSizePlan } from "@/lib/source-sizes"
-import { onePerKind, GENDER_TAG, CATEGORY_TAG } from "@/lib/collection-pick"
+import { onePerKind, fillPick, sortsByTag, GENDER_TAG, CATEGORY_TAG, type ColInfo, type PickOption } from "@/lib/collection-pick"
 import { lostDraft, MARGIN_MS, type ShopDraft } from "@/lib/draft-mark"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -351,7 +351,9 @@ export async function createDraftInShopify(job: {
       title: after.title,
       descriptionHtml,
       productType: draftType(after.title, before.productType || "", job.store) || undefined,
-      tags: before.tags,
+      // Not the competitor's own "Women" or "men-coats": those tags are our collections, and only our own sorting adds them
+      // (owner, 31 Dec 2026). A men's product with the tag Women stood in both, and counted as sorted
+      tags: before.tags.filter((t) => !GENDER_TAG.test(t.trim()) && !CATEGORY_TAG.test(t.trim())),
       status: "DRAFT", // owner rule: every upload goes in as a draft; only the Publish click makes it live
       productOptions: options.map((o, i) => ({ name: o.name, position: i + 1, values: o.values.map((v) => ({ name: v })) })),
       variants,
@@ -425,19 +427,67 @@ export async function shopifyPrices(store: string, productGids: string[]): Promi
 // "Men": tag women / men) and one category collection ("Women's Dresses": tag women-dresses). Claude picks from the
 // store's own collections; the product gets the tag(s) of each pick (hand-picked collections get the product added),
 // then the collections are read back from Shopify. Home page, sale, price, gift and holiday collections are never
-// chosen, and "New In"-type collections fill themselves. Never throws.
-const SKIP_COLLECTION = /home ?page|sale|clearance|under\s*[$£€]?\d|gift|christmas|stocking|black friday|best ?seller|^best$/i
+// chosen, nor a "New In" one. What Claude leaves out is filled in from the title (lib/collection-pick.ts; owner, 31 Dec
+// 2026: "always already auto sort them in the right collections when importing"). Never throws.
+const SKIP_COLLECTION = /home ?page|sale|clearance|under\s*[$£€]?\d|gift|christmas|stocking|black friday|best ?seller|^best$|\bnew (?:in|arrivals?|season)\b|what['’]?s new|just in\b/i
 type ColRule = { column: string; relation: string; condition: string }
 type StoreCol = { id: string; title: string; ruleSet: { appliedDisjunctively: boolean; rules: ColRule[] } | null }
-// The pick only (nothing changes): which collections and tags. Used by the draft step and by the Product Launch fix,
-// which shows the pick first and then adds exactly those tags.
-export type CollectionPlan = { want: string[]; tags: string[]; manual: { id: string; title: string }[] } | { error: string }
-export async function planCollections(store: string, listing: { title: string; productType: string; tags: string[] }): Promise<CollectionPlan> {
+type ColOption = PickOption & { label: string }
+type Sortable = { title: string; productType: string; tags: string[] }
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200)
+
+// One more try after 2 s when Shopify or Claude was only busy (too many requests, an error at their side, no connection).
+// Not after a slow first try: making a draft has 120 s in all, and the hourly job sorts what is left.
+const BUSY = /^Shopify (?:429|5\d\d)|THROTTLED|didn't answer|too busy|overloaded|fetch failed|connection error|not valid JSON|unexpected token/i
+async function twice<T>(work: () => Promise<T>, wrong: (r: T) => string | null = () => null): Promise<T> {
+  const t0 = Date.now()
+  const again = (m: string | null) => !!m && BUSY.test(m) && Date.now() - t0 < 30_000
   try {
-    const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})
-    const usable = ((data.collections.nodes || []) as StoreCol[]).filter((c) => !SKIP_COLLECTION.test(c.title))
+    const r = await work()
+    if (!again(wrong(r))) return r
+  } catch (e) { if (!again(said(e))) throw e }
+  await new Promise((r) => setTimeout(r, 2000))
+  return work()
+}
+
+const readStoreCols = async (store: string): Promise<StoreCol[]> =>
+  (await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})).collections.nodes || []
+
+async function askPick(options: ColOption[], listing: Sortable): Promise<ColOption[]> {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY missing")
+  const res = await askSonnet(new Anthropic(), {
+    model: "claude-sonnet-5-5",
+    max_tokens: 300,
+    system: `You sort a new fashion product into a store's collections. Pick ONLY option numbers from the list.
+Pick: the gender collection ("Women" or "Men"; both only for a unisex product) and the ONE category collection that matches the product (e.g. "Women's Dresses"); when a collection has several tags, pick the tag that fits the product.
+Never pick a collection for the other gender or a different product category. If nothing fits a step, skip it.
+Return JSON only: {"pick": [1, 4]}`,
+    messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\n\nOptions:\n${options.map((o, i) => `${i + 1}. ${o.label}`).join("\n")}` }],
+  } as unknown as Anthropic.MessageCreateParamsNonStreaming, 20_000) // two tries (twice) = the 40 s one try had
+  const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
+  let pick: unknown = null
+  try { pick = JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "null")?.pick } catch { /* said below */ }
+  // No list = no answer, never "nothing fits"
+  if (!Array.isArray(pick)) throw new Error("Claude's answer couldn't be read")
+  return Array.from(new Set(pick.map(Number))).map((n) => options[n - 1]).filter((o): o is ColOption => !!o)
+}
+
+// The pick only (nothing changes): which collections and tags. Used by the draft step and by the Product Launch fix,
+// which shows the pick first and then adds exactly those tags. own = the tags the product has in Shopify: a gender or
+// category it already has is not picked again. missing + why = what no collection was found for; failed = Claude didn't
+// answer, so the missing one isn't "nothing fits" but still to be looked at.
+export type CollectionPlan = {
+  want: string[]; tags: string[]; manual: { id: string; title: string }[]
+  missing: ("gender" | "category")[]; why: string | null; needs: string | null; failed: string | null
+  list: string | null // the store's sorting collections it was picked from; null = this store doesn't sort by gender + category tags
+} | { error: string }
+export async function planCollections(store: string, listing: Sortable, own: string[] = []): Promise<CollectionPlan> {
+  try {
+    const all = await readStoreCols(store)
+    const sort = sortColsOf(store, all) // the back-check below sees a new collection at once too
+    const usable = all.filter((c) => !SKIP_COLLECTION.test(c.title))
     // One option per way in: a hand-picked collection, or the tag(s) that put the product in a tag collection
-    const options: { label: string; title: string; collectionId?: string; tags?: string[] }[] = []
+    const options: ColOption[] = []
     for (const c of usable) {
       if (!c.ruleSet) { options.push({ label: `"${c.title}" (hand-picked)`, title: c.title, collectionId: c.id }); continue }
       const rules = c.ruleSet.rules || []
@@ -446,75 +496,123 @@ export async function planCollections(store: string, listing: { title: string; p
       else options.push({ label: `"${c.title}" via tags ${rules.map((r) => r.condition).join(" + ")}`, title: c.title, tags: rules.map((r) => r.condition) })
     }
     if (!options.length) return { error: "the store has no tag or hand-picked collections to sort into" }
-    if (!process.env.ANTHROPIC_API_KEY) return { error: "ANTHROPIC_API_KEY missing" }
-    const res = await askSonnet(new Anthropic(), {
-      model: "claude-sonnet-5-5",
-      max_tokens: 300,
-      system: `You sort a new fashion product into a store's collections. Pick ONLY option numbers from the list.
-Pick: the gender collection ("Women" or "Men"; both only for a unisex product) and the ONE category collection that matches the product (e.g. "Women's Dresses"); when a collection has several tags, pick the tag that fits the product.
-Never pick a collection for the other gender or a different product category. If nothing fits a step, skip it.
-Return JSON only: {"pick": [1, 4]}`,
-      messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\n\nOptions:\n${options.map((o, i) => `${i + 1}. ${o.label}`).join("\n")}` }],
-    } as unknown as Anthropic.MessageCreateParamsNonStreaming)
-    const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
+    let claude: ColOption[] = []
+    let failed: string | null = null
+    try { claude = await askPick(options, listing) } catch (e) { failed = said(e) }
     // One gender and one category (owner rule "1 gender + 1 category tag"; audit, 20 Dec 2026: a reply like [1, 5, 9]
     // put a draft in two category collections): the first of each Claude picked, both genders only for a unisex title
-    const picked = onePerKind(Array.from(new Set(((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").pick || []) as unknown[]).map(Number)))
-      .map((n) => options[n - 1]).filter((o): o is (typeof options)[number] => !!o), listing.title)
-    if (!picked.length) return { error: "none matched, add it by hand" }
+    const tagged = sortsByTag(options)
+    if (!tagged && failed) return { error: failed }
+    const r = tagged ? fillPick(options, claude, listing, own) : { picked: onePerKind(claude, listing.title), missing: [], why: null, needs: null }
+    if (!tagged && !r.picked.length) return { error: "none matched, add it by hand" }
     return {
-      want: Array.from(new Set(picked.map((o) => o.title))),
-      tags: Array.from(new Set(picked.flatMap((o) => o.tags || []))),
-      manual: picked.filter((o) => o.collectionId).map((o) => ({ id: o.collectionId!, title: o.title })),
+      want: Array.from(new Set(r.picked.map((o) => o.title))),
+      tags: Array.from(new Set(r.picked.flatMap((o) => o.tags || []))),
+      manual: r.picked.filter((o) => o.collectionId).map((o) => ({ id: o.collectionId!, title: o.title })),
+      missing: r.missing, why: r.why, needs: r.needs, failed: r.missing.length ? failed : null, // the title knew both: Claude wasn't needed
+      list: tagged ? sort.list : null,
     }
   } catch (e) {
-    return { error: (e instanceof Error ? e.message : String(e)).slice(0, 200) }
+    return { error: said(e) }
+  }
+}
+// What is still missing, in the words of the notes and the pick list. "" = nothing, or a store that isn't sorted by tag
+export const missingText = (p: Exclude<CollectionPlan, { error: string }>): string =>
+  !p.missing.length ? "" : `NO ${p.missing.join(" and NO ")}: ${p.failed || p.why}`
+
+// text = for the notes: which collections, and whether gender and category are both set. why = nothing in the store fits
+// (not a failure); failed = Shopify or Claude didn't work, so it has to be tried again.
+export type Sorted = { text: string; missing: ("gender" | "category")[]; why: string | null; failed: string | null; skipped?: boolean }
+// listing null = the title and type the product has in Shopify now. draftOnly: a product that isn't a draft (any more) is
+// left alone, checked right before anything is added (the hourly job never touches a live product).
+export async function addToCollections(store: string, productGid: string, listing: Sortable | null, opts: { draftOnly?: boolean } = {}): Promise<Sorted> {
+  const result = (text: string, more: Partial<Sorted> = {}): Sorted => ({ text: `collections: ${text}`, missing: [], why: null, failed: null, ...more })
+  const both: Sorted["missing"] = ["gender", "category"]
+  try {
+    type Own = { status: string; title: string; productType: string; tags: string[] }
+    const read = async () => (await twice(() => shopify(store, `query($id: ID!) { product(id: $id) { status title productType tags } }`, { id: productGid }))).product as Own | null | undefined
+    const p = await read()
+    if (opts.draftOnly && p?.status !== "DRAFT") return result("not a draft any more, left alone", { skipped: true })
+    const about = listing || (p ? { title: p.title, productType: p.productType, tags: p.tags } : null)
+    if (!about) return result("not in Shopify any more", { skipped: true })
+    const plan = await twice(() => planCollections(store, about, p?.tags || []), (x) => ("error" in x ? x.error : x.failed))
+    if ("error" in plan) return result(plan.error, { missing: both, failed: plan.error })
+    const { tags, want, missing } = plan
+    if (opts.draftOnly && want.length) { // Claude took a while: put live, or sorted by hand meanwhile = left alone
+      const now = await read()
+      if (now?.status !== "DRAFT" || now.tags.length !== p?.tags.length) return result("changed in Shopify meanwhile, left alone", { skipped: true })
+    }
+    if (tags.length) {
+      const r = await twice(() => shopify(store, `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`, { id: productGid, tags }))
+      if (r.tagsAdd.userErrors?.length) {
+        const no = `Shopify refused the tags (${r.tagsAdd.userErrors.map((e: { message: string }) => e.message).join("; ")})`
+        return result(`${no}, add it by hand`, { missing: both, failed: no })
+      }
+    }
+    for (const m of plan.manual) await twice(() => shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: m.id, p: [productGid] }))
+    // Read back: tag collections can take a moment to pick the product up
+    let inNow: string[] = []
+    let onNow: string[] = []
+    let unread: string | null = null // the tags are added by now: a failed read back only says so
+    try {
+      for (let i = 0; want.length && i < 4; i++) {
+        const d = await twice(() => shopify(store, `query($id: ID!) { product(id: $id) { tags collections(first: 30) { nodes { title } } } }`, { id: productGid }))
+        inNow = ((d.product?.collections?.nodes || []) as { title: string }[]).map((c) => c.title)
+        onNow = ((d.product?.tags || []) as string[]).map((t) => t.toLowerCase())
+        if (want.every((t) => inNow.includes(t))) break
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+    } catch (e) { unread = said(e) }
+    const lost = unread ? [] : tags.filter((t) => !onNow.includes(t.toLowerCase()))
+    if (lost.length) return result(`tags ${lost.join(", ")} added, but not on the product when read back`, { missing: both, failed: "the tags aren't on the product" })
+    // Only a real "nothing fits" is remembered: then it isn't asked again every hour
+    if (missing.length && !plan.failed && plan.list) await rememberNoFit(productGid, { at: new Date().toISOString(), list: plan.list, why: plan.why || "", needs: plan.needs })
+    const waiting = want.filter((t) => !inNow.includes(t)), there = want.filter((t) => inNow.includes(t)).join(", ")
+    const where = !want.length ? "" : unread ? `${want.join(", ")} added, not read back (${unread})` : !waiting.length ? `${there} (read back)`
+      : tags.length
+        // Shopify sorts tag collections a few minutes after the tag is added (seen 17 Dec 2026), so a missing one here is normal
+        ? `${there || "none yet"}; tags ${tags.join(", ")} added, Shopify adds it to ${waiting.join(", ")} within a few minutes`
+        : `${there || "none yet"}; NOT yet in ${waiting.join(", ")}`
+    const set = !plan.list || (unread && !missing.length) ? "" : missing.length ? missingText(plan) : "gender and category both set"
+    return result([where, set].filter(Boolean).join("; "), { missing, why: plan.failed ? null : plan.why, failed: plan.failed })
+  } catch (e) {
+    return result(said(e), { missing: both, failed: said(e) })
   }
 }
 
-export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }, opts: { dry?: boolean } = {}): Promise<string> {
-  try {
-    const plan = await planCollections(store, listing)
-    if ("error" in plan) return `collections: ${plan.error}`
-    const { tags, want } = plan
-    if (opts.dry) return `collections: would add ${want.join(", ")}${tags.length ? ` (tags ${tags.join(", ")})` : ""}`
-    if (tags.length) {
-      const r = await shopify(store, `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`, { id: productGid, tags })
-      if (r.tagsAdd.userErrors?.length) return `collections: Shopify refused the tags (${r.tagsAdd.userErrors.map((e: { message: string }) => e.message).join("; ")}), add it by hand`
-    }
-    for (const m of plan.manual) await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: m.id, p: [productGid] })
-    // Read back: tag collections can take a moment to pick the product up
-    let inNow: string[] = []
-    for (let i = 0; i < 4; i++) {
-      const d = await shopify(store, `query($id: ID!) { product(id: $id) { collections(first: 30) { nodes { title } } } }`, { id: productGid })
-      inNow = ((d.product?.collections?.nodes || []) as { title: string }[]).map((c) => c.title)
-      if (want.every((t) => inNow.includes(t))) break
-      await new Promise((r) => setTimeout(r, 2000))
-    }
-    const missing = want.filter((t) => !inNow.includes(t))
-    return missing.length
-      ? (tags.length
-        // Shopify sorts tag collections a few minutes after the tag is added (seen 17 Dec 2026), so a missing one here is normal
-        ? `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; tags ${tags.join(", ")} added, Shopify adds it to ${missing.join(", ")} within a few minutes`
-        : `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; NOT yet in ${missing.join(", ")}`)
-      : `collections: ${want.join(", ")} (read back)`
-  } catch (e) {
-    return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
-  }
+// Drafts nothing in the store fits (gloves in a store without accessories), so Claude isn't asked the same every hour: not
+// again for 24 hours, unless the store's collections changed. One key in sync_status; Product Launch shows the reason.
+const NO_FIT_KEY = "collections-no-fit"
+type NoFit = { at: string; list: string; why: string; needs: string | null }
+const NO_FIT_MS = 24 * 3_600_000
+async function readNoFit(): Promise<Record<string, NoFit>> {
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", NO_FIT_KEY).maybeSingle()
+  if (error) throw new Error(`Which drafts were already looked at couldn't be read: ${error.message}`)
+  return (data?.result as Record<string, NoFit> | null) || {}
+}
+let savingNoFit: Promise<unknown> = Promise.resolve() // one after the other: the hourly job sorts a few at the same time
+function rememberNoFit(gid: string, v: NoFit) {
+  savingNoFit = savingNoFit.then(async () => {
+    const fresh = Object.entries(await readNoFit()).filter(([, x]) => Date.now() - Date.parse(x.at) < NO_FIT_MS)
+    await getServiceClient().from("sync_status").upsert({ key: NO_FIT_KEY, ran_at: v.at, ok: true, result: { ...Object.fromEntries(fresh), [gid]: v } }, { onConflict: "key" })
+  }).catch(() => {}) // not saved = asked once more next hour
+  return savingNoFit
 }
 
 // ── 6b. Collections back-check (owner, 17 Dec 2026: "Yes, add the check"): every Shopify draft is read on each Product
 // Launch load: is it in a gender collection (tag women / men) and in a category collection (tag women-… / men-…)?
 // "tagged" = it has the tag but Shopify hasn't sorted it yet (that takes ~2 minutes); "missing" = no tag, nothing will
 // put it there. A store without such tag collections isn't checked (never a guess).
-type SortCols = { gender: Map<string, string[]>; category: Map<string, string[]> } // collection title -> its tags
+type SortCols = { gender: Map<string, string[]>; category: Map<string, string[]>; list: string } // collection title -> its tags; list = all of it as one short code, another code = the collections changed
 const sortCache = new Map<string, { at: number; v: SortCols }>()
 async function sortCollections(store: string): Promise<SortCols> {
   const hit = sortCache.get(store)
   if (hit && Date.now() - hit.at < 10 * 60000) return hit.v
-  const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})
-  const v: SortCols = { gender: new Map(), category: new Map() }
-  for (const c of (data.collections.nodes || []) as StoreCol[]) {
+  return sortColsOf(store, await readStoreCols(store))
+}
+function sortColsOf(store: string, all: StoreCol[]): SortCols {
+  const v: SortCols = { gender: new Map(), category: new Map(), list: "" }
+  for (const c of all) {
     if (SKIP_COLLECTION.test(c.title) || !c.ruleSet) continue
     const rules = c.ruleSet.rules || []
     if (!rules.length || !rules.every((r) => r.column === "TAG" && r.relation === "EQUALS")) continue
@@ -522,11 +620,16 @@ async function sortCollections(store: string): Promise<SortCols> {
     if (tags.every((t) => GENDER_TAG.test(t))) v.gender.set(c.title, tags)
     else if (tags.some((t) => CATEGORY_TAG.test(t))) v.category.set(c.title, tags)
   }
+  const text = [...Array.from(v.gender), ...Array.from(v.category)].map(([t, tags]) => `${t}=${tags.join("+")}`).sort().join("|")
+  let code = 5381
+  for (let i = 0; i < text.length; i++) code = ((code * 33) ^ text.charCodeAt(i)) >>> 0
+  v.list = `${v.gender.size + v.category.size}-${code.toString(36)}`
   sortCache.set(store, { at: Date.now(), v })
   return v
 }
 export type ColState = "in" | "tagged" | "missing"
-export type ColCheck = { gender: ColState; category: ColState; in: string[] }
+// why = looked at in the last 24 hours and nothing in the store fits; empty on a missing one = the hourly job sorts it
+export type ColCheck = ColInfo & { gender: ColState; category: ColState }
 export async function draftCollections(store: string, productGids: string[]): Promise<Record<string, ColCheck>> {
   const sort = await sortCollections(store)
   if (!sort.gender.size || !sort.category.size) return {}
@@ -545,6 +648,12 @@ export async function draftCollections(store: string, productGids: string[]): Pr
       const tags = (n.tags || []).map((t) => t.toLowerCase())
       out[id] = { gender: state(inCols, tags, sort.gender), category: state(inCols, tags, sort.category), in: inCols }
     })
+  }
+  const lost = Object.entries(out).filter(([, c]) => c.gender === "missing" || c.category === "missing")
+  const seen = lost.length ? await readNoFit() : {}
+  for (const [id, c] of lost) {
+    const m = seen[id]
+    if (m && m.list === sort.list && Date.now() - Date.parse(m.at) < NO_FIT_MS) Object.assign(c, { why: m.why, needs: m.needs, at: m.at })
   }
   return out
 }

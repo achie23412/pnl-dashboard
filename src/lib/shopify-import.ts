@@ -7,6 +7,7 @@ export type LaunchPrice = { price: number; compareAt: number | null }
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { draftType } from "@/lib/product-type"
+import { GENDER_TAG, CATEGORY_TAG } from "@/lib/collection-pick"
 
 const API = "2024-10"
 
@@ -104,7 +105,8 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
       body_html: src.body_html || "",
       vendor: storeLabel(store), // the brand shoppers and Google see
       product_type: draftType(src.title, src.product_type || "", store), // ours, not the competitor's "Home" or "Clothing" (24 Dec 2026)
-      tags: Array.from(new Set([...srcTags.filter((t) => !/^(sale|new|bestseller)$/i.test(t)), ...extraTags])).join(", "),
+      // Nor its "Women" or "men-coats": those are our collections, only our own sorting adds them (owner, 31 Dec 2026)
+      tags: Array.from(new Set([...srcTags.filter((t) => !/^(sale|new|bestseller)$/i.test(t) && !GENDER_TAG.test(t) && !CATEGORY_TAG.test(t)), ...extraTags])).join(", "),
       status: "draft" as const, // owner rule: every upload goes in as a draft, never live
       ...(options.length ? { options } : {}),
       variants: variants.length ? variants : [{ price: "0.00" }],

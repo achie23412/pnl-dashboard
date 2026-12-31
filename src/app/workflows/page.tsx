@@ -456,7 +456,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Take bad products offline",
     when: "Once a week",
     steps: [
-      "Open Drafting System and use the Adgain numbers.",
+      "Open Drafting System and use the numbers on Product Performance.",
       "Follow the rules from top to bottom. The first rule that fits decides.",
       "Max 50 products offline per store per day.",
       "Write down product, date and rule number.",

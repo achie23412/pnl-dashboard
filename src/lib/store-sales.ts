@@ -7,7 +7,17 @@ export interface ApiOrder {
   id: number
   created_at: string
   cancelled_at: string | null
-  line_items: ({ product_id?: number | null; variant_id?: number | null; variant_title?: string | null; title: string; quantity: number; price: string } & LineDiscount)[]
+  line_items: ({ id?: number; product_id?: number | null; variant_id?: number | null; variant_title?: string | null; title: string; quantity: number; price: string } & LineDiscount)[]
+  currency?: string // the shop's own
+  total_price?: string // never goes down when an item is taken off
+  refunds?: ApiRefund[]
+}
+// One refund, or items taken off the order without money (then `transactions` is empty)
+export interface ApiRefund {
+  id: number
+  refund_line_items?: { line_item_id: number; quantity: number; subtotal?: number | string | null; total_tax?: number | string | null }[]
+  transactions?: { kind: string; status: string; amount?: string | null; currency?: string | null }[]
+  shop_amount?: number // paid back in another currency: Shopify's own amount in the shop's currency (paidOrders)
 }
 
 // What Shopify says was taken off one order line: discount code, automatic discount, its share of an order discount
@@ -20,6 +30,66 @@ export function lineDiscount(line: LineDiscount & { quantity: number; price: str
   return Math.min(Math.max(off, 0), Math.max((parseFloat(line.price) || 0) * line.quantity, 0))
 }
 
+// ---- What the customer never paid, and what really went back (owner, 31 Dec 2026: Product Performance to the cent, so
+// Adgain can go) ----
+const cents = (v: string | number | null | undefined) => Math.round((parseFloat(String(v ?? "")) || 0) * 100)
+const valueOf = (l: { subtotal?: number | string | null; total_tax?: number | string | null }) => cents(l.subtotal) + cents(l.total_tax)
+// Only money that really went back: a pending or failed refund isn't money back
+const paidBack = (r: ApiRefund) => (r.transactions || []).filter((t) => (t.kind === "refund" || t.kind === "suggested_refund") && t.status === "success")
+const takenOff = (r: ApiRefund) => !!r.refund_line_items?.length && !r.transactions?.length
+const otherCurrency = (o: ApiOrder, r: ApiRefund) => paidBack(r).some((t) => t.currency !== o.currency)
+
+/** Orders whose lines alone don't say enough: Shopify is asked what was received, and what went back in the shop's currency. */
+export const needsPaid = (o: ApiOrder): boolean => !o.cancelled_at && (o.refunds || []).some((r) => takenOff(r) || otherCurrency(o, r))
+export interface PaidFacts { received: number; refunds: Record<string, number> } // refund id → amount, shop currency
+
+/** The order without the items the customer never paid. Aftersell adds an upsell after checkout and takes it off again when
+ *  it isn't paid; Shopify keeps the line, so five of them counted as sold in December (W&F #1274: €128.06, paid €64.35).
+ *  Only when the unpaid part of the order covers the item: an item taken off that was paid for stays a sale, like a
+ *  refunded one. Biggest first, and never more than the unpaid part covers. */
+export function paidOnly(o: ApiOrder, facts: PaidFacts): ApiOrder {
+  let unpaid = facts.received > 0 ? cents(o.total_price) - cents(facts.received) : 0
+  const gone = new Map<number, number>() // order line → units never paid
+  const off = (o.refunds || []).filter(takenOff).map((r) => ({ lines: r.refund_line_items || [], value: (r.refund_line_items || []).reduce((s, l) => s + valueOf(l), 0) }))
+  for (const r of off.sort((a, b) => b.value - a.value)) {
+    if (r.value <= 0 || r.value > unpaid + 1) continue // 1 cent of rounding; an item worth 0 proves nothing
+    unpaid -= r.value
+    for (const l of r.lines) gone.set(l.line_item_id, (gone.get(l.line_item_id) || 0) + l.quantity)
+  }
+  const line_items: ApiOrder["line_items"] = []
+  for (const l of o.line_items || []) {
+    const left = l.quantity - (gone.get(l.id ?? -1) || 0)
+    if (left === l.quantity) line_items.push(l)
+    else if (left > 0) line_items.push({ ...l, quantity: left, discount_allocations: [{ amount: ((lineDiscount(l) * left) / l.quantity).toFixed(2) }], total_discount: null })
+  }
+  return { ...o, line_items, refunds: (o.refunds || []).map((r) => (otherCurrency(o, r) ? { ...r, shop_amount: facts.refunds[String(r.id)] } : r)) }
+}
+
+/** The money back per product, shop currency, adding up to the refunds to the cent. A refund of items belongs to those
+ *  items; money without items (e.g. 30% back to keep it) to everything on the order, by what was paid for it.
+ *  productOf = the product of each order line. */
+export function moneyBack(o: ApiOrder, productOf: number[]): [product: number, amount: number][] {
+  const back = new Map<number, number>()
+  for (const r of o.refunds || []) {
+    if (!paidBack(r).length) continue
+    if (otherCurrency(o, r) && r.shop_amount === undefined) throw new Error(`Shopify orders not complete: the amount of refund ${r.id}, paid in another currency, was not read`) // never a converted guess
+    const total = otherCurrency(o, r) ? cents(r.shop_amount) : paidBack(r).reduce((s, t) => s + cents(t.amount), 0)
+    const share = (worth: (l: ApiOrder["line_items"][number]) => number) => {
+      const by = new Map<number, number>()
+      ;(o.line_items || []).forEach((l, i) => { const w = worth(l); if (w > 0) by.set(productOf[i], (by.get(productOf[i]) || 0) + w) })
+      return Array.from(by).sort((a, b) => b[1] - a[1])
+    }
+    const own = share((l) => (r.refund_line_items || []).filter((x) => x.line_item_id === l.id).reduce((s, x) => s + valueOf(x), 0))
+    const paid = own.length ? own : share((l) => cents(l.price) * l.quantity - cents(lineDiscount(l)))
+    const parts = paid.length ? paid : share(() => 1) // everything on the order was free
+    const sum = parts.reduce((s, [, w]) => s + w, 0)
+    const split = parts.map(([, w]) => Math.round((total * w) / sum))
+    if (split.length) split[0] += total - split.reduce((s, c) => s + c, 0) // rounding goes on the largest
+    parts.forEach(([p], i) => back.set(p, (back.get(p) || 0) + split[i]))
+  }
+  return Array.from(back).filter(([, c]) => c !== 0).map(([p, c]) => [p, c / 100])
+}
+
 // Kept small: every product once in `products`, the orders point to it. Cancelled orders are not in it.
 export interface OrderCopy {
   v: 1
@@ -27,7 +97,8 @@ export interface OrderCopy {
   synced: string // everything Shopify changed before this moment is in here
   full: string // last time every order was read again
   products: [title: string, id: string][]
-  orders: [id: number, day: string, items: [product: number, qty: number, price: number, variant?: number, discount?: number][]][] // newest first
+  // newest first. back = the money refunded per product (moneyBack), only there when something was refunded
+  orders: [id: number, day: string, items: [product: number, qty: number, price: number, variant?: number, discount?: number][], back?: [product: number, amount: number][]][]
   // Size / colour of each order line (Insights page, owner 21 Dec 2026: "make an own version of Adgain"): an index into
   // `variants`, -1 = the line has none (deleted variant). detail = every order in the copy carries it; a copy made before
   // it doesn't, until its next full read (syncStoreOrders does that first).
@@ -36,6 +107,9 @@ export interface OrderCopy {
   // The discount of each order line (5th value, only when there is one). net = every order in the copy was read with it; a
   // copy made before it counts the full price until its next full read, never half of each (audit, 22 Dec 2026).
   net?: boolean
+  // paid = every order in the copy was read with its refunds: items never paid are out, money back is in. A copy made before
+  // it (31 Dec 2026) works as before until its next full read, never half of each.
+  paid?: boolean
 }
 
 // revenue = after discount (what the customer paid for the item); discount = what was taken off, only there when it's more
@@ -53,11 +127,12 @@ export function mergeOrders(old: OrderCopy | null, read: ApiOrder[], meta: { fro
   const vPlace = new Map(variants.map(([, id], i) => [id, i]))
   const newest = new Map<string, string>() // variant id → day of the newest order line read now that names it
   const orders = new Map((old?.orders || []).map((o) => [o[0], o]))
+  const paid = old ? old.paid === true : true
   for (const o of read) {
     orders.delete(o.id)
     const day = utcDay(o.created_at)
     if (o.cancelled_at || day < meta.from) continue
-    orders.set(o.id, [o.id, day, (o.line_items || []).map((it) => {
+    const items = (o.line_items || []).map((it): OrderCopy["orders"][number][2][number] => {
       const id = it.product_id ? String(it.product_id) : ""
       const key = `${id}|${it.title}`
       let p = place.get(key)
@@ -74,11 +149,13 @@ export function mergeOrders(old: OrderCopy | null, read: ApiOrder[], meta: { fro
       if (vid && day > (newest.get(vid) || "")) newest.set(vid, day)
       const off = Math.round(lineDiscount(it) * 100) / 100
       return off > 0 ? [p, it.quantity, parseFloat(it.price), v, off] : [p, it.quantity, parseFloat(it.price), v]
-    })])
+    })
+    const back = paid ? moneyBack(o, items.map(([p]) => p)) : []
+    orders.set(o.id, back.length ? [o.id, day, items, back] : [o.id, day, items])
   }
   return {
     v: 1, from: meta.from, synced: meta.synced, full: old?.full || meta.synced, products, orders: Array.from(orders.values()).sort((a, b) => b[0] - a[0]),
-    variants, detail: old ? old.detail === true : true, net: old ? old.net === true : true,
+    variants, detail: old ? old.detail === true : true, net: old ? old.net === true : true, paid,
   }
 }
 

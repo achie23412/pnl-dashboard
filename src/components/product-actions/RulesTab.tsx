@@ -82,8 +82,11 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return json as { products: CatalogProduct[]; stores: StoreSummary[]; errors?: string[]; incomplete_sales?: string[] }
+  return json as { products: CatalogProduct[]; stores: StoreSummary[]; errors?: string[]; incomplete_sales?: string[]; generated_at?: string }
 }
+
+// The last 7 and 14 whole days, up to and including yesterday (the coach's rule "7 and 14 days red", as in To do)
+const red = (n: number) => { const from = day(n), to = day(1); return loadWindow(from, to).then((w) => ({ ...w, from, to, read_at: w.generated_at })).catch(() => null) }
 
 // Same rules and same answer as Product Alerts (shared in lib/product-alerts). An alert marked
 // "Done" there shows here as Done, so a product you already handled doesn't stay on Draft.
@@ -177,8 +180,10 @@ export function RulesTab() {
         fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" })
           .then(async (r) => { const j = await r.json(); return { sts, categories: r.ok && Array.isArray(j.categories) ? (j.categories as CategorySeason[]) : null } })
           .catch(() => ({ sts, categories: null })))),
+      red(7),
+      red(14),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges, seasons]) => {
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges, seasons, red7, red14]) => {
         const seasonOf = new Map(seasons.flatMap((s) => s.sts.map((st) => [st, s.categories] as const)))
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -186,8 +191,8 @@ export function RulesTab() {
           return c ? { category: c.category, status: c.status, growth: c.growth } : null
         }
         const noSeason = seasons.filter((s) => !s.categories).flatMap((s) => s.sts)
-        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
-        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges, season } as unknown as Partial<AlertInput>
+        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90, red7, red14], d30.stores.map((s) => s.store))
+        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges, season, red7, red14 } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
         setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...(noSeason.length ? [`Season data of ${noSeason.map(storeLabel).join(", ")} didn't load: "season over → draft" is not checked there now.`] : [])])
@@ -468,9 +473,9 @@ export function RulesTab() {
       {/* Legend: folded (owner, 17 Dec 2026: "to many text") */}
       <More label="How each status is decided (Ascend Drafting SOP)" className="mt-4">
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), under 2 sales in 90 days or nothing in 60 days (SOP 2, 3), has sold but ROAS since live under 1 on €50+ spend (SOP 4), expensive clicks with no recent sale (SOP 5), a seller whose season is over (Kevin). Otherwise a product that sells (1+ sale in 30 days) under 30-day ROAS 1.9 gets a price change or duplicate, not a draft (Kevin)</div>
+          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), under 2 sales in 90 days or nothing in 60 days (SOP 2, 3), has sold but ROAS since live under 1 on €50+ spend (SOP 4), expensive clicks with no recent sale (SOP 5), a seller whose season is over (Kevin), €30+ spend with ROAS under 1 over both the last 7 and 14 days (Kevin, 22 Dec 2026). Otherwise a product that sells (1+ sale in 30 days) under 30-day ROAS 1.9 gets a price change or duplicate, not a draft (Kevin)</div>
           <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: on review (30-day ROAS 1.9–2.2, kept live) and it sells. Raise the price 10% once first for a better margin (Price Suggestions), then check again after 7 days</div>
-          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: 30-day ROAS 1.9 or higher, so kept live (Kevin) but worth a look: SOP 6 (ROAS going up), SOP 7 (high spend at ROAS under 2 in the last 7 or 14 days), SOP 9 (ROAS going down), SOP 10 (no sales in 14 days), below its own breakeven ROAS, or SOP 11 (30-day ROAS 2.2 or lower with no other alert: check again next week)</div>
+          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: 30-day ROAS 1.9 or higher, so kept live (Kevin) but worth a look: SOP 6 (ROAS going up), SOP 7 (high spend at ROAS under 2 in the last 7 or 14 days), SOP 9 (ROAS going down), SOP 10 (no sales in 14 days), 7 and 14 days red (you decide), below its own breakeven ROAS, or SOP 11 (30-day ROAS 2.2 or lower with no other alert: check again next week)</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>

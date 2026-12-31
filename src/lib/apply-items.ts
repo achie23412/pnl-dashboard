@@ -28,7 +28,7 @@ import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
 import { stepAllowed } from "@/lib/sale-cap"
-import { RECHECK_CODES, RIGHT_NUMBER, SEASON_RULE, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
+import { RECHECK_CODES, RIGHT_NUMBER, WAIT_RULES, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON, TYPE_REASON } from "@/lib/backcheck-rules"
 import { typeFix, typeFromTitle } from "@/lib/product-type"
 import { fixDraftType, priceBeforeLive, pricedText, type Priced } from "@/lib/draft-finish"
@@ -148,8 +148,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   const google = isGoogleStore(it.store)
 
   if (it.kind === "draft") {
-    if (google && it.rule === SEASON_RULE) {
-      // Kevin's season draft waits 7 days after the product's last price change. Checked again here: the page's list of
+    if (google && WAIT_RULES.has(it.rule || "")) {
+      // Kevin's own drafts (season over; 7 and 14 days red) wait 7 days after the product's last price change. Checked again here: the page's list of
       // price changes may not have loaded, or the price changed after the page was built (audit, 20 Dec 2026)
       const { data: recent, error } = await getServiceClient().from("feed_changes").select("created_at,old_value,new_value")
         .eq("store", it.store).in("product_id", ids).eq("kind", "price").eq("status", "applied")
@@ -157,7 +157,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       if (error) return { id: it.id, ok: false, status: "failed", msg: `Not drafted: its price changes couldn't be read (${error.message}). Try again.` }
       // Same price before and after = a variant or compare-at fix, not a new price (as on the page)
       const moved = (recent || []).find((c) => !(c.old_value != null && c.new_value != null && Number(c.old_value) === Number(c.new_value)))
-      if (moved) return { id: it.id, ok: false, status: "failed", msg: `Not drafted: its price changed on ${new Date(moved.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}. Season drafts wait 7 days after a price change (Kevin's price test).` }
+      if (moved) return { id: it.id, ok: false, status: "failed", msg: `Not drafted: its price changed on ${new Date(moved.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}. This kind of draft waits 7 days after a price change (Kevin's price test).` }
     }
     if (google) {
       const r = await requestChanges(ids.map((pid) => ({ store: it.store, product_id: pid, title: it.product, kind: "draft" as const, reason: `Product Actions: ${it.rule || "draft"}` })), BY)

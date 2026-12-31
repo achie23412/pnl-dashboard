@@ -8,13 +8,15 @@ import { getShopifyToken } from "./shopify-sessions"
 import { gql } from "./shopify-direct"
 import { storeOrders } from "./store-sales-server"
 import { variantSalesOf } from "./store-sales"
+import { refundsOf } from "./performance"
 import { fetchGoogleVariantRows } from "./windsor"
 import { LIFE_FROM } from "./product-alerts"
 import { joinVariants, sizeOut, SIZE_OUT_ROAS, SIZE_OUT_SPEND_EUR, type InsightVariant, type SizeOutInput } from "./insights"
 
 export const INSIGHT_STORES = GMC_STORES.filter((s) => SHOPIFY_STORES[s] && !STOPPED_STORES[s])
 
-export type StoreInsights = { store: string; from: string; to: string; currency: string; sizes: boolean; variants: InsightVariant[]; errors: string[] }
+export type StoreInsights = { store: string; from: string; to: string; currency: string; sizes: boolean; variants: InsightVariant[]; errors: string[]
+  refunds: Record<string, number> | null } // per product id ("t:" + title without one), store currency; null = not read yet
 
 async function perEurOf(store: string): Promise<number> {
   const cur = STORE_CURRENCY[store] || "EUR"
@@ -38,8 +40,11 @@ export async function storeInsights(store: string, from: string, to: string, goo
   const shop = copy ? variantSalesOf(copy, from, to) : null
   if (!copy) errors.push(`Shopify sizes start on ${LIFE_FROM}`)
   else if (!shop) errors.push("Sizes and colours from Shopify come with the next hourly Shopify read")
+  // The same refunds as Product Performance: Shopify's own, on the day of the order (owner, 31 Dec 2026)
+  const refunds = copy?.paid ? Object.fromEntries(Array.from(refundsOf(copy, [from, to], (id, title) => id || `t:${title.trim()}`))) : null
+  if (copy && !refunds) errors.push("Refunds from Shopify come with the next hourly Shopify read")
   const variants = joinVariants(rows.filter((g) => g.store === store), shop, perEur)
-  return { store, from, to, currency: STORE_CURRENCY[store] || "EUR", sizes: !!shop, variants, errors }
+  return { store, from, to, currency: STORE_CURRENCY[store] || "EUR", sizes: !!shop, variants, errors, refunds }
 }
 
 // Google's titles carry the size only (every colour of a coat showed as "L"), so the page names each size / colour

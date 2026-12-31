@@ -4,8 +4,8 @@ import { fetchGoogleProductSpend } from "./windsor"
 import { fetchLatestEurRates, STORE_CURRENCY } from "./currency"
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
-import { shopifyOrdersPage } from "./shopify-orders"
-import { lineDiscount } from "./store-sales"
+import { paidOrders, shopifyOrdersPage } from "./shopify-orders"
+import { lineDiscount, type ApiOrder } from "./store-sales"
 import { joinStats, type StatsRead, type StoreSales } from "./product-stats"
 import { GMC_STORES, amsterdamDay, addDays } from "./gmc-health"
 
@@ -16,11 +16,13 @@ async function storeSales(store: string, from: string, to: string, eurPer: numbe
   const cfg = SHOPIFY_STORES[store]
   const token = cfg ? await getShopifyToken(cfg.domain, cfg.envKey) : null
   if (!cfg || !token) throw new Error(`${store}: no Shopify access to read sales`)
-  let url: string | null = `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=created_at,line_items,cancelled_at`
+  let url: string | null = `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=id,created_at,line_items,cancelled_at,refunds,total_price,currency`
+  const named = (e: unknown): never => { throw new Error(`${store}: ${e instanceof Error ? e.message : String(e)}`) }
   for (let pages = 0; url && pages < 40; pages++) {
-    const res: Response = await shopifyOrdersPage(url, token, deadline).catch((e) => { throw new Error(`${store}: ${e instanceof Error ? e.message : String(e)}`) })
+    const res: Response = await shopifyOrdersPage(url, token, deadline).catch(named)
     const data = await res.json()
-    for (const o of data.orders || []) {
+    // Without the items a customer never paid (31 Dec 2026)
+    for (const o of await paidOrders((data.orders || []) as ApiOrder[], cfg.domain, token, deadline).catch(named)) {
       if (o.cancelled_at) continue
       for (const li of o.line_items || []) {
         if (!li.product_id) continue

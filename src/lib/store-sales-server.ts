@@ -1,7 +1,7 @@
 // Reads and saves the order copy of store-sales.ts. One row per store in sync_status ("sales:<store>"): Vercel's own saved
 // copies don't work inside each other (the product catalog is one already), so they would have saved nothing here.
 import { getServiceClient } from "@/lib/supabase"
-import { shopifyOrdersPage } from "@/lib/shopify-orders"
+import { paidOrders, shopifyOrdersPage } from "@/lib/shopify-orders"
 import { mergeOrders, unitsOf, type ApiOrder, type OrderCopy } from "@/lib/store-sales"
 import type { Units } from "@/lib/price-ladder-check"
 import { LIFE_FROM } from "@/lib/product-alerts"
@@ -14,17 +14,18 @@ const MAX_PAGES = 80 // 20,000 orders
 
 const keyOf = (store: string) => `sales:${store}`
 
-// Every order made since `from`, or only what changed since `changedSince`. Throws when not everything could be read.
-export async function readShopifyOrders(domain: string, token: string, deadline: number, q: { from: string; to?: string; changedSince?: string }): Promise<ApiOrder[]> {
+// Every order made since `from`, or only what changed since `changedSince`, without the items the customer never paid
+// (asIs = with them, for a copy from before 31 Dec 2026). Throws when not everything could be read.
+export async function readShopifyOrders(domain: string, token: string, deadline: number, q: { from: string; to?: string; changedSince?: string; asIs?: boolean }): Promise<ApiOrder[]> {
   const out: ApiOrder[] = []
-  let url: string | null = `https://${domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${q.from}T00:00:00Z${q.to ? `&created_at_max=${q.to}T23:59:59Z` : ""}${q.changedSince ? `&updated_at_min=${encodeURIComponent(q.changedSince)}` : ""}&limit=250&fields=id,created_at,line_items,cancelled_at`
+  let url: string | null = `https://${domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${q.from}T00:00:00Z${q.to ? `&created_at_max=${q.to}T23:59:59Z` : ""}${q.changedSince ? `&updated_at_min=${encodeURIComponent(q.changedSince)}` : ""}&limit=250&fields=id,created_at,line_items,cancelled_at,refunds,total_price,currency`
   for (let page = 0; url; page++) {
     if (page >= MAX_PAGES) throw new Error("Shopify orders too many pages")
     const res: Response = await shopifyOrdersPage(url, token, deadline)
     out.push(...(((await res.json()).orders || []) as ApiOrder[]))
     url = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] || null
   }
-  return out
+  return q.asIs ? out : paidOrders(out, domain, token, deadline)
 }
 
 async function load(store: string): Promise<OrderCopy | null> {
@@ -40,7 +41,7 @@ export async function storeOrders(store: string, domain: string, token: string, 
   const old = opt.full ? null : await load(store).catch(() => null)
   const now = Date.now()
   if (old && now - Date.parse(old.synced) < (opt.freshMs ?? FRESH_MS)) return old
-  const read = await readShopifyOrders(domain, token, deadline, { from: LIFE_FROM, changedSince: old ? new Date(Date.parse(old.synced) - OVERLAP_MS).toISOString() : undefined })
+  const read = await readShopifyOrders(domain, token, deadline, { from: LIFE_FROM, changedSince: old ? new Date(Date.parse(old.synced) - OVERLAP_MS).toISOString() : undefined, asIs: !!old && !old.paid })
   const copy = mergeOrders(old, read, { from: LIFE_FROM, synced: new Date(now).toISOString() })
   // Two loads at the same moment may both save: each copy carries its own "synced", so the next look fills any gap
   const { error } = await getServiceClient().from("sync_status").upsert({ key: keyOf(store), ran_at: copy.synced, ok: true, result: copy }, { onConflict: "key" })
@@ -57,9 +58,9 @@ export async function syncStoreOrders(deadline: number): Promise<Record<string, 
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) return void (out[store] = "no Shopify token")
       const old = await load(store).catch(() => null)
-      // A copy without every order's size / colour (made before 21 Dec 2026) or discount (before 22 Dec 2026) is read in
-      // full once, like the daily read
-      const full = !old?.full || !old.detail || !old.net || Date.now() - Date.parse(old.full) > 22 * 3600_000
+      // A copy without every order's size / colour (made before 21 Dec 2026), discount (before 22 Dec 2026) or refunds
+      // (before 31 Dec 2026) is read in full once, like the daily read
+      const full = !old?.full || !old.detail || !old.net || !old.paid || Date.now() - Date.parse(old.full) > 22 * 3600_000
       const copy = await storeOrders(store, cfg.domain, token, deadline, { full, freshMs: 0 })
       out[store] = `${copy.orders.length} orders${full ? ", all read again" : ""}`
     } catch (e) {

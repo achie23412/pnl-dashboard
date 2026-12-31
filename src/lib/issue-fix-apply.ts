@@ -1,10 +1,10 @@
 // Approved product fixes from USAdrop Issues, applied in Shopify at once and read back (owner, 17 Dec 2026: "are these
-// pushed? do it automatic"). Server only. The store apps have write_products but not write_inventory, so:
+// pushed? do it automatic"). Server only. What it can do:
 //  - "pause", whole product: status DRAFT. Undo: back to the status it had (only while it is still a draft).
 //  - "pause", only the variants named in the issue, and "remove-size:X" (that size in every colour): each variant
 //    tracks inventory (0 available) and doesn't sell when out of stock, so it shows sold out on the store and out of
-//    stock in the feed. Undo: its own policy and tracking back. A variant that still reads "available" after the change
-//    is put back and reported, never left half done.
+//    stock in the feed (stopSelling: a stock number left in Shopify goes to 0). Undo: its own policy and tracking back.
+//    A variant that still reads "available" after the change is put back and reported, never left half done.
 //  - "size-chart" with Keano's size match: the supplier's chart that the page shows (numbers copied from USAdrop's photo,
 //    never estimated) is written like the automatic copy (issue-size-chart.ts); USAdrop gets the size mapping.
 //  - "material-title": the new title, description, key features and URL without materials that Keano approved, and with
@@ -92,16 +92,12 @@ export async function applyFix(it: SupplierIssue, key: string, st: FixState): Pr
     if (missing.length) return { error: `not found on the product in Shopify: ${missing.join(", ")}` }
     const todo = list.filter((v) => v.availableForSale)
     if (!todo.length) return { applied: { at: nowIso(), what: `Already sold out in Shopify: ${list.map((v) => v.title).join(", ")}`, undo: { variants: [] } } }
-    const undo = todo.map((v) => ({ id: v.id, title: v.title, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))
     const room = await feedRoom(it.store, it.product_id, "draft", "hard")
     if (!room.ok) return { error: room.error }
-    await setVariants(it.store, gid, todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true })))
-    const back = await readProduct(it.store, gid)
-    const still = back.variants.nodes.filter((v) => todo.some((t) => t.id === v.id) && v.availableForSale)
-    if (still.length) {
-      await setVariants(it.store, gid, undo.map((u) => ({ id: u.id, policy: u.policy, tracked: u.tracked }))).catch(() => null)
-      return { error: `Shopify still sells ${still.map((v) => v.title).join(", ")} after the change (stock at a location?), so it was put back as it was` }
-    }
+    const stop = await stopSelling(it.store, gid, todo)
+    if (!stop.ok) return { error: stop.error }
+    // Its counted stock is 0 now: with its own "don't sell when out of stock" back it would stay sold out after Undo
+    const undo = todo.map((v) => ({ id: v.id, title: v.title, policy: stop.zeroed.includes(v.id) && v.inventoryItem.tracked ? "CONTINUE" : v.inventoryPolicy, tracked: v.inventoryItem.tracked }))
     await logFeedChange({ store: it.store, product_id: it.product_id, title: p.title, kind: "draft", old_value: "on sale", new_value: `sold out: ${todo.map((v) => v.title).join(", ")}`, reason })
     return { applied: { at: nowIso(), what: `Sold out in Shopify (read back): ${todo.map((v) => v.title).join(", ")}`, undo: { variants: undo } } }
   } catch (e) {
@@ -130,14 +126,8 @@ export async function takeOffline(store: string, productId: string, pick: (v: V)
       await logFeedChange({ store, product_id: productId, title: p.title, kind: "draft", old_value: p.status, new_value: "DRAFT", reason }, by)
       return { ok: true, what: "Product set to draft in Shopify (nothing else was on sale; read back)" }
     }
-    const undo = todo.map((v) => ({ id: v.id, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))
-    await setVariants(store, gid, todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true })))
-    const back = await readProduct(store, gid)
-    const still = back.variants.nodes.filter((v) => todo.some((t) => t.id === v.id) && v.availableForSale)
-    if (still.length) {
-      await setVariants(store, gid, undo).catch(() => null)
-      return { ok: false, error: `Shopify still sells ${still.map((v) => v.title).join(", ")} after the change (stock at a location?), so it was put back as it was` }
-    }
+    const stop = await stopSelling(store, gid, todo)
+    if (!stop.ok) return stop
     await logFeedChange({ store, product_id: productId, title: p.title, kind: "draft", old_value: "on sale", new_value: `sold out: ${todo.map((v) => v.title).join(", ")}`, reason }, by)
     return { ok: true, what: `Sold out in Shopify (read back): ${todo.map((v) => v.title).join(", ")}` }
   } catch (e) {
@@ -164,18 +154,137 @@ async function changeAndRead(store: string, gid: string, vs: Parameters<typeof s
   for (let i = 0; i < 3; i++) {
     try {
       const p = await readProduct(store, gid)
-      const done = vs.every((v) => p.variants.nodes.some((x) => x.id === v.id && x.inventoryPolicy === v.policy && x.inventoryItem.tracked === v.tracked))
-      if (failed && !done) throw failed
+      if (failed && !isSet(p, vs)) throw failed
       return p
     } catch (e) {
       if (e === failed) throw e
-      await new Promise((r) => setTimeout(r, READ_AGAIN_MS))
+      await pause()
     }
   }
   if (failed) throw failed
   return null
 }
 const READ_AGAIN_MS = process.env.NODE_ENV === "production" ? 1500 : 1
+const pause = () => new Promise((r) => setTimeout(r, READ_AGAIN_MS))
+const isSet = (p: P, vs: Parameters<typeof setVariants>[2]) => vs.every((v) => p.variants.nodes.some((x) => x.id === v.id && x.inventoryPolicy === v.policy && x.inventoryItem.tracked === v.tracked))
+
+// ---- Really sold out: the one step of applyFix, takeOffline and switchOff ----
+// 31 Dec 2026: two sizes went back on sale ("Shopify still sells ..."). "Track quantity" + "don't sell when out of stock"
+// only works at 0 in stock, and 127 of the 265 live products of Walsh & Farley still have the 999 of the first import.
+// So a stock number above 0 is set to 0 at every location. The app needs the permission write_inventory for that; the
+// stock is only read when a variant keeps selling, so all other products need no extra permission.
+type Level = { variant: string; item: string; location: string; available: number }
+type Stock = { variant: string; above: number; levels: Level[] } // above = in stock (what counts below 0 left out)
+const Q_STOCK = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id inventoryItem { id
+  inventoryLevels(first: 20) { nodes { location { id } quantities(names: ["available"]) { quantity } } } } } } }`
+const DENIED = /access denied|access_denied/i
+// Shopify's own words, out of its JSON answer
+const said = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return (m.match(/"message":"((?:[^"\\]|\\.)+)"/)?.[1] || m).slice(0, 200).replace(/\.$/, "") }
+
+async function readStock(store: string, ids: string[]): Promise<Stock[]> {
+  const out: Stock[] = []
+  for (let i = 0; i < ids.length; i += 10) {
+    const some = { ids: ids.slice(i, i + 10) }
+    try {
+      type N = { id: string; inventoryItem: { id: string; inventoryLevels: { nodes: { location: { id: string }; quantities: { quantity: number }[] }[] } } } | null
+      for (const n of (await gql(store, Q_STOCK, some)).nodes as N[]) {
+        if (!n?.id) continue
+        const levels = n.inventoryItem.inventoryLevels.nodes.map((l) => ({ variant: n.id, item: n.inventoryItem.id, location: l.location.id, available: l.quantities[0]?.quantity ?? 0 }))
+        out.push({ variant: n.id, above: levels.reduce((t, l) => t + Math.max(0, l.available), 0), levels })
+      }
+    } catch (e) {
+      if (!DENIED.test(msgOf(e))) throw e
+      // The app may not see the locations: the total comes with the products
+      const d = await gql(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id inventoryQuantity } } }`, some)
+      for (const n of d.nodes as ({ id: string; inventoryQuantity: number | null } | null)[]) {
+        if (!n?.id) continue
+        if (n.inventoryQuantity == null) throw e
+        out.push({ variant: n.id, above: Math.max(0, n.inventoryQuantity), levels: [] })
+      }
+    }
+  }
+  return out
+}
+
+// from = the number we read: when it changed meanwhile (a sale), Shopify refuses and it is read again
+async function setStock(store: string, list: { item: string; location: string; from: number; to: number }[]) {
+  const d = await gql(store, `mutation($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) { inventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) { userErrors { field message } } }`,
+    { input: { name: "available", reason: "correction", quantities: list.map((x) => ({ inventoryItemId: x.item, locationId: x.location, quantity: x.to, changeFromQuantity: x.from })) }, idempotencyKey: crypto.randomUUID() })
+  const errs = (d.inventorySetQuantities?.userErrors || []) as { message: string }[]
+  if (errs.length) throw new Error(errs.map((e) => e.message).join("; "))
+}
+
+// zeroed = the variants whose stock number went to 0. unreadIsDone: Shopify took the change but the product can't be read
+// at all after it = done (switchOff, as before; not when we know that it has a stock number we may not change)
+async function stopSelling(store: string, gid: string, todo: V[], unreadIsDone = false): Promise<{ ok: true; zeroed: string[] } | { ok: false; error: string }> {
+  const sells = (p: P) => p.variants.nodes.filter((v) => v.availableForSale && todo.some((t) => t.id === v.id))
+  const want = todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true }))
+  // No answer and nothing to read: it can have been done, so it goes on below and ends sold out or put back (switchOff
+  // keeps its own note, and its next run looks: stock-memory.ts). Readable and not changed = Shopify's own error
+  const back = await changeAndRead(store, gid, want).catch(async (e) => {
+    const p = unreadIsDone ? null : await readProduct(store, gid).catch(() => null)
+    if (unreadIsDone || (p && !isSet(p, want))) throw e
+    return p
+  })
+  let still = back ? sells(back) : todo, seen = !!back
+  let high: Stock[] = [], stockRead = false, denied = false, refused = "", noAnswer = ""
+  const zeroed: Record<string, Level> = {}
+  for (let i = 0; i < 3 && still.length && !denied; i++) {
+    try {
+      const stock = await readStock(store, still.map((v) => v.id))
+      stockRead = true; refused = ""
+      const now = stock.filter((s) => s.above > 0)
+      if (now.length) {
+        high = now
+        const levels = now.flatMap((s) => s.levels.filter((l) => l.available > 0))
+        if (now.some((s) => !s.levels.length)) { denied = true; break }
+        for (const l of levels) zeroed[`${l.item} ${l.location}`] = l // before the change: no answer can still mean it was done
+        await setStock(store, levels.map((l) => ({ ...l, from: l.available, to: 0 }))).catch((e) => { refused = said(e); denied = DENIED.test(msgOf(e)) })
+        if (denied) break
+      }
+    } catch (e) { noAnswer = said(e); denied = DENIED.test(msgOf(e)); if (denied) break }
+    await pause() // Shopify can need a moment
+    const p = await readProduct(store, gid).catch((e) => { noAnswer = said(e); return null })
+    if (p) { still = sells(p); seen = true }
+  }
+  if (!still.length || (unreadIsDone && !seen && !denied && !refused)) return { ok: true, zeroed: Array.from(new Set(Object.values(zeroed).map((l) => l.variant))) }
+  const title = (id: string) => todo.find((t) => t.id === id)?.title || id
+  const left = high.every((s) => todo.some((t) => t.id === s.variant && !t.inventoryItem.tracked)) ? " (a number left from the import)" : ""
+  const has = high.length ? `Shopify has ${Array.from(new Set(high.map((s) => s.above))).map((n) => `${n} in stock for ${high.filter((s) => s.above === n).map((s) => title(s.variant)).join(", ")}`).join(" and ")}${left}` : ""
+  const cleared = high.filter((s) => still.some((v) => v.id === s.variant)) // another size can have had the number
+  const keeps = `Shopify still sells ${names(still)} after the change`
+  const why = denied ? `${has || keeps} and our app may not ${has ? "change" : "read"} stock yet: it needs the permission write_inventory in this store`
+    : refused ? `${has} and didn't let us set it to 0: ${refused}`
+    : !seen ? `Shopify couldn't be read after the change (${noAnswer}), so it isn't sure that ${names(still)} is sold out`
+    : cleared.length ? `${keeps}, also after we set its stock number from ${Array.from(new Set(cleared.map((s) => s.above))).join(" and ")} to 0`
+    : stockRead ? `${keeps}, with nothing in stock` : `${keeps} and its stock couldn't be read: ${noAnswer}`
+  return { ok: false, error: `${why}. ${await putBack(store, gid, todo, Object.values(zeroed))}` }
+}
+
+// Everything as it was: the stock numbers first (while Shopify still counts them), then the settings, read back
+async function putBack(store: string, gid: string, was: V[], zeroed: Level[]): Promise<string> {
+  const thrice = async (run: () => Promise<void>) => { for (let i = 0; ; i++) try { return await run() } catch (e) { if (i > 1) throw e; await pause() } }
+  const bad: string[] = []
+  let read = true
+  // Only where it is 0 now: Shopify refused our change, or someone changed the number meanwhile = theirs stays
+  const gone = async () => {
+    const levels = (await readStock(store, Array.from(new Set(zeroed.map((l) => l.variant))))).flatMap((s) => s.levels)
+    return zeroed.filter((z) => levels.some((l) => l.item === z.item && l.location === z.location && l.available === 0))
+  }
+  if (zeroed.length) await thrice(async () => {
+    const list = await gone()
+    if (!list.length) return
+    await setStock(store, list.map((l) => ({ ...l, from: 0, to: l.available })))
+    if ((await gone()).length) throw new Error("Shopify still shows 0")
+  }).catch((e) => { bad.push(`stock number, it was ${Array.from(new Set(zeroed.map((l) => l.available))).join(" and ")}: ${said(e)}`) })
+  const own = was.map((v) => ({ id: v.id, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))
+  await thrice(async () => {
+    const p = await changeAndRead(store, gid, own)
+    read = !!p
+    if (p && !isSet(p, own)) throw new Error("Shopify still shows the changed setting")
+  }).catch((e) => { bad.push(`"Continue selling" and "Track quantity": ${said(e)}`) })
+  return bad.length ? `Putting it back failed too (${bad.join("; ")}). Check ${names(was)} in Shopify by hand.` : `Put back as it was${read ? "" : " (Shopify took it, not read back)"}.`
+}
 
 export async function switchOff(store: string, productId: string, pick: (v: V) => boolean, reason: string, by: string, before?: (x: { title: string; handle: string; changed: { id: string; title: string; tracked: boolean }[] }) => Promise<void>): Promise<Switched> {
   const gid = `gid://shopify/Product/${productId}`
@@ -192,12 +301,8 @@ export async function switchOff(store: string, productId: string, pick: (v: V) =
       if (!room.ok) return { ok: false, why: "room", error: room.error }
     }
     await before?.({ title: p.title, handle: p.handle, changed })
-    const back = await changeAndRead(store, gid, todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true })))
-    const still = (back?.variants.nodes || []).filter((v) => todo.some((t) => t.id === v.id) && v.availableForSale)
-    if (still.length) {
-      await setVariants(store, gid, todo.map((v) => ({ id: v.id, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))).catch(() => null)
-      return { ok: false, why: "stuck", error: `Shopify still sells ${names(still)} after the change (stock at a location?), so it was put back as it was` }
-    }
+    const stop = await stopSelling(store, gid, todo, true)
+    if (!stop.ok) return { ok: false, why: "stuck", error: stop.error }
     if (live) await logFeedChange({ store, product_id: productId, title: p.title, kind: "settings", old_value: "on sale", new_value: `sold out: ${names(todo)}`, reason }, by)
     return { ok: true, live, title: p.title, handle: p.handle, changed }
   } catch (e) { return switchError(e) }

@@ -1,11 +1,12 @@
 // Reads the numbers of Product Performance (performance.ts): Google per variant per day (Windsor), Shopify's own product
-// list, the saved order copy (the same one every ROAS on the dashboard counts from), the refund log and USAdrop's prices.
+// list, the saved order copy (sales and refunds; the same one every ROAS on the dashboard counts from) and USAdrop's prices.
 import { unstable_cache, revalidateTag } from "next/cache"
 import { SHOPIFY_STORES, TRANSACTION_FEE_RATE, breakEvenRoas } from "./constants"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "./currency"
 import { getShopifyToken } from "./shopify-sessions"
 import { gql } from "./shopify-direct"
 import { storeOrders } from "./store-sales-server"
+import type { OrderCopy } from "./store-sales"
 import { fetchGoogleVariantDaily, forgetVariantDays } from "./windsor"
 import { LIFE_FROM } from "./product-alerts"
 import { INSIGHT_STORES } from "./insights-server"
@@ -14,8 +15,7 @@ import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
 import { loadFeeSettings } from "./fee-settings-server"
 import { mediaBuyerRateNow } from "./fee-settings"
 import { getServiceClient } from "./supabase"
-import { selectAll } from "./opportunity-db"
-import { buildRows, buildVariants, cleanPreset, ranges, type PerfRow, type PerfVariant, type Preset, type Ranges, type RefundLog, type ShopItem } from "./performance"
+import { buildRows, buildVariants, cleanPreset, ranges, type PerfRow, type PerfVariant, type Preset, type Ranges, type ShopItem } from "./performance"
 
 export type StorePerformance = {
   store: string; currency: string; ranges: Ranges; rows: PerfRow[]
@@ -35,6 +35,13 @@ async function storeAccess(store: string) {
   const fx = await fetchLatestEurRatesStrict() // today's ECB rate or an error, never a guessed one
   const perEur = cur === "EUR" ? 1 : fx[cur as "USD" | "GBP" | "AUD"]
   return { domain: cfg.domain, token, cur, perEur, usdToStore: perEur / fx.USD }
+}
+
+// Sales and refunds of every order. A copy saved before refunds were in it (31 Dec 2026) is read in full right away, so the
+// page is right from the first load
+async function ordersOf(store: string, a: { domain: string; token: string }): Promise<OrderCopy> {
+  const copy = await storeOrders(store, a.domain, a.token, Date.now() + 40_000)
+  return copy.paid ? copy : storeOrders(store, a.domain, a.token, Date.now() + 40_000, { full: true })
 }
 
 const Q_PRODUCTS = `query($after: String) { products(first: 250, after: $after) {
@@ -68,11 +75,10 @@ async function readPerformance(store: string, from: string, to: string, today: s
   const [min, max] = span(r)
   const errors: string[] = []
   const say = (what: string) => (e: unknown) => { errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`); return null }
-  const [google, copy, shop, refunds, prices, sheet, feeSet] = await Promise.all([
+  const [google, copy, shop, prices, sheet, feeSet] = await Promise.all([
     fetchGoogleVariantDaily(min, max),
-    storeOrders(store, a.domain, a.token, Date.now() + 40_000),
+    ordersOf(store, a),
     shopItems(a.domain, a.token),
-    selectAll<RefundLog>(getServiceClient(), "cs_refunds", "store,amount,approval_status,items", (q) => q.eq("store", store).gte("refund_date", from).lte("refund_date", to).neq("approval_status", "rejected"), "id").catch(say("Refunds not read")),
     loadUsadropPrices(),
     fetchUsadropQuotes().catch(say("USAdrop's quote sheet not read, so some products have no BER")),
     loadFeeSettings().catch(say("Media buyer fee not read, so no BER")),
@@ -80,7 +86,7 @@ async function readPerformance(store: string, from: string, to: string, today: s
   if (prices.error) errors.push(`USAdrop's prices not read, so products have no BER: ${prices.error}`)
   const fees = feeSet ? { txn: TRANSACTION_FEE_RATE[store] ?? 0.035, mb: mediaBuyerRateNow(feeSet, store) } : null
   const rows = buildRows({
-    store, google: google.filter((g) => g.store === store), copy, shop, refunds: refunds || [], ranges: r, perEur: a.perEur,
+    google: google.filter((g) => g.store === store), copy, shop, ranges: r, perEur: a.perEur,
     cogsOf: (id, handle) => {
       const usd = usadropPriceOf(prices.map, store, [id]) ?? (sheet && handle ? usadropQuoteForHandle(sheet, store, handle) : null)
       return usd == null ? null : usd * a.usdToStore
@@ -92,12 +98,12 @@ async function readPerformance(store: string, from: string, to: string, today: s
 
 // Kept 10 minutes. "listings" = emptied after every change the dashboard makes in Shopify (Approve and apply, drafts).
 // An answer with something missing isn't kept: it's shown with its reason and read again next time.
-class Half extends Error { constructor(public got: StorePerformance) { super("not everything was read") } }
+class Half extends Error { got: StorePerformance; constructor(got: StorePerformance) { super("not everything was read"); this.got = got } }
 const whole = unstable_cache(async (store: string, from: string, to: string, today: string) => {
   const x = await readPerformance(store, from, to, today)
   if (x.errors.length) throw new Half(x)
   return x
-}, ["product-performance-v1"], { revalidate: 600, tags: ["performance", "listings"] })
+}, ["product-performance-v2"], { revalidate: 600, tags: ["performance", "listings"] })
 
 export async function storePerformance(store: string, from: string, to: string, fresh: boolean): Promise<StorePerformance> {
   if (from < LIFE_FROM) throw new Error(`The dashboard's numbers start on ${LIFE_FROM}: pick a later start`)
@@ -116,7 +122,7 @@ export async function productVariants(store: string, productId: string, from: st
   const [min, max] = span(r)
   const [google, copy, j] = await Promise.all([
     fetchGoogleVariantDaily(min, max),
-    storeOrders(store, a.domain, a.token, Date.now() + 40_000),
+    ordersOf(store, a),
     gql<{ product: { variants: { nodes: { legacyResourceId: string; title: string; availableForSale: boolean }[] } } | null }>(a.domain, a.token, Q_VARIANTS, { id: `gid://shopify/Product/${productId}` }),
   ])
   if (!copy.detail) throw new Error("Sizes and colours from Shopify come with the next hourly Shopify read")

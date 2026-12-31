@@ -54,6 +54,7 @@ import type { CategorySeason } from "@/lib/season-keywords"
 import type { SearchKind } from "@/lib/launch-fit"
 import { scheduleFor } from "@/lib/season-schedule"
 import { stepOf, needsPrice, priceNow, wasLive, pickedIds, type Step } from "@/lib/launch-step"
+import { colNote, colTodo, type ColInfo } from "@/lib/collection-pick"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const MARKET: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
@@ -122,12 +123,17 @@ function EstCost({ job, currency }: { job: Job; currency: string }) {
 const titleOf = (j: Job) => j.after?.title || j.before?.title || j.source_url
 
 // Collections back-check (owner, 17 Dec 2026: "Yes, add the check"): a Shopify draft that isn't in its gender or its
-// category collection and doesn't have the tag for it either (so Shopify will never put it there). "tagged" = Shopify is
-// still sorting it (~2 minutes), not flagged. Read from Shopify on every load; stores without tag collections: no check.
+// category collection and doesn't have the tag for it either. "tagged" = Shopify is still sorting it (~2 minutes), not
+// flagged. Read from Shopify on every load; stores without tag collections: no check. The hourly job sorts them by itself
+// (owner, 31 Dec 2026: "always already auto sort them"); cols.why = it looked, and nothing in the store fits.
 const colMissing = (j: Job): ("gender" | "category")[] =>
   j.status !== "in_shopify" || !j.cols ? [] : (["gender", "category"] as const).filter((k) => j.cols![k] === "missing")
-const colLabel = (m: ("gender" | "category")[]) => (m.length === 2 ? "No collection" : m[0] === "gender" ? "No gender collection" : "No category collection")
-const colTip = (j: Job) => `Not in its ${colMissing(j).join(" and ")} collection in Shopify, and it doesn't have the tag that puts it there.\nIn now: ${j.cols?.in.join(", ") || "no collection"}.\nSort into collections (the store's to-do line) picks them, shows the pick, then adds the tags.`
+const colQueue = (jobs: Job[]) => jobs.filter((j) => colMissing(j).length > 0 && !(j.cols as ColInfo).why).length
+function ColLabel({ job, queue }: { job: Job; queue: number }) {
+  if (!colMissing(job).length) return null
+  const n = colNote(job.cols!, queue)
+  return <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={n.stuck ? LABEL.red : LABEL.orange} title={n.tip}>{n.label}</span>
+}
 // No USAdrop quote yet: it can still go live (at the competitor-based price); Check all quotes sets the quote price later
 const noQuote = (j: Job) => !j.quote || j.quote.status === "waiting"
 // A product that was live before can't be ticked while it isn't in stock; why = on hover. Another price than the quote
@@ -259,6 +265,7 @@ export default function ProductLaunchPage() {
     }
   }), [jobs, sched, short, waiting, publishedToday, limit, today, week, rankData, feed, step, ratesUnread])
 
+  const queue = useMemo(() => colQueue(jobs), [jobs]) // drafts the hourly job still has to sort, all stores
   const totals = useMemo(() => ({
     ready: stores.reduce((n, s) => n + s.count.ready, 0),
     price: stores.reduce((n, s) => n + s.count.price, 0),
@@ -724,7 +731,8 @@ export default function ProductLaunchPage() {
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet", tip: "Open the Product Importer to see why.", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
         if (s.unquoted && !quotesUnread) todo.push({ n: s.unquoted, step: 6, color: "#ff9f0a", text: s.unquoted === s.ready.length ? "ready without a USAdrop quote (all of them)" : `of the ${s.ready.length} ready have no USAdrop quote`, tip: "They can still go live now; the price changes when USAdrop quotes.", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         const unsorted = s.open.filter((j) => colMissing(j).length > 0)
-        if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#ff6961", text: `draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its collections" : "their collections"}`, tip: "Not in the gender and category collection in Shopify. Sort into collections picks them and adds the tags.", act: (
+        const cols = colTodo(unsorted.map((j) => j.cols!), queue)
+        if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: cols.stuck ? "#ff6961" : "#64b5ff", text: cols.text, tip: cols.tip, act: (
           <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : "Sort into collections"}</Button>
         ) })
         const band = s.ready.filter((j) => noQuote(j) && !!estPriceFix(j))
@@ -932,7 +940,7 @@ export default function ProductLaunchPage() {
                             <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-2 py-px rounded-full text-[10.5px]"
                               style={LABEL[w.tone]}>{w.tag}</span>
                           ))}
-                          {colMissing(j).length > 0 && <span className="px-2 py-px rounded-full text-[10.5px]" style={LABEL.red} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                          <ColLabel job={j} queue={queue} />
                           {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
                           {ratesUnread && (quotesUnread || j.quote?.status === "quoted") ? (
                             <span className="px-2 py-px rounded-full text-[10.5px]" style={LABEL.orange} title={`USAdrop's quote price couldn't be read: ${quoteErr}. Put live checks it again before anything goes live.`}>Quote price not checked</span>
@@ -1032,7 +1040,7 @@ export default function ProductLaunchPage() {
                         <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-8 h-8 !rounded-lg" />
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
                         <span className="hidden md:inline flex-shrink-0"><From job={j} /></span>
-                        {colMissing(j).length > 0 && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={LABEL.red} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                        <ColLabel job={j} queue={queue} />
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
                           {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
                         </span>

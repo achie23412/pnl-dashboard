@@ -51,11 +51,13 @@ async function run(req: NextRequest) {
   const urls = [
     "/api/product-catalog?store=all",
     catalog(daysAgo(89), daysAgo(0)),
-    // Product Actions opens with seven windows at once (Alerts, Rules, Trend): 30 and 90 days above, and these
+    // Product Actions opens with nine windows at once (Alerts, Rules, Trend): 30 and 90 days above, and these
     // (owner, 17 Dec 2026: "Yes, keep them warm"; each was a ~30 s build on the first open of the day)
     catalog(daysAgo(6), daysAgo(0)), // 7 days
     catalog(daysAgo(13), daysAgo(0)), // 14 days
     catalog(daysAgo(13), daysAgo(7)), // the 7 days before the last 7
+    catalog(daysAgo(7), daysAgo(1)), // 7 and 14 whole days, without today: the coach's rule "7 and 14 days red" (31 Dec 2026)
+    catalog(daysAgo(14), daysAgo(1)),
     catalog(daysAgo(59), daysAgo(0)), // 60 days
     catalog(LIFE_FROM, daysAgo(0)), // since live
     // Supplier order costs per day (Home's default 30 days, Daily Report's today / yesterday / 7 days), in the

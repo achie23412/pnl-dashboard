@@ -240,7 +240,7 @@ export async function POST(req: NextRequest) {
         const gid = `gid://shopify/Product/${res.productId}`
         const srcTags = Array.isArray(body.product.tags) ? body.product.tags : String(body.product.tags || "").split(",").map((t: string) => t.trim()).filter(Boolean)
         ;[cols, chart] = await Promise.all([
-          addToCollections(job.store, gid, { title: body.product.title, productType: body.product.product_type || "", tags: srcTags }),
+          addToCollections(job.store, gid, { title: body.product.title, productType: body.product.product_type || "", tags: srcTags }).then((r) => r.text),
           addSizeChart(job.store, gid, job.source_url).catch((e) => `no size chart: ${e instanceof Error ? e.message : String(e)}`),
         ])
       }

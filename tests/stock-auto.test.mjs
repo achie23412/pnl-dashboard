@@ -31,6 +31,12 @@ fake("@/lib/variant-images", { gql: async (store, q, v) => {
     return { productVariantsBulkUpdate: { userErrors: [] } }
   }
   if (/productUpdate/.test(q)) throw new Error("the product itself must never change")
+  // The stock numbers (31 Dec 2026): shop.mayStock = the app has the permission write_inventory
+  const own = (id) => Object.values(ps).flatMap((p) => p.variants).find((x) => x.id === id)
+  if (/inventoryLevels|inventorySetQuantities/.test(q) && !shop.mayStock) throw new Error('Shopify 200: [{"message":"Access denied for inventoryLevels field. Required access: `read_inventory` access scope."}]')
+  if (/inventorySetQuantities/.test(q)) { for (const x of v.input.quantities) own(x.inventoryItemId).qty = x.quantity; return { inventorySetQuantities: { userErrors: [] } } }
+  if (/inventoryLevels/.test(q)) return { nodes: v.ids.map((id) => ({ id, inventoryItem: { id, inventoryLevels: { nodes: [{ location: { id: "loc" }, quantities: [{ quantity: own(id).qty }] }] } } })) }
+  if (/inventoryQuantity/.test(q)) return { nodes: v.ids.map((id) => ({ id, inventoryQuantity: own(id).qty })) }
   if (/products\(first/.test(q)) return { products: { nodes: Object.values(ps).map((p) => ({ id: `gid://shopify/Product/${p.id}`, title: p.title, status: p.status })) } }
   if (shop.blind) { shop.blind--; throw new Error("Shopify throttled") }
   const p = ps[v.id.split("/").pop()]
@@ -228,6 +234,13 @@ test("Shopify keeps selling it (stock counted): put back as it was, tried again 
   assert.deepEqual(shop[S][111].variants.map((v) => `${v.policy} ${v.tracked}`), Array(4).fill("CONTINUE false"))
   const n = clicks.length; at("2026-12-24T09:15:00Z"); await run()
   assert.equal(clicks.length, n)
+  // Product Actions says what Shopify said and what is needed
+  assert.equal((await supplierStock(true)).items[0].auto, "It couldn't go by itself yet: Shopify has 5 in stock for Dark Green / S, Dark Green / M (a number left from the import) and our app may not change stock yet: it needs the permission write_inventory in this store. Put back as it was.")
+  // With the permission the next day's try works: only this colour goes to 0, and a yes puts it on sale again
+  shop.mayStock = true; at("2026-12-25T09:15:00Z"); await run()
+  assert.deepEqual([on(S, 111), shop[S][111].variants.map((v) => v.qty), cases().length, db.tables.feed_changes.length], [["Black / S", "Black / M"], [0, 0, 5, 5], 1, 1])
+  at("2027-01-04T02:00:00Z"); await run(); reply("yes"); await run()
+  assert.equal(on(S, 111).length, 4)
 })
 
 test("said more than 14 days ago: not by itself, it stays on Product Actions with the reason", async () => {

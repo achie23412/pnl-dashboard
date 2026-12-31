@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { scanStore, scanSettings, applySettings, publishLiveEverywhere, collectionsReport, addApprovedTags } from "@/lib/product-settings"
 import { SHOPIFY_STORES } from "@/lib/constants"
-import { addToCollections, planCollections } from "@/lib/listing-workflow"
+import { addToCollections, missingText, planCollections } from "@/lib/listing-workflow"
 import { shopify } from "@/lib/gmc-health"
 
 export const dynamic = "force-dynamic"
@@ -56,8 +56,12 @@ export async function POST(req: NextRequest) {
         if (!j.product) { out.push({ id, title: "", result: "not in Shopify" }); continue }
         const listing = { title: j.product.title, productType: j.product.product_type, tags: j.product.tags.split(",").map((t) => t.trim()).filter(Boolean) }
         // dry: the pick only (the page shows it, then adds exactly those tags with { tags })
-        if (body.dry) { const plan = await planCollections(store, listing); out.push({ id, title: j.product.title, result: "error" in plan ? plan.error : `would add ${plan.want.join(", ")}`, plan }); continue }
-        const result = await addToCollections(store, `gid://shopify/Product/${id}`, listing)
+        if (body.dry) {
+          const plan = await planCollections(store, listing, listing.tags)
+          out.push({ id, title: j.product.title, result: "error" in plan ? plan.error : [plan.want.length ? `would add ${plan.want.join(", ")}` : "", missingText(plan)].filter(Boolean).join("; ") || "already in its collections", plan })
+          continue
+        }
+        const { text: result } = await addToCollections(store, `gid://shopify/Product/${id}`, listing)
         out.push({ id, title: j.product.title, result })
       }
       return NextResponse.json({ results: out, left: Math.max(0, ids.length - 15) })

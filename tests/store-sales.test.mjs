@@ -2,7 +2,7 @@
 // what reading each period from Shopify gave before.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mergeOrders, salesOf, unitsOf, variantSalesOf, lineDiscount } from "../src/lib/store-sales.ts"
+import { mergeOrders, salesOf, unitsOf, variantSalesOf, lineDiscount, needsPaid, paidOnly, moneyBack } from "../src/lib/store-sales.ts"
 
 const FROM = "2026-08-01"
 const order = (id, created_at, items, cancelled_at = null) => ({ id, created_at, cancelled_at, line_items: items.map(([title, product_id, quantity, price]) => ({ title, product_id, quantity, price })) })
@@ -149,4 +149,107 @@ test("a copy saved before discounts were kept counts full prices until its full 
   assert.equal(full.net, true)
   assert.equal(salesOf(full, FROM, "2026-12-02").get("Coat").revenue, 70)
   assert.equal(mergeOrders(full, [], { from: FROM, synced: "2026-12-03T00:00:00Z" }).net, true)
+})
+
+// Items the customer never paid, and the money that really went back (31 Dec 2026: Product Performance to the cent)
+const item = (id, product_id, price, quantity = 1, more = {}) => ({ id, title: `Product ${product_id}`, product_id, variant_id: product_id * 10, variant_title: "M", quantity, price, discount_allocations: [], ...more })
+const taken = (id, ...lines) => ({ id, refund_line_items: lines.map(([line_item_id, quantity, subtotal, total_tax = 0]) => ({ line_item_id, quantity, subtotal, total_tax, restock_type: "cancel" })), transactions: [] })
+const refund = (id, amounts, ...lines) => ({ ...taken(id, ...lines), transactions: amounts.map(([amount, status = "success", currency = "EUR", kind = "refund"]) => ({ kind, status, amount, currency })) })
+const shop = (id, total_price, line_items, refunds = [], more = {}) => ({ id, created_at: "2026-12-05T10:00:00Z", cancelled_at: null, currency: "EUR", total_price, line_items, refunds, ...more })
+const units = (o) => o.line_items.map((l) => [l.id, l.quantity])
+const META = { from: FROM, synced: "2026-12-31T00:00:00Z" }
+
+test("an upsell taken off and never paid is no sale: €128.06 ordered, €64.35 paid", () => {
+  const o = shop(1, "128.06", [item(1, 5, "64.35"), item(2, 6, "63.71")], [taken(9, [2, 1, 63.71])])
+  assert.equal(needsPaid(o), true)
+  const copy = mergeOrders(null, [paidOnly(o, { received: 64.35, refunds: {} })], META)
+  assert.deepEqual(Array.from(salesOf(copy, FROM, "2026-12-31")), [["Product 5", { qty: 1, revenue: 64.35, productIds: ["5"] }]])
+  assert.deepEqual(Array.from(variantSalesOf(copy, FROM, "2026-12-31").keys()), ["50"])
+  assert.equal(unitsOf(copy, "Product 6", FROM, "2026-12-31"), 0)
+  assert.equal(copy.orders[0].length, 3) // no money back
+})
+
+test("not proven = it stays a sale: paid in full, nothing received yet, or too little unpaid", () => {
+  const o = shop(1, "128.06", [item(1, 5, "64.35"), item(2, 6, "63.71")], [taken(9, [2, 1, 63.71])])
+  for (const received of [128.06, 0, 70]) assert.deepEqual(units(paidOnly(o, { received, refunds: {} })), [[1, 1], [2, 1]], `received ${received}`)
+  assert.deepEqual(units(paidOnly(o, { received: 64.36, refunds: {} })), [[1, 1]]) // one cent of rounding
+  assert.deepEqual(units(paidOnly(o, { received: 64.37, refunds: {} })), [[1, 1], [2, 1]])
+  // the tax of the item counts too
+  const tax = shop(1, "110.00", [item(1, 5, "50.00"), item(2, 6, "50.00")], [taken(9, [2, 1, 50, 5])])
+  assert.deepEqual(units(paidOnly(tax, { received: 55, refunds: {} })), [[1, 1]])
+  assert.deepEqual(units(paidOnly(tax, { received: 58, refunds: {} })), [[1, 1], [2, 1]])
+  // an item worth nothing proves nothing
+  assert.deepEqual(units(paidOnly(shop(1, "50.00", [item(1, 5, "50.00"), item(2, 6, "0.00")], [taken(9, [2, 1, 0])]), { received: 50, refunds: {} })), [[1, 1], [2, 1]])
+})
+
+test("several items taken off: only as many as the unpaid part covers", () => {
+  const lines = [item(1, 5, "50.00"), item(2, 6, "20.00"), item(3, 7, "63.71")]
+  const o = shop(1, "133.71", lines, [taken(8, [2, 1, 20]), taken(9, [3, 1, 63.71])])
+  assert.deepEqual(units(paidOnly(o, { received: 70, refunds: {} })), [[1, 1], [2, 1]]) // the 20.00 was paid
+  assert.deepEqual(units(paidOnly(o, { received: 50, refunds: {} })), [[1, 1]])
+})
+
+test("a line partly taken off keeps its other units, with its part of the discount", () => {
+  const o = shop(1, "50.00", [item(1, 5, "20.00", 3, { discount_allocations: [{ amount: "6.00" }, { amount: "4.00" }] })], [taken(9, [1, 1, 16.67])])
+  const copy = mergeOrders(null, [paidOnly(o, { received: 33.33, refunds: {} })], META)
+  assert.deepEqual(copy.orders[0][2], [[0, 2, 20, 0, 6.67]])
+  assert.equal(Math.round(salesOf(copy, FROM, "2026-12-31").get("Product 5").revenue * 100), 3333)
+  // two of three units, in one go or one by one
+  const three = (...refunds) => units(paidOnly(shop(1, "60.00", [item(1, 5, "20.00", 3)], refunds), { received: 20, refunds: {} }))
+  assert.deepEqual(three(taken(9, [1, 2, 40])), [[1, 1]])
+  assert.deepEqual(three(taken(8, [1, 1, 20]), taken(9, [1, 1, 20])), [[1, 1]])
+})
+
+test("a refunded item stays a sale; the money back is on its own product, to the cent", () => {
+  const o = shop(1, "100.00", [item(1, 5, "60.00"), item(2, 6, "40.00")], [refund(9, [["40.00"]], [2, 1, 40])])
+  assert.equal(needsPaid(o), false) // the lines say enough: nothing is asked
+  const copy = mergeOrders(null, [o], META)
+  assert.equal(salesOf(copy, FROM, "2026-12-31").get("Product 6").qty, 1)
+  assert.deepEqual(copy.orders[0][3], [[1, 40]])
+  assert.equal(copy.paid, true)
+})
+
+test("money without items goes over what was paid for each item, rounding on the largest", () => {
+  const one = shop(1, "54.95", [item(1, 5, "54.95")], [refund(9, [["16.48"]])])
+  assert.deepEqual(moneyBack(one, [0]), [[0, 16.48]])
+  const back = moneyBack(shop(1, "100.00", [item(1, 5, "30.00"), item(2, 6, "30.00"), item(3, 7, "50.00", 1, { discount_allocations: [{ amount: "10.00" }] })], [refund(9, [["10.01"]])]), [0, 1, 2])
+  assert.deepEqual(back, [[2, 4.01], [0, 3], [1, 3]])
+  // two lines of one product are one product
+  assert.deepEqual(moneyBack(shop(1, "90.00", [item(1, 5, "30.00"), item(2, 6, "30.00"), item(3, 6, "30.00")], [refund(9, [["10.00"]])]), [0, 1, 1]), [[1, 6.67], [0, 3.33]])
+  // all units of a line count, not one
+  assert.deepEqual(moneyBack(shop(1, "80.00", [item(1, 5, "20.00", 3), item(2, 6, "20.00")], [refund(9, [["8.00"]])]), [0, 1]), [[0, 6], [1, 2]])
+  // only shipping was paid: still in the total, on what was ordered
+  assert.deepEqual(moneyBack(shop(1, "4.95", [item(1, 5, "0.00")], [refund(9, [["4.95"]])]), [0]), [[0, 4.95]])
+  // never onto the item that was never paid
+  const upsell = paidOnly(shop(1, "118.66", [item(1, 5, "54.95"), item(2, 6, "63.71")], [taken(8, [2, 1, 63.71]), refund(9, [["16.48"]])]), { received: 54.95, refunds: {} })
+  assert.deepEqual(moneyBack(upsell, [0]), [[0, 16.48]])
+})
+
+test("several payments back add up; pending, failed and other payments are not money back", () => {
+  const o = (...amounts) => shop(1, "100.00", [item(1, 5, "100.00")], [refund(9, amounts, [1, 1, 100])])
+  assert.deepEqual(moneyBack(o(["30.10"], ["20.05"], ["9.99", "pending"], ["5.00", "failure"], ["7.00", "success", "EUR", "void"]), [0]), [[0, 50.15]])
+  assert.deepEqual(moneyBack(o(["10.00", "success", "EUR", "suggested_refund"]), [0]), [[0, 10]])
+  assert.deepEqual(moneyBack(o(["100.00", "pending"]), [0]), [])
+  assert.equal(needsPaid(o(["100.00", "pending"])), false) // it has a payment, so it isn't "taken off without money"
+})
+
+test("a refund in the customer's own currency uses Shopify's amount in the shop's currency, never a converted guess", () => {
+  const o = shop(1, "100.00", [item(1, 5, "100.00")], [refund(9, [["85.00", "success", "GBP"]], [1, 1, 100])])
+  assert.equal(needsPaid(o), true)
+  assert.deepEqual(moneyBack(paidOnly(o, { received: 100, refunds: { 9: 99.12 } }), [0]), [[0, 99.12]])
+  assert.throws(() => moneyBack(o, [0]), /not read/)
+  assert.throws(() => moneyBack(paidOnly(o, { received: 100, refunds: {} }), [0]), /not read/)
+  assert.equal(needsPaid({ ...o, cancelled_at: "2026-12-06T00:00:00Z" }), false) // not counted at all
+})
+
+test("a copy saved before refunds were read has none until its full read, never half", () => {
+  const old = { v: 1, from: FROM, synced: "2026-12-30T00:00:00Z", full: "2026-12-30T00:00:00Z", products: [["Product 5", "5"]], variants: [["M", "50"]], detail: true, net: true, orders: [[1, "2026-12-01", [[0, 1, 100, 0]]]] }
+  const o = shop(2, "100.00", [item(1, 5, "100.00")], [refund(9, [["40.00"]], [1, 1, 100])])
+  const next = mergeOrders(old, [o], META)
+  assert.deepEqual([next.paid, next.net, next.orders[0]], [false, true, [2, "2026-12-05", [[0, 1, 100, 0]]]])
+  const full = mergeOrders(null, [o], META)
+  assert.deepEqual([full.paid, full.orders[0][3]], [true, [[0, 40]]])
+  // refunded later: the changed order replaces the old one
+  const more = mergeOrders(full, [{ ...o, refunds: [...o.refunds, refund(10, [["60.00"]], [1, 1, 100])] }], META)
+  assert.deepEqual([more.paid, more.orders[0][3]], [true, [[0, 100]]])
 })

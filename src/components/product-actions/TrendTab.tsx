@@ -1,7 +1,8 @@
 "use client"
 // ROAS trend (owner, 14 Dec 2026): every product's ROAS over 7, 14, 30 and 90 days and all-time side by side (like
 // Adgain's product table), with Kevin's read of the trend on top of the drafting rules:
-//   - "30 days 3+, 14 days 2+, 7 days 1.9": ROAS is dropping → do nothing yet, keep watching.
+//   - "30 days 3+, 14 days 2+, 7 days 1.9": ROAS is dropping → do nothing yet, keep watching. 7 and 14 days both under 1 is
+//     a draft (Kevin, 22 Dec 2026; To do has it, on whole days without today).
 //   - "30 days 2.5 while 14 days is 0": the product stopped selling → raise the price or draft it (owner decides).
 // Labels only: nothing here changes a product. Drafting stays with the Drafting SOP and Kevin's rules (To do tab).
 import { storeLabel } from "@/lib/constants"
@@ -35,7 +36,7 @@ type Row = { store: string; name: string; id?: string; w: Record<WKey, Cell | nu
 
 const TREND: Record<Trend, { label: string; tone: "red" | "amber" | "green" | "grey"; advice: string }> = {
   stopped: { label: "Stopped", tone: "red", advice: "Sold well over 30 days, nothing in the last 14 with spend. Kevin: raise the price or draft it. Your call." },
-  dropping: { label: "Dropping", tone: "amber", advice: "ROAS falls 30d → 14d → 7d but is still selling. Kevin: do nothing yet, keep watching." },
+  dropping: { label: "Dropping", tone: "amber", advice: "ROAS falls 30d → 14d → 7d but is still selling. Kevin: do nothing yet, keep watching. 7 and 14 days both under 1 = draft (Kevin, 22 Dec 2026), see To do." },
   rising: { label: "Rising", tone: "green", advice: "ROAS climbs 30d → 14d → 7d." },
   steady: { label: "Steady", tone: "grey", advice: "No clear trend." },
   "no-data": { label: "No spend", tone: "grey", advice: "No ad spend in the last 30 days." },

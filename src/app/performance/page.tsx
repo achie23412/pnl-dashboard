@@ -207,7 +207,7 @@ export default function PerformancePage() {
         { label: "Total cost", value: data ? money(t.cost) : "—", sub: "Google Ads" },
         { label: "Items sold", value: data ? t.units.toLocaleString("en-GB") : "—", sub: "Shopify" },
         { label: "Conversion value", value: data ? money(t.sales) : "—", sub: "Sales before refunds" },
-        { label: "Refunds", value: data ? money(t.refunds) : "—", color: t.refunds ? "var(--red)" : undefined, sub: "Not taken off ROAS" },
+        { label: "Refunds", value: data ? money(t.refunds) : "—", color: t.refunds ? "var(--red)" : undefined, sub: "By order day, not taken off ROAS" },
         { label: "Average CPA", value: data && t.cpa != null ? money(t.cpa) : "—", sub: "Cost per item sold" },
         { label: "ROAS", value: data && t.roas != null ? t.roas.toFixed(2) : "—", sub: "Sales ÷ cost", color: data && t.roas != null ? TINT[roasTone(t.roas, t.ber)].color : undefined },
         { label: "BER", value: data && t.ber != null ? t.ber.toFixed(2) : "—", sub: t.ber_missing ? `${t.ber_missing} sold without a USAdrop price` : "Break-even ROAS" },

@@ -181,7 +181,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         key: `drafting-weekly:${today}`,
         priority: "high",
         title: `Monday draft cleanup (Google stores)`,
-        why: `It's Monday. Use the Adgain numbers; first matching rule decides; log product, date and rule number.`,
+        why: `It's Monday. Use the numbers on Product Performance (the same as Adgain's); first matching rule decides; log product, date and rule number.`,
         source: "Ascend Drafting SOP: review rules 6–11 weekly, hard rules 1–5 any day, max 50 drafts per store per day",
         fix: "Open Product Alerts: every alert names its rule and fix. Draft the ones marked \"Fits today's 15%\" first (the feed-change room left today, changes made in Shopify count too). Drafted products close their alert by themselves.",
         href: "/product-actions?tab=todo",

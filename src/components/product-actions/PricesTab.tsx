@@ -234,7 +234,7 @@ export function PricesTab() {
         <More label="Rules we use" className="mb-4">
           <div>Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).</div>
           <div className="flex flex-wrap gap-2 pt-1">
-            <Badge tone="grey">Google stores: a product that sells under ROAS 1.9 gets a price change or duplicate, not a draft (Kevin)</Badge>
+            <Badge tone="grey">Google stores: a product that sells under ROAS 1.9 gets a price change or duplicate, no draft unless 7 and 14 days are both red (Kevin)</Badge>
             <Badge tone="red">On Review (Google, €30+ ad spend in 30 days): ROAS 1.9–2.2 → +10% once</Badge>
             <Badge tone="red">COGS 70%+, Google stores (Kevin, 10 Dec): straight to 32% COGS in one change, no ladder</Badge>
             <Badge tone="amber">Under market price, Google stores (Kevin): own break-even ROAS above 1.9 → raise toward 1.9, max +10% per step. COGS under 28% is lowered to 28-32% too (owner, 18 Dec)</Badge>

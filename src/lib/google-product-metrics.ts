@@ -5,7 +5,8 @@ import { fetchGoogleProductDaily } from "@/lib/windsor"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
-import { lineDiscount, type LineDiscount } from "@/lib/store-sales"
+import { lineDiscount, type ApiOrder } from "@/lib/store-sales"
+import { paidOrders } from "@/lib/shopify-orders"
 
 export const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -20,19 +21,6 @@ export interface ProductMetrics {
   roas_7d: number; roas_14d: number; roas_30d: number
 }
 export interface ProductFactsRow { store: string; id: string; title: string; metrics: ProductMetrics }
-
-interface ShopifyLineItem extends LineDiscount {
-  product_id?: number | null
-  title: string
-  quantity: number
-  price: string
-}
-
-interface ShopifyOrder {
-  created_at: string
-  line_items: ShopifyLineItem[]
-  cancelled_at: string | null
-}
 
 interface SalesAccum {
   sales_7d: number; sales_14d: number; sales_30d: number
@@ -59,7 +47,7 @@ async function fetchStoreSales(
 
   const byProduct = new Map<string, SalesAccum>()
   let url: string | null =
-    `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from30}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=created_at,line_items,cancelled_at`
+    `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from30}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=id,created_at,line_items,cancelled_at,refunds,total_price,currency`
   let pages = 0
 
   while (url) {
@@ -77,7 +65,8 @@ async function fetchStoreSales(
     }
     if (!res.ok) return { sales: byProduct, incomplete: `Shopify orders HTTP ${res.status}` }
     const data = await res.json()
-    for (const order of (data.orders || []) as ShopifyOrder[]) {
+    // Without the items a customer never paid (31 Dec 2026); not answered = this store's sales are not complete
+    for (const order of await paidOrders((data.orders || []) as ApiOrder[], cfg.domain, token, Date.now() + 15_000)) {
       if (order.cancelled_at) continue
       const d = order.created_at.slice(0, 10)
       for (const item of order.line_items) {

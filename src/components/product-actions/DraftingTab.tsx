@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -38,6 +39,7 @@ interface DraftingResponse {
   by_store: Record<string, DraftingCandidate[]>
   feed_room?: Record<string, { limit: number; used: number; left: number; draftsLeft: number; pct: number }>
   no_sales?: { store: string; product_id: string; product_title: string }[] // 0 sales in 30 days: To do decides
+  two_reds?: { store: string; product_id: string; product_title: string }[] // 7 and 14 days red: To do decides
   already_done?: { store: string; product_id: string; product_title: string; status?: string; since?: string | null }[]
   errors: string[]
   notes: string[]
@@ -94,7 +96,7 @@ const REVIEW_RULES = [
     id: 8,
     situation: "Sells, but ROAS over the last 30 days is below 1.9 (coach Kevin; the SOP said 1.7).",
     action: "Price / duplicate",
-    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab)",
+    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab). 7 and 14 days both red = draft (Kevin, 22 Dec 2026)",
   },
   {
     id: 9,
@@ -117,7 +119,7 @@ const REVIEW_RULES = [
 ]
 
 const WEEKLY_STEPS = [
-  "Open Adgain and write down the store’s spend threshold.",
+  "Open Product Performance and write down the store’s spend threshold.",
   "Apply hard rules 1–5 to all live products.",
   "Make the review list (30d spend at or above the threshold, 30d ROAS 2.2 or lower). Apply rules 6–11.",
   "Check last week’s price raises and 7-day extensions again. No second extension.",
@@ -292,9 +294,14 @@ export function DraftingTab() {
             {data.no_sales!.length} product{data.no_sales!.length === 1 ? "" : "s"} with ad spend and 0 sales in 30 days: follow the To do list above, it knows the sales since live.
           </div>
         )}
+        {data && (data.two_reds || []).length > 0 && (
+          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }} title={data.two_reds!.map((p) => `${p.product_title} (${p.store})`).join("\n")}>
+            {data.two_reds!.length} product{data.two_reds!.length === 1 ? "" : "s"} with ROAS under 1 over 7 and 14 days: follow the To do list above, it counts whole days and knows the last price change.
+          </div>
+        )}
         {/* Not everything read: its reason below, never "nothing to do" (audit, 22 Dec 2026) */}
         {data && data.summary.actionable === 0 && data.errors.length === 0 && !loading && (
-          <div className="p-6"><EmptyState title={(data.no_sales || []).length > 0 ? "No other products need action right now." : "No products need drafting right now."} /></div>
+          <div className="p-6"><EmptyState title={(data.no_sales || []).length + (data.two_reds || []).length > 0 ? "No other products need action right now." : "No products need drafting right now."} /></div>
         )}
         {data && data.summary.actionable > 0 && (
           <>
@@ -379,8 +386,7 @@ export function DraftingTab() {
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Numbers source</div>
             <div style={{ color: "var(--text-muted)" }}>
-              {/* one place: Adgain opens from the "Open Adgain" button below (owner, 17 Dec 2026) */}
-              The numbers on this page come from Windsor (Google Ads spend per product) and Shopify (sales and revenue). The SOP checks them by hand in Adgain (see below). Code ASCEND50 for 50% off first month. Kevin&apos;s rule (9 Dec 2026): 30-day ROAS 1.9 or higher is never drafted.
+              The numbers on this page come from Windsor (Google Ads spend per product) and Shopify (sales and revenue), the same sources Adgain uses. Where the SOP says Adgain, use Product Performance (see below). Kevin&apos;s rule (9 Dec 2026): 30-day ROAS 1.9 or higher is not drafted by itself. 7 and 14 days both red (22 Dec 2026) = draft; at 1.9 or higher you decide.
             </div>
           </div>
           <div>
@@ -424,7 +430,7 @@ export function DraftingTab() {
         pad={false}
       >
         <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-          Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower
+          Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower. Before rules 6–11, Kevin&apos;s rule (22 Dec 2026): the same 30d spend and ROAS under 1 over both the last 7 and 14 whole days = draft, also when it sells. At 30d ROAS 1.9 or higher you decide (9 Dec 2026).
         </div>
         <table className="w-full text-[12.5px]">
           <thead>
@@ -456,7 +462,7 @@ export function DraftingTab() {
       <div className="glass rounded-2xl p-3">
         <div className="text-[12.5px] font-medium mb-1" style={{ color: "var(--text)" }}>Single variants</div>
         <div className="text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-          A variant (one size or colour) with €30 or more ad spend since live and ROAS since live below 0.7 is taken out on its own with an Adgain automation. The rest of the product stays live and follows rules 1–11.
+          A variant (one size or colour) with €30 or more ad spend since live and ROAS since live below 0.7 is taken out on its own: it shows on Product Actions by itself. The rest of the product stays live and follows rules 1–11.
         </div>
       </div>
 
@@ -518,14 +524,14 @@ export function DraftingTab() {
         </div>
       </Panel>
 
-      {/* Adgain reference */}
-      <Panel title="Adgain: where to find each number">
+      {/* Our own page instead of Adgain (owner, 31 Dec 2026: "make it perfect so we dont need adgain anymore") */}
+      <Panel title="Where to find each number">
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className="text-left py-1.5 px-2 font-medium" style={{ color: "var(--text-dim)" }}>What you need</th>
-                <th className="text-left py-1.5 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Where in Adgain</th>
+                <th className="text-left py-1.5 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Where on Product Performance</th>
               </tr>
             </thead>
             <tbody>
@@ -536,9 +542,9 @@ export function DraftingTab() {
                 ["ROAS (7d / 14d / 30d)", "ROAS 7D, ROAS 14D, ROAS 30D"],
                 ["Trend", "Trend, or compare the three ROAS columns"],
                 ["CPC", "CPC"],
-                ["Live date", "Published"],
-                ["Single variants", "Open the product to see each variant"],
-                ["Automations", "Automations menu, also per variant (SKU)"],
+                ["Live date", "Published (switch it on under Columns)"],
+                ["Single variants", "Click the number under Variants to see each one"],
+                ["Sizes and products to take out", "Not on that page: they come into Product Actions → To do by themselves"],
               ].map(([what, where]) => (
                 <tr key={what} style={{ borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
                   <td className="py-1.5 px-2 font-medium" style={{ color: "var(--text)" }}>{what}</td>
@@ -549,18 +555,13 @@ export function DraftingTab() {
           </table>
         </div>
         <div className="mt-3 flex gap-2">
-          <a
-            href="https://app.adgain.io"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href="/performance"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors hover:brightness-110"
             style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)" }}
           >
-            Open Adgain
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-              <path d="M6 3H3.5A1.5 1.5 0 002 4.5v8A1.5 1.5 0 003.5 14h8a1.5 1.5 0 001.5-1.5V10m-4-7h4.5m0 0V7.5m0-4.5L8 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </a>
+            Open Product Performance
+          </Link>
         </div>
       </Panel>
 

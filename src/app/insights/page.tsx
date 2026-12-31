@@ -28,9 +28,9 @@ const PERIODS = [
   { value: "live", label: "Since live", from: () => LIFE_FROM },
 ]
 
-type CatalogProduct = WindowProduct & { refunds?: number; profit?: number | null }
+type CatalogProduct = WindowProduct & { profit?: number | null }
 type StoreRow = { store: string; spend_threshold: number }
-type Insights = { sizes: boolean; variants: InsightVariant[]; errors: string[] }
+type Insights = { sizes: boolean; variants: InsightVariant[]; errors: string[]; refunds: Record<string, number> | null }
 type Status = { label: string; tone: "green" | "amber" | "red" | "grey"; why: string }
 type Row = {
   name: string; id?: string; spend: number; clicks: number; units: number; sales: number; refunds: number
@@ -81,9 +81,9 @@ export default function InsightsPage() {
     })
     const sizes = fetch(`/api/insights?store=${encodeURIComponent(store)}&from=${from}&to=${to}`).then(async (r) => {
       const j = await r.json()
-      if (!r.ok) return { sizes: false, variants: [], errors: [j.error || `HTTP ${r.status}`] } as Insights
+      if (!r.ok) return { sizes: false, variants: [], errors: [j.error || `HTTP ${r.status}`], refunds: null } as Insights
       return j as Insights
-    }).catch((e: unknown) => ({ sizes: false, variants: [], errors: [String(e)] }) as Insights)
+    }).catch((e: unknown) => ({ sizes: false, variants: [], errors: [String(e)], refunds: null }) as Insights)
     return Promise.all([cat, sizes]).then(([c, s]) => {
       if (asked.current !== mine || (silent && products && catalogNotComplete(c))) return
       setProducts((c.products || []).filter((p) => p.store === store))
@@ -105,7 +105,8 @@ export default function InsightsPage() {
     return products.filter((p) => (p.ad_spend || 0) > 0 || p.units_sold > 0).map((p) => {
       const ids = new Set(p.product_ids || [])
       const v = vars.filter((x) => ids.has(x.product_id))
-      const spend = p.ad_spend || 0, refunds = p.refunds || 0
+      const spend = p.ad_spend || 0
+      const refunds = Object.entries(ins?.refunds || {}).reduce((n, [k, x]) => n + (ids.has(k) || k === `t:${p.product_name.trim()}` ? x : 0), 0)
       const spendEur = v.reduce((n, x) => n + x.spend_eur, 0), conv = v.reduce((n, x) => n + x.conv_value, 0)
       const base = {
         name: p.product_name, id: p.product_ids?.[0], spend, clicks: p.ad_clicks || 0, units: p.units_sold, sales: p.sales_revenue, refunds,
@@ -146,11 +147,11 @@ export default function InsightsPage() {
     <PageShell
       title="Insights"
       breadcrumb="Front End → Insights"
-      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales from Shopify, refunds from the dashboard's refund log. ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
+      description={`Our own version of Adgain's Insights: one Google store at a time. Ad spend and clicks come from Google (Windsor), sales and refunds from Shopify (a refund counts on the day of its order, as on Product Performance). ROAS = sales ÷ ad spend (refunds are their own column), in the store's currency; Google ROAS = Google's own conversion value ÷ ad spend. Click a product for its sizes and colours. Nothing here changes a product: sizes the Drafting SOP takes out (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live) go to Product Actions as "Take size offline".`}
       stats={[
         { label: "Ad spend", value: ready && !noSpend ? money(tot.spend) : "—" },
         { label: "Sales", value: ready ? money(tot.sales) : "—", sub: ready ? `${tot.units} units` : undefined },
-        { label: "Refunds", value: ready ? money(tot.refunds) : "—" },
+        { label: "Refunds", value: ready && ins?.refunds ? money(tot.refunds) : "—", sub: ready && !ins?.refunds ? "Not read from Shopify" : undefined },
         { label: "ROAS", value: ready && tot.spend ? (tot.sales / tot.spend).toFixed(2) : "—", sub: "Sales ÷ ad spend" },
         { label: "Google ROAS", value: ready && gv.eur ? (gv.conv / gv.eur).toFixed(2) : "—", sub: "Google's own count" },
       ]}

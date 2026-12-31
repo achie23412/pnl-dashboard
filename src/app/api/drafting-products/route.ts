@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { productStatusMap } from "@/lib/feed-watch"
 import { feedRoomToday, type FeedRoom } from "@/lib/gmc-health"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
-import { evaluateRules, noSalesIn30Days, type DraftingCandidate } from "@/lib/drafting-rules"
+import { evaluateRules, noSalesIn30Days, twoReds, type DraftingCandidate } from "@/lib/drafting-rules"
 import { scoreChange } from "@/lib/change-priority"
 import { cronLogged } from "@/lib/cron-health"
 import { reasonOf } from "@/lib/reason-of"
@@ -41,6 +41,9 @@ async function run() {
   const isLive = (c: { store: string; product_id: string }) => { const st = facts[`${c.store}|${c.product_id}`]?.status; return st !== "draft" && st !== "archived" }
   // 0 sales in 30 days: named on the page, the To do list decides
   const noSales = rows.filter((r) => !incomplete.has(r.store) && noSalesIn30Days(r.metrics)).map((r) => ({ store: r.store, product_id: r.id, product_title: r.title })).filter(isLive)
+  // 7 and 14 days red: the same, unless rule 4 or 5 already says draft here
+  const named = new Set(candidates.map((c) => `${c.store}|${c.product_id}`))
+  const reds = rows.filter((r) => !incomplete.has(r.store) && twoReds(r.metrics) && !named.has(`${r.store}|${r.id}`)).map((r) => ({ store: r.store, product_id: r.id, product_title: r.title })).filter(isLive)
   const alreadyDone = candidates.filter((c) => c.action !== "keep" && !isLive(c))
   const actionable = candidates.filter((c) => c.action !== "keep" && isLive(c))
   for (const c of actionable) c.priority = scoreChange({ action: c.action === "draft" ? "draft" : "raise", m: c.metrics, changePct: 10 })
@@ -78,10 +81,11 @@ async function run() {
     feed_room: room,
     already_done: alreadyDone.map((c) => ({ store: c.store, product_id: c.product_id, product_title: c.product_title, status: facts[`${c.store}|${c.product_id}`]?.status, since: facts[`${c.store}|${c.product_id}`]?.since })),
     no_sales: noSales,
+    two_reds: reds,
     all_candidates: candidates,
     errors,
     notes: [
-      "Rules 1-3 need product published date (not available from Windsor/Shopify). Check those manually in Adgain.",
+      "Rules 1-3 need the date a product went live, which this list doesn't have. Product Actions checks those rules by itself.",
       "Spend is EUR (all Google accounts billed in EUR). Revenue is converted from store currency to EUR at the latest ECB rate, so ROAS is EUR ÷ EUR.",
     ],
   })

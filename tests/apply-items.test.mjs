@@ -164,3 +164,21 @@ test("renamed sizes count toward the 15% once, also when the order or the read-b
   // Only the order was wrong and that failed: nothing changed, nothing counted
   assert.deepEqual(await run("order", ["M", "S"]), [false, []])
 })
+
+test("Kevin's own drafts wait 7 days after a price change, also from a page that was open before it (31 Dec 2026)", async () => {
+  app.requestChanges = async (l) => { did.push(...l.map((x) => `draft ${x.product_id}: ${x.reason}`)); return l.map((x) => ({ ...x, status: "applied" })) }
+  const change = (days, o = {}) => ({ id: days, store: STORE, product_id: "11", kind: "price", status: "applied", old_value: "49.95", new_value: "54.95", created_at: ago(days), ...o })
+  for (const rule of ["Coach rule: 7 and 14 days red", "Season over (Kevin)"]) {
+    db.tables.feed_changes = [change(2)]
+    const r = await apply({ kind: "draft", rule })
+    assert.deepEqual([r.ok, did], [false, []])
+    assert.match(r.msg, /^Not drafted: its price changed on .*\. This kind of draft waits 7 days after a price change/)
+  }
+  // Longer ago, or the same price again (a size fix) = drafted
+  db.tables.feed_changes = [change(8), change(1, { new_value: "49.95" })]
+  assert.equal((await apply({ kind: "draft", rule: "Coach rule: 7 and 14 days red" })).ok, true)
+  assert.deepEqual(did, ["draft 11: Product Actions: Coach rule: 7 and 14 days red"])
+  // A hard rule of the SOP doesn't wait
+  db.tables.feed_changes = [change(2)]
+  assert.equal((await apply({ kind: "draft", rule: "Drafting SOP rule 1" })).ok, true)
+})

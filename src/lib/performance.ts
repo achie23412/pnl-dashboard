@@ -1,12 +1,11 @@
 // Product Performance: our own version of Adgain's Dashboard page (owner, 22 Dec 2026: "make our own adgain page same exact
 // functions and all per store and add our ber in"). One row per Shopify product: Google's cost, clicks and views (Windsor),
-// Shopify's sales, refunds from the refund log, ROAS over 7 / 14 / 30 days, and our break-even ROAS (BER).
+// Shopify's sales and refunds, ROAS over 7 / 14 / 30 days, and our break-even ROAS (BER).
 // Pure: no database here, so tests can load it (tests/performance.test.mjs). Reading is in performance-server.ts.
 import type { OrderCopy } from "./store-sales"
 
 export type GoogleDay = { productId: string; variantId: string; title: string; country: string; date: string; spend: number; clicks: number; impressions: number; conversions: number }
 export type ShopItem = { id: string; title: string; handle: string; status: string; tags: string[]; type: string; image: string | null; variants: number; price: number | null; published: string | null }
-export type RefundLog = { store: string; amount: number; items: { title: string; qty: number; price: number; product_id: string | null }[] | null }
 
 export type Win = { cost: number; clicks: number; views: number; units: number; sales: number } // store currency
 export type WinKey = "p" | "d7" | "d14" | "d30" // p = the period picked on the page
@@ -26,7 +25,7 @@ export interface PerfRow extends Record<WinKey, Win> {
   price: number | null // lowest price now
   countries: string[] // where Google showed it, from the offer id
   conversions: number // Google's own count in the period
-  refunds: number // refunded in the period; never taken off ROAS (owner, 22 Dec 2026)
+  refunds: number // money back on the orders of the period; never taken off ROAS (owner, 22 Dec 2026)
   cogs: number | null // USAdrop's price per item, store currency; null = not quoted
   ber: number | null
   ber_from: "sales" | "price" | null // on what we got for it in the period, or on its price now when it didn't sell
@@ -72,25 +71,24 @@ function windows(google: GoogleDay[], copy: OrderCopy, r: Ranges, perEur: number
   return out
 }
 
-/** Refunds per product key: one refund is split over its refunded items by price, the same as the product catalog. */
-export function refundsBy(rows: RefundLog[], store: string, keyOf: (id: string | null, title: string) => string): Map<string, number> {
+/** Money refunded per product key, on the day of the order, like sales and like Adgain (31 Dec 2026). Before, it came from the
+ *  refund log by refund date: that skipped refunds without items and had amounts that differ from Shopify. */
+export function refundsOf(copy: OrderCopy, [from, to]: [string, string], keyOf: (id: string | null, title: string) => string): Map<string, number> {
+  if (!copy.paid) throw new Error("Refunds are not read from Shopify yet") // never shown as 0
   const out = new Map<string, number>()
-  for (const r of rows) {
-    const items = (r.items || []).filter((i) => i && i.title)
-    if (r.store !== store || !items.length) continue
-    const w = items.map((i) => (Number(i.price) || 0) * (Number(i.qty) || 1))
-    const sum = w.reduce((a, b) => a + b, 0)
-    items.forEach((i, n) => {
-      const k = keyOf(i.product_id ? String(i.product_id) : null, i.title)
-      out.set(k, (out.get(k) || 0) + (sum > 0 ? w[n] / sum : 1 / items.length) * (Number(r.amount) || 0))
-    })
+  for (const [, day, , back] of copy.orders) {
+    if (day < from || day > to) continue
+    for (const [p, amount] of back || []) {
+      const k = keyOf(copy.products[p][1] || null, copy.products[p][0])
+      out.set(k, (out.get(k) || 0) + amount)
+    }
   }
   out.forEach((v, k) => out.set(k, r2(v)))
   return out
 }
 
 export type BuildInput = {
-  store: string; google: GoogleDay[]; copy: OrderCopy; shop: ShopItem[]; refunds: RefundLog[]; ranges: Ranges; perEur: number
+  google: GoogleDay[]; copy: OrderCopy; shop: ShopItem[]; ranges: Ranges; perEur: number
   cogsOf: (id: string, handle: string) => number | null // USAdrop's price per item in store currency, null = not quoted
   be: (cogsRatio: number) => number | null // the dashboard's own break-even formula with this store's fees
 }
@@ -100,7 +98,7 @@ export function buildRows(x: BuildInput): PerfRow[] {
   for (const s of x.shop) idByTitle.set(norm(s.title), idByTitle.has(norm(s.title)) ? null : s.id) // two with one name: no guess
   const keyOf = (id: string | null, title: string) => id || idByTitle.get(norm(title)) || `t:${title.trim()}`
   const win = windows(x.google, x.copy, x.ranges, x.perEur, (g) => g.productId, (p) => keyOf(x.copy.products[p][1] || null, x.copy.products[p][0]))
-  const refunds = refundsBy(x.refunds, x.store, keyOf)
+  const refunds = refundsOf(x.copy, x.ranges.p, keyOf)
   const names = new Map<string, string>()
   for (const [title, id] of x.copy.products) names.set(keyOf(id || null, title), title)
   const seen = new Map<string, { countries: Set<string>; conversions: number }>()
@@ -162,7 +160,7 @@ export const COLS: Col[] = [
   { key: "cost", label: "Cost", title: "Google Ads spend in the period", kind: "money", get: (r) => r.p.cost },
   { key: "cv", label: "CV", title: "Conversion value: Shopify sales in the period, after discounts, before refunds", kind: "money", get: (r) => r.p.sales },
   { key: "qty", label: "Qty.", title: "Items sold on Shopify in the period", kind: "int", get: (r) => r.p.units },
-  { key: "refunds", label: "Refunds", title: "Refunded in the period. Not taken off ROAS", kind: "money", get: (r) => r.refunds },
+  { key: "refunds", label: "Refunds", title: "Money really refunded in Shopify, on the day of the order. Not taken off ROAS. A cancelled order is in neither sales nor refunds", kind: "money", get: (r) => r.refunds },
   { key: "clicks", label: "Clicks", title: "Google clicks in the period", kind: "int", get: (r) => r.p.clicks },
   { key: "ctr", label: "CTR", title: "Clicks ÷ views", kind: "pct", get: (r) => { const c = div(r.p.clicks, r.p.views); return c == null ? null : c * 100 } },
   { key: "cpc", label: "CPC", title: "Cost ÷ clicks", kind: "money", get: (r) => div(r.p.cost, r.p.clicks) },

@@ -896,7 +896,7 @@ export async function PATCH(req: NextRequest) {
     // Straight after the draft: the competitor's size chart (our sizes, cm) and the right collections. Neither can fail the draft.
     const [chart, cols, photos] = await Promise.all([
       j.source_url ? addSizeChart(j.store, created.id, j.source_url) : Promise.resolve("no size chart: no source link"),
-      addToCollections(j.store, created.id, { title: j.after.title, productType: j.before.productType, tags: j.before.tags }),
+      addToCollections(j.store, created.id, { title: j.after.title, productType: j.before.productType, tags: j.before.tags }).then((r) => r.text),
       checkPhotos(j.store, created.id),
     ])
     return update({ notes: `${priceNote} · ${photos} · ${chart} · ${cols}` })
