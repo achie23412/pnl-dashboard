@@ -4,7 +4,8 @@ import { unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { daysAgo } from "@/lib/product-complaints"
-import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
+import { fetchLatestEurRatesStrict, STORE_CURRENCY } from "@/lib/currency"
+import { loadRulePrices } from "@/lib/rule-prices"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError, clearMerchantData,
@@ -63,13 +64,14 @@ interface PriceRow {
 }
 
 // Google's lower-price suggestions with the COG% each new price would reach.
-// COGS (USD) comes from the 90-day product catalog and is converted to the price's currency.
+// COGS (USD) comes from the 90-day product catalog and is converted to the price's currency. USAdrop's quote goes over it,
+// as on Product Actions: on the billed price a lower price passed here that Product Actions had to raise again (31 Dec 2026).
 async function buildPriceRows(settings: GmcSettings[], origin: string, cookie: string): Promise<{ rows: PriceRow[]; error: string | null }> {
   // Google refreshes these once a day (synced once a day per store): kept 10 minutes in memory
   const insights = await memo("gmc-price-insights", 600_000, () => selectAll("gmc_price_insights", (q) => q.order("store")))
   if (!insights.length) return { rows: [], error: null }
-  let error: string | null = null
-  const cogs: Record<string, { usd: number; source: string }> = {}
+  const errors: string[] = []
+  let cogs: Record<string, { usd: number; source: string }> = {}
   try {
     const r = await fetch(`${origin}/api/product-catalog?store=all&from=${daysAgo(89)}&to=${daysAgo(0)}`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(40000) })
     const j = await r.json()
@@ -79,10 +81,19 @@ async function buildPriceRows(settings: GmcSettings[], origin: string, cookie: s
       for (const id of p.product_ids || []) cogs[`${p.store}|${id}`] = { usd: p.cogs_usd, source: p.cogs_source }
     }
   } catch (e) {
-    error = `COGS couldn't be loaded: ${e instanceof Error ? e.message : String(e)}`
+    errors.push(`COGS couldn't be loaded: ${e instanceof Error ? e.message : String(e)}`)
   }
-  const rates = await fetchLatestEurRates()
-  const usdTo: Record<string, number> = { USD: 1, EUR: 1 / rates.USD, GBP: rates.GBP / rates.USD, AUD: rates.AUD / rates.USD }
+  const rule = await loadRulePrices(true)
+  // Not read = no cost is sure, so no price is "OK to apply"
+  if (rule.error) { cogs = {}; errors.push(`USAdrop's prices couldn't be read, so no suggestion can be checked: ${rule.error}`) }
+  else for (const r of rule.rows) if (r.price_usd > 0) cogs[`${r.store}|${r.product_id}`] = { usd: r.price_usd, source: "usadrop" }
+  const usdTo: Record<string, number> = { USD: 1 }
+  try {
+    const rates = await fetchLatestEurRatesStrict()
+    Object.assign(usdTo, { EUR: 1 / rates.USD, GBP: rates.GBP / rates.USD, AUD: rates.AUD / rates.USD })
+  } catch (e) {
+    errors.push(`${e instanceof Error ? e.message : String(e)}: only the US dollar prices can be checked`)
+  }
   const rows: PriceRow[] = insights.map((x) => {
     const s = settings.find((y) => y.store === x.store)
     const cur = x.currency || STORE_CURRENCY[x.store] || "EUR"
@@ -100,7 +111,7 @@ async function buildPriceRows(settings: GmcSettings[], origin: string, cookie: s
       status: pctNew == null ? "no_cogs" : pctNew <= max ? "ok" : "blocked",
     }
   })
-  return { rows, error }
+  return { rows, error: errors.join(" · ") || null }
 }
 
 export async function GET(req: NextRequest) {
@@ -268,8 +279,9 @@ export async function POST(req: NextRequest) {
     if (b.action === "price") {
       const items: { store: string; offer_id: string }[] = Array.isArray(b.items) ? b.items.slice(0, 200) : []
       const settings = await getSettings()
-      const { rows } = await buildPriceRows(settings, req.nextUrl.origin, req.headers.get("cookie") || "")
+      const { rows, error: unread } = await buildPriceRows(settings, req.nextUrl.origin, req.headers.get("cookie") || "")
       const allowed = items.map((it) => rows.find((r) => r.store === it.store && r.offer_id === it.offer_id)).filter((r): r is PriceRow => !!r && r.status === "ok" && !!r.product_id && !!r.variant_id)
+      if (!allowed.length && unread) return NextResponse.json({ error: `Nothing changed. ${unread}` }, { status: 502 })
       // The owner's price rules (audit, 20 Dec 2026): Google's raw price goes to the nearest …4.95/…9.95, rounded up only
       // when COGS would go over 32% (or the store's lower max); then setPrice puts it on every variant with one aligned
       // compare-at (max 70% off). A row that can't meet that is refused with the reason.

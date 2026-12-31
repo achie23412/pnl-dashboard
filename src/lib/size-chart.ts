@@ -357,6 +357,57 @@ export async function relabelChart(store: string, gid: string, dry = false, size
   return out
 }
 
+// The chart a product shows now: the supplier's when that is filled, else Helen Downey's metafield, else the size_chart
+// metaobject with its handle. null = none. Throws when this store's charts can't be seen: "none" isn't sure then.
+async function shownChart(store: string, gid: string): Promise<{ chart: Chart; advice?: string; supplier: boolean } | null> {
+  const d = await gql(store, `query($id: ID!, $t: String!) { metaobjectDefinitionByType(type: $t) { id } product(id: $id) { handle
+      hd: metafield(namespace: "custom", key: "hd_size_chart") { value }
+      sup: metafield(namespace: "${SUPPLIER_FIELD.namespace}", key: "${SUPPLIER_FIELD.key}") { value } } }`, { id: gid, t: chartType(store) })
+  const p = d.product
+  if (!p) throw new Error("product not found")
+  const saved = p.sup?.value || (useMetafield(store) ? p.hd?.value : null)
+  if (saved) {
+    const j = JSON.parse(saved) as { unit?: Chart["unit"]; columns: string[]; rows: { size: string; values: string[] }[] }
+    return { chart: { unit: j.unit || "cm", columns: j.columns, rows: j.rows.map((r) => [r.size, ...r.values]) }, supplier: !!p.sup?.value }
+  }
+  if (useMetafield(store)) return null
+  const mo = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { fields { key value } } }`, { h: { type: chartType(store), handle: p.handle } })
+  if (!mo.metaobjectByHandle) {
+    if (!d.metaobjectDefinitionByType?.id) throw new Error("the dashboard can't see this store's size charts")
+    return null
+  }
+  const f = new Map((mo.metaobjectByHandle.fields as { key: string; value: string | null }[]).map((x) => [x.key, x.value]))
+  const rows = (f.get("rows") || "").split("\n").filter((l) => l.trim()).map((l) => l.split("|"))
+  if (!rows.length) return null
+  // The note under the table is rich text: its words
+  const words = (n: { value?: string; children?: unknown[] }): string => n.value || (n.children || []).map((c) => words(c as typeof n)).join(" ")
+  let advice = f.get("advice") || ""
+  try { advice = words(JSON.parse(advice || "{}")).trim() } catch { /* plain text already */ }
+  return { chart: { unit: (f.get("unit") as Chart["unit"]) || "cm", columns: JSON.parse(f.get("columns") || "[]"), rows }, supplier: false, ...(advice ? { advice } : {}) }
+}
+
+// A bestseller copy shows the original's size chart (31 Dec 2026: copies went live without one). maps = the size renames
+// the copy got, in order, so every row stays with the size it was measured for; sizes = the copy's size names after them.
+// null = the chart is on the copy, else what is wrong with it, for the owner. Never throws.
+export async function copyChart(store: string, from: string, to: { gid: string; handle: string; title: string }, maps: Record<string, string>[], sizes: string[]): Promise<string | null> {
+  try {
+    const now = await shownChart(store, from)
+    if (!now) return "no size chart: the original shows none"
+    const bare = (s: string) => s.replace(/\s*\([^)]*\)$/, "")
+    // A letter keeps the size number the chart gives it: "XXL (UK 18/20)" → "2XL (UK 18/20)"
+    const label = (s: string) => maps.reduce((x, m) => { const n = renamedRow(x, m); return n == null ? x : letterSize(n) && bare(x) !== x ? `${n}${x.slice(bare(x).length)}` : n }, s)
+    const chart = { ...now.chart, rows: now.chart.rows.map((r) => [label(r[0]), ...r.slice(1)]) }
+    if (now.supplier) await writeSupplierChart(store, to.gid, to.handle, to.title, chart)
+    else await writeChart(store, to.gid, to.handle, to.title, chart, now.advice)
+    const back = await shownChart(store, to.gid)
+    if (back?.chart.rows.length !== chart.rows.length) return "size chart written, but Shopify doesn't show it on the copy: check it"
+    const odd = maps.some((m) => Object.keys(m).length) ? chart.rows.map((r) => r[0]).filter((s) => !sizes.includes(s) && !sizes.includes(bare(s)) && !sameSize(store, bare(s), sizes)) : []
+    return odd.length ? `size chart copied, but its row${odd.length === 1 ? "" : "s"} ${odd.join(", ")} match${odd.length === 1 ? "es" : ""} no size of the copy: check it` : null
+  } catch (e) {
+    return `no size chart copied: ${e instanceof Error ? e.message : String(e)}`.slice(0, 220)
+  }
+}
+
 // The product's URL changes (USAdrop Issues, 23 Dec 2026): the theme finds the size_chart metaobject by the product's URL,
 // so the chart gets the new one too. name = the product's title before and after (the chart carries it in Shopify admin).
 // "stays" = the product keeps its chart without this: it has none, or it sits on the product itself (metafields).

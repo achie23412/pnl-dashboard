@@ -100,6 +100,24 @@ export function stepAsked(steps: number[], current: number, asked: number | null
   return next == null || same(next) ? "go" : "changed" // no next step: applyLadderStep says it's at its target
 }
 
+// Lumé sells in 6 other countries at fixed prices of their own (Shopify, Markets > Catalogs). A price change from the
+// dashboard only reaches the US dollar price, so its result says that, and the 07:45 run makes no Lumé steps: the owner
+// decides how much each country moves (31 Dec 2026).
+export const US_ONLY = "US dollar price only, the 6 country prices are unchanged"
+export const usPriceOnly = (store: string) => store === "LUMEGLASSES"
+
+// A store without the hourly check for changes made in Shopify itself (Lumé): the live prices against the price the ladder
+// is on. Changed by hand since, a step would lower the price or count one that didn't happen (31 Dec 2026). Returns the
+// changed price, null = fine. Before the first step the start is the average price it sold at, which needn't be the live
+// one: then only a live price that is already at or past the next step stops it.
+export function movedPrice(steps: number[], current: number, live: number[]): number | null {
+  const at = steps[current], next = steps[current + 1]
+  const fine = (p: number) => Math.abs(p - at) < 0.005 || (current === 0 && Math.abs(p - next) >= 0.005 && p < next === at < next)
+  const off = live.find((p) => !fine(p))
+  return off === undefined ? null : off
+}
+export const movedText = (price: number) => `Price was changed in Shopify to ${price.toFixed(2)}: check this ladder`
+
 // The USAdrop price a ladder steps on: by the live product's id, else by its title (norm = compare-at's normTitle)
 type Quote = { store: string; product_id: string; title: string | null; price_usd: number }
 export function ladderQuote<Q extends Quote>(rows: Q[], store: string, productId: string | null | undefined, name: string, norm: (t: string) => string): Q | undefined {

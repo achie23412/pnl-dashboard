@@ -13,7 +13,7 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "refresh", label: "Data refresh", when: "every hour", href: "/", maxGapH: 2.5, todo: false }, // own to-do (refresh_log)
   { key: "warm", label: "Pre-load slow pages", when: "every hour", href: "/product-actions", maxGapH: 2.5, todo: true },
   { key: "gmc-sync", label: "GMC approvals", when: "every hour", href: "/gmc-health", maxGapH: 2.5, todo: true },
-  { key: "gmc", label: "GMC run + approved feed changes", when: "07:40", href: "/gmc-health", maxGapH: 26, todo: true },
+  { key: "gmc", label: "GMC run + approved feed changes", when: "07:55", href: "/gmc-health", maxGapH: 26, todo: true },
   { key: "opportunities", label: "Competitor scan + Product Ideas", when: "06:30", href: "/opportunities", maxGapH: 26, todo: true },
   { key: "drafting-products", label: "Drafting list", when: "07:15", href: "/drafting-system", maxGapH: 26, todo: true },
   { key: "price-advance", label: "Price Ladder steps", when: "07:45", href: "/price-ladder", maxGapH: 26, todo: true },

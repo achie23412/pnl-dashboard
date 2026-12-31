@@ -44,6 +44,7 @@ interface Ladder {
   cogs_estimated: boolean
   can_advance: boolean
   advance_reason: string
+  by_hand?: string // why its steps never go by themselves (Lumé)
 }
 
 interface Summary {
@@ -175,7 +176,7 @@ export default function PriceLadderPage() {
     // Moving to the next price: two confirmations; Google stores also show today's 15% feed counter
     if (action === "advance" && l) {
       const sign = CURRENCY_SIGN[STORE_CURRENCY[l.store] || "EUR"] || ""
-      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}. This changes the price in Shopify now.${l.compare_at_note ? `\n\nCompare-at: ${l.compare_at_note}` : ""}`))) return
+      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}. This changes the price in Shopify now.${l.by_hand ? ` ${l.by_hand}.` : ""}${l.compare_at_note ? `\n\nCompare-at: ${l.compare_at_note}` : ""}`))) return
     }
     setActing(ladderId)
     try {
@@ -342,7 +343,7 @@ export default function PriceLadderPage() {
       {/* How it works: folded (owner, 17 Dec 2026: "to many text") */}
       {!loading && ladders.length > 0 && (
         <More className="mb-3">
-          <div>Steps go to Shopify by themselves, but only after 7 days on a price and only if orders held. Pause or Cancel a ladder to stop it.</div>
+          <div>Steps go to Shopify by themselves, but only after 7 days on a price and only if orders held. Pause or Cancel a ladder to stop it. Lumé&apos;s steps never go by themselves: they change the US dollar price only, not the 6 country prices.</div>
           <div>1. Create a ladder: start price → target price.</div>
           <div>2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency).</div>
           <div>3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price.</div>

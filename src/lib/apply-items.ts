@@ -117,7 +117,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const { product: now } = await shopify<{ product: { variants: { price: string }[] } }>(it.store, `products/${ids0[0]}.json?fields=id,variants`)
       const live = Math.min(...(now.variants || []).map((v) => Number(v.price)).filter((x) => x > 0))
       if (Number.isFinite(live) && !copyAddsMargin(Number(it.new_price), live)) return { id: it.id, ok: false, status: "failed", msg: `Not copied: the original is at ${live.toFixed(2)} now, so a copy at ${Number(it.new_price).toFixed(2)} adds nothing. Reload Product Actions.` }
-      const room = await feedRoom(it.store, ids0[0], "publish", "target")
+      // The copy is a new product, so it always needs a free place in the 15%. Asked with the original's id, an original
+      // that already changed today let the copy through on a full day (31 Dec 2026)
+      const room = await feedRoom(it.store, `copy:${ids0[0]}`, "publish", "target")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
     const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
@@ -485,7 +487,17 @@ async function removeSizes(it: ApplyItem, pid: string, google: boolean): Promise
 // One size format per store (owner, 15 Dec 2026): renames the size option's values (e.g. XXL → 2XL, "8/10 (S)" → S),
 // puts them in the standard order (S, M, L, XL, 2XL…) and relabels the size chart rows ("S (UK 8/10)"). Variant IDs
 // stay the same, so Google keeps each offer and its history; the size Google sees changes: 1 feed change.
+// The new names are live before the order and the read-back: when one of those fails, the change still counts toward the
+// 15% (31 Dec 2026: it was only logged at the very end, so a full day could go over the limit unseen).
 async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise<ApplyResult> {
+  const live: { count?: () => Promise<void> } = {}
+  try {
+    const r = await renameSizesIn(it, pid, google, live)
+    if (!r.ok) await live.count?.()
+    return r
+  } catch (e) { await live.count?.(); throw e }
+}
+async function renameSizesIn(it: ApplyItem, pid: string, google: boolean, live: { count?: () => Promise<void> }): Promise<ApplyResult> {
   const fail = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
   const map = it.size_map || {}
   const gid = `gid://shopify/Product/${pid}`
@@ -507,6 +519,9 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   const upd = opt.optionValues.filter((v) => map[v.name] && map[v.name] !== v.name).map((v) => ({ id: v.id, name: map[v.name] }))
   const order = sortSizes(names)
   let reorderSaid = ""
+  const from = opt.optionValues.map((v) => v.name)
+  const count = (sizes: string[]) => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: from.join(", "), new_value: sizes.join(", "), reason: it.rule === RIGHT_NUMBER ? "Size labels: the right size numbers for this store's country" : "Size labels to the store's one size format" }, BY)
+  const sizesNow = async () => (await read()).find((o) => o.id === opt.id)?.optionValues.map((v) => v.name) || []
   const reorder = order.some((n, i) => n !== names[i])
   if (upd.length || reorder) {
     if (google) {
@@ -534,6 +549,8 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
         if (err.length) for (const v of moved.reverse()) await send([{ id: v.id, name: opt.optionValues.find((x) => x.id === v.id)!.name }])
       }
       if (err.length) return fail(`Shopify: ${err.map((e) => e.message).join("; ")}`)
+      // With the sizes in the order Shopify has them now: the hourly back-check compares them in that order
+      if (google) live.count = async () => { const now = await sizesNow().catch(() => [] as string[]); await count(now.length ? now : names) }
     }
     if (reorder) {
       const ids = order.map((n) => opt.optionValues[names.indexOf(n)].id)
@@ -567,7 +584,7 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
     }
   }
   // Read back from the live store before calling it done
-  const now = (await read()).find((o) => o.id === opt.id)?.optionValues.map((v) => v.name) || []
+  const now = await sizesNow()
   if (now.join("|") !== order.join("|")) return fail(`Read-back: sizes are ${now.join(", ")}, expected ${order.join(", ")}${reorderSaid ? ` · reorder: ${reorderSaid}` : ""}`)
   let chart = ""
   try {
@@ -576,8 +593,8 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   } catch (e) {
     chart = `; size chart NOT relabelled: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
-  const from = opt.optionValues.map((v) => v.name)
-  if (google && (upd.length || reorder)) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: from.join(", "), new_value: now.join(", "), reason: it.rule === RIGHT_NUMBER ? "Size labels: the right size numbers for this store's country" : "Size labels to the store's one size format" }, BY)
+  live.count = undefined // counted here, once
+  if (google && (upd.length || reorder)) await count(now)
   // A chart that still has the old numbers would point to the wrong size: never shown as done
   if (moves && chart.includes("NOT relabelled")) return fail(`Sizes ${from.join(", ")} → ${now.join(", ")}${chart}: change the chart by hand`)
   return { id: it.id, ok: true, status: "applied", msg: (upd.length || reorder ? `Sizes ${from.join(", ")} → ${now.join(", ")}` : "Sizes already in the store's format") + chart }

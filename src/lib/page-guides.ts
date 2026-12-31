@@ -862,6 +862,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "A ladder starts by itself when you approve a big raise (more than 10%) in Product Actions: step 1 goes to Shopify and the ladder is made. Each next step then goes to Shopify by itself after 7 days, if orders dropped less than 15%.",
+      "Lumé's steps never go by themselves: click Next step. They change the US dollar price only; the 6 country prices stay as they are (Shopify, Markets, Catalogs).",
       "Watch Orders/day: if a product stops selling after a step, Pause the ladder (coach Kevin: wait and see what momentum does, not too fast).",
       "Orders/day is counted over the days on this step, compared with the step before (for information).",
       "The morning run goes before anything else that day, so ladder steps take their feed room first. Automatic steps stay within the 15% target, never up to the 20% maximum.",

@@ -5,6 +5,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { shopify, shopifyGql, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
 import { followCompareAt, cappedCompareAt, alignedCompareAt } from "@/lib/sale-cap"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
+import { movedPrice, movedText, usPriceOnly, US_ONLY } from "@/lib/price-ladder-check"
 import { selectAll } from "@/lib/opportunity-db"
 import { allIds, samePrices } from "@/lib/product-match"
 import { idsByName } from "@/lib/product-match-server"
@@ -93,7 +94,7 @@ export async function setPrice(store: string, pid: string, _oldPrice: number, ne
     }
     if (wrong) throw new Error(`Only partly changed in Shopify: ${wrong} variant${wrong === 1 ? "" : "s"} not at ${newPrice.toFixed(2)} yet. Apply it again.`)
   }
-  return `${moved ? ` · compare-at moved with the price on ${moved} variant${moved === 1 ? "" : "s"} (same % off)` : ""}${capped ? `, ${capped} held at max 70% off` : ""}`
+  return `${moved ? ` · compare-at moved with the price on ${moved} variant${moved === 1 ? "" : "s"} (same % off)` : ""}${capped ? `, ${capped} held at max 70% off` : ""}${usPriceOnly(store) ? ` · ${US_ONLY}` : ""}`
 }
 
 // product_id: the live product syncGoogleLadders found for it, so the step goes to the product it was worked out on
@@ -134,6 +135,13 @@ export async function applyLadderStep(ladder: Ladder, by: string, cap: "target" 
   if (isGoogleStore(ladder.store)) {
     const room = await feedRoom(ladder.store, ids[0], "price", cap)
     if (!room.ok) return { ok: false, msg: room.error }
+  } else {
+    // Google ladders are aimed from the live price each time (syncGoogleLadders); nothing did that for the other stores
+    const { product } = await shopify<{ product?: { variants?: { price: string }[] } }>(ladder.store, `products/${ids[0]}.json?fields=id,variants`)
+    const live = (product?.variants || []).map((v) => Number(v.price)).filter((p) => p > 0)
+    if (!live.length) return { ok: false, msg: "No step made: the live price couldn't be read in Shopify" }
+    const moved = movedPrice(steps, cur, live)
+    if (moved != null) return { ok: false, msg: movedText(moved) }
   }
   const log = () => logFeedChange({ store: ladder.store, product_id: ids[0], title: ladder.product_name, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: "Price Ladder: next step" }, by)
   const extra = await setPriceLogged(ladder.store, ids[0], oldP, newP, log)

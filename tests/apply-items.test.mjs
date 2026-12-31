@@ -121,3 +121,46 @@ test("Back live and a copy going live: the price is checked while it is a draft;
     assert.match(bad.msg, /Not put live: USAdrop's price couldn't be read/)
   }
 })
+
+// 31 Dec 2026: asked with the original's id, an original that already changed today let its copy through on a full day
+test("a bestseller copy needs its own free place in the day's 15%, also when the original already changed today", async () => {
+  const changed = { 11: 1 } // the only place of today went to the original
+  app.feedRoom = async (_s, id, kind, cap) => (changed[id] || Object.keys(changed).length < 1 ? { ok: true } : { ok: false, error: `feed target is used (${kind}, ${cap})` })
+  const r = await apply({ kind: "duplicate", new_price: 79.95 })
+  assert.deepEqual([r.ok, r.msg, did], [false, "feed target is used (publish, target)", []])
+})
+
+// A fake product whose sizes can be renamed and put in order. fail: which call goes wrong after the rename
+const sizesInShopify = (names, fail) => {
+  let sizes = names.map((name, i) => ({ id: `v${i}`, name }))
+  app.gql = async (_s, q, v) => {
+    if (q.includes("productOptionUpdate")) {
+      sizes = sizes.map((x) => ({ ...x, name: v.v.find((u) => u.id === x.id)?.name || x.name })); did.push("renamed")
+      return { productOptionUpdate: { userErrors: [] } }
+    }
+    if (q.includes("productOptionsReorder")) {
+      if (fail === "order") return { productOptionsReorder: { userErrors: [{ message: "try later" }], product: null } }
+      if (fail === "throws") throw new Error("Shopify 503")
+      if (fail !== "read-back") sizes = v.o[0].values.map((x) => sizes.find((s) => s.name === x.name))
+      return { productOptionsReorder: { userErrors: [], product: null } }
+    }
+    if (q.includes("variants(")) return { product: { variants: { nodes: [] } } }
+    return { product: { options: [{ id: "o1", name: "Size", optionValues: sizes }] } }
+  }
+}
+test("renamed sizes count toward the 15% once, also when the order or the read-back fails after it", async () => {
+  const rename = { kind: "sizes", size_map: { XXL: "2XL" } }
+  const run = async (fail, names = ["XXL", "M", "S"], item = rename) => {
+    const logged = []
+    app.relabelChart = async () => []
+    app.logFeedChange = async (c) => { logged.push(`${c.kind}: ${c.old_value} → ${c.new_value}`) }
+    sizesInShopify(names, fail)
+    const r = await apply(item).catch((e) => ({ ok: false, msg: `threw ${e.message}` }))
+    return [r.ok, logged]
+  }
+  assert.deepEqual(await run(""), [true, ["title: XXL, M, S → S, M, 2XL"]])
+  // The new names are live, in Shopify's own order: that is what is counted (and what the back-check compares)
+  for (const fail of ["order", "throws", "read-back"]) assert.deepEqual(await run(fail), [false, ["title: XXL, M, S → 2XL, M, S"]], fail)
+  // Only the order was wrong and that failed: nothing changed, nothing counted
+  assert.deepEqual(await run("order", ["M", "S"]), [false, []])
+})

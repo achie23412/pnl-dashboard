@@ -7,7 +7,7 @@ import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan } from "@/lib/compare-at"
 import { storeUnits } from "@/lib/store-sales-server"
-import { checkLadder, clockStart, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
+import { checkLadder, clockStart, daysOnStep, movedPrice, movedText, usPriceOnly, US_ONLY, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 import { outsidePriceChanges } from "@/lib/product-apply"
 import { isGoogleStore } from "@/lib/gmc-health"
 import { selectAll } from "@/lib/opportunity-db"
@@ -193,6 +193,10 @@ export async function GET(req: NextRequest) {
       const ruleCogs = rulePct && hit?.price ? (rulePct / 100) * hit.price : null
       const pctOf = (price: number) => Math.round((ruleCogs! / price) * 1000) / 10
 
+      // Its price was changed in Shopify itself: no step until someone looked, the same rule as applyLadderStep (31 Dec 2026)
+      const moved = ladder.status === "active" && !isLast && !isGoogleStore(ladder.store) && hit?.price ? movedPrice(steps, currentStep, [hit.price]) : null
+      const byHand = usPriceOnly(ladder.store)
+
       const maxDrop = (ladder.max_drop_pct as number) || 15
       let canAdvance = false
       let advanceReason = ""
@@ -205,16 +209,18 @@ export async function GET(req: NextRequest) {
         advanceReason = `Held: ${googleNotes.get(ladder.id)?.hold}`
       } else if (isLast) {
         advanceReason = "Already at target price"
+      } else if (moved != null) {
+        advanceReason = `Held: ${movedText(moved)} (the ladder is on ${currentPrice.toFixed(2)}). Cancel it, or put that price back`
       } else if (currentStep === 0) {
         canAdvance = true
-        advanceReason = "No price change yet. Ready for the first step"
+        advanceReason = `No price change yet. Ready for the first step${byHand ? ` (${US_ONLY})` : ""}`
       } else if (stepDays < LADDER_MIN_DAYS) {
         // Coach Kevin (10 Dec 2026): "afwachten, niet te snel": wait and see what momentum does before the next step
         const left = LADDER_MIN_DAYS - stepDays
-        advanceReason = `Wait: ${left} more day${left === 1 ? "" : "s"} on this price (Kevin: wait, not too fast). Then the orders are checked and, if they held, the next step goes to Shopify by itself`
+        advanceReason = `Wait: ${left} more day${left === 1 ? "" : "s"} on this price (Kevin: wait, not too fast). Then the orders are checked and, if they held, ${byHand ? `you can make the next step (${US_ONLY}, so it doesn't go by itself)` : "the next step goes to Shopify by itself"}`
       } else if (check) {
         canAdvance = check.status === "ready"
-        advanceReason = check.status === "ready" ? `${check.reason}. Goes to Shopify by itself in the next morning run (07:45), within the 15% feed target` : `${check.reason}. Stays on this price; checked again each morning`
+        advanceReason = check.status === "ready" && byHand ? `${check.reason.replace(/\.$/, "")}. It doesn't go by itself: ${US_ONLY}. Next step changes the US price` : check.status === "ready" ? `${check.reason}. Goes to Shopify by itself in the next morning run (07:45), within the 15% feed target` : `${check.reason}. Stays on this price; checked again each morning`
       } else {
         advanceReason = "Wait: the orders check could not run. It runs again tomorrow morning"
       }
@@ -241,10 +247,11 @@ export async function GET(req: NextRequest) {
         max_drop_pct: maxDrop,
         can_advance: canAdvance,
         advance_reason: advanceReason,
+        ...(byHand ? { by_hand: US_ONLY } : {}), // never in the morning run
         // Orders were read and dropped too much: it doesn't go by itself, so it's a fix on Product Actions (owner, 24 Dec 2026)
-        orders_dropped: ladder.status === "active" && !isLast && !googleNotes?.get(ladder.id)?.hold && check?.status === "wait" && check.change_pct != null,
+        orders_dropped: ladder.status === "active" && !isLast && moved == null && !googleNotes?.get(ladder.id)?.hold && check?.status === "wait" && check.change_pct != null,
         // Under 7 days on this price: the morning run (07:45 Amsterdam) that checks the orders and makes the step
-        ready_at: ladder.status === "active" && !isLast && !unread && !googleNotes?.get(ladder.id)?.hold && currentStep >= 1 && stepDays < LADDER_MIN_DAYS
+        ready_at: ladder.status === "active" && !isLast && !unread && moved == null && !googleNotes?.get(ladder.id)?.hold && currentStep >= 1 && stepDays < LADDER_MIN_DAYS
           ? new Date(Date.parse(stepStart.slice(0, 10) + "T06:45:00Z") + (LADDER_MIN_DAYS + 1) * 86400000).toISOString() : null,
         ...(nextPrice && ladder.status === "active" ? (() => {
           const m = live.get(ladder.store as string)
