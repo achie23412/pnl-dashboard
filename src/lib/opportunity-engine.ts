@@ -417,35 +417,49 @@ export function clusterProducts(products: CompetitorProduct[]): Cluster[] {
   const clusters: Cluster[] = []
   // Word index: a product is only compared with clusters that share at least one word (any other cluster scores 0
   // and can never win). Same result as comparing with every cluster (same score, same tie-break: the earliest
-  // cluster with the highest score), but no longer grows with the square of the product count: 409k products after
-  // the full scan of 16 Dec 2026 made the old loop run past the 300 s limit.
+  // cluster with the highest score). 409k products after the full scan of 16 Dec 2026 made the old loop run past the
+  // 300 s limit.
+  // Common words ("midi", "vintage") still brought back most clusters, so the time kept growing with the square of the
+  // product count (31 Dec 2026). Two names with n and m words can only reach the threshold with `need` words in common.
+  // At most need - 1 of those can be missed by looking at all but the need - 1 commonest words of this product, so at
+  // least one is always found: a cluster that is skipped could never have been joined. Same groups, far fewer compared.
+  const T = SIMILARITY_THRESHOLD
   buckets.forEach((items) => {
     const local: Cluster[] = []
-    const index = new Map<string, number[]>() // word -> clusters (by position in local) whose signature has it
+    const index = new Map<string, number[]>() // "word|number of words" -> clusters (by position in local) whose signature has it
+    const times = new Map<string, number>() // how many of these products have the word
+    for (const it of items) for (const t of it.sig) times.set(t, (times.get(t) || 0) + 1)
     for (const it of items) {
-      const shared = new Map<number, number>()
-      for (const t of it.sig) {
-        const list = index.get(t)
-        if (list) for (const ci of list) shared.set(ci, (shared.get(ci) || 0) + 1)
-      }
+      const n = it.sig.length
+      const words = new Set(it.sig)
+      const rare = it.sig.slice().sort((a, b) => times.get(a)! - times.get(b)!)
+      const seen = new Set<number>()
       let best = -1
       let bestScore = 0
-      shared.forEach((inter, ci) => {
-        const s = inter / (it.sig.length + local[ci].sig.length - inter)
-        if (s > bestScore || (s === bestScore && s > 0 && ci < best)) {
-          bestScore = s
-          best = ci
+      for (let m = Math.ceil(n * T); m <= n / T; m++) {
+        const need = Math.ceil((T * (n + m)) / (1 + T) - 1e-9)
+        for (const t of rare.slice(0, n - need + 1)) for (const ci of index.get(`${t}|${m}`) || []) {
+          if (seen.has(ci)) continue
+          seen.add(ci)
+          let inter = 0
+          for (const w of local[ci].sig) if (words.has(w)) inter++
+          const s = inter / (n + m - inter)
+          if (s > bestScore || (s === bestScore && ci < best)) {
+            bestScore = s
+            best = ci
+          }
         }
-      })
+      }
       if (best >= 0 && bestScore >= SIMILARITY_THRESHOLD) {
         local[best].items.push(it)
       } else {
         const ci = local.length
         local.push({ items: [it], sig: it.sig, gender: it.gender, category: it.category })
-        for (const t of Array.from(new Set(it.sig))) {
-          const list = index.get(t)
+        for (const t of it.sig) {
+          const k = `${t}|${n}`
+          const list = index.get(k)
           if (list) list.push(ci)
-          else index.set(t, [ci])
+          else index.set(k, [ci])
         }
       }
     }
