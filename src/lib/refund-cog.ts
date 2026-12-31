@@ -4,21 +4,26 @@
 // one they can't stop, goes on that week's "Supplier credits" message (case-sources.ts syncCreditCases, every 2 hours) for
 // exactly what they billed: ShipGoods' live bills, matched on Shopify's own order id, or USAdrop's invoice. Already paid
 // back or never billed = nothing is asked. The rules and the words: refund-cancel-rules.ts.
+// Shopify only shows orders of the last 60 days. An older one is checked with Shopify's refunds as we saved them (savedPart).
 import { getServiceClient } from "@/lib/supabase"
-import { STOPPED_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { selectAll } from "@/lib/opportunity-db"
 import { readInvoiceOrders } from "@/lib/usadrop-invoices"
+import { IMPORTED_BY } from "@/lib/refund-rows"
 import { patchCase, type Case, type Supplier } from "@/lib/slack-cases"
 import { cancelKey } from "@/lib/supplier-cancels"
 import { loadCogStates, readOrders, shipgoodsBills, COG_KEY } from "@/lib/refund-cancel"
-import { billOf, cogAnswer, cogClaim, cogInfo, justAgreed, refundIsOld, refundPart, refundState, refundsToCheck, type CogBill, type CogInfo, type CogState, type RefundIn, type RefundPart } from "@/lib/refund-cancel-rules"
+import { billOf, billedLines, cogAnswer, cogClaim, cogInfo, justAgreed, refundIsOld, refundPart, refundState, refundsToCheck, savedPart, type CogBill, type CogInfo, type CogState, type RefundedOrder, type RefundIn, type RefundPart, type SavedLog } from "@/lib/refund-cancel-rules"
 
 const SINCE = "2026-10-01" // the first refund in the log is of 3 Oct 2026
 const DAY = 86400_000
+// "Not billed" from before this day was read from the order's UTC day, a day too late for a bill of the evening before
+// (#119958): looked at once more
+const BILL_DAY_FIXED = "2026-12-25"
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export type CogClaim = { supplier: Supplier; store: string; order: string; shopify_id: string; part: RefundPart; bill: CogBill; amount: number | null; on: string; from: string; bill_ids: string[]; own: Case | null }
-type LogRow = { id: number; store: string; shopify_order_id: string; amount: number; refund_date: string; approval_status: string | null }
+type LogRow = SavedLog & { id: number; store: string; shopify_order_id: string; refund_date: string; approval_status: string | null }
 
 const ownCases = async (db: ReturnType<typeof getServiceClient>) => {
   const rows = await selectAll<Case>(db, "slack_cases", "*", (q) => q.eq("kind", "change"), "id")
@@ -30,8 +35,8 @@ export async function cogClaims(listed: Set<string>): Promise<{ claims: CogClaim
   const db = getServiceClient()
   const errors: string[] = []
   const [shopRows, logRows, before, own] = await Promise.all([
-    selectAll<RefundIn>(db, "refunds", "id,store,order_id,amount,date", (q) => q.eq("source", "shopify").gte("date", SINCE), "id"),
-    selectAll<LogRow>(db, "cs_refunds", "id,store,shopify_order_id,amount,refund_date,approval_status", (q) => q.not("shopify_order_id", "is", null).gte("refund_date", SINCE), "id"),
+    selectAll<RefundIn & { reason: string | null }>(db, "refunds", "id,store,order_id,amount,date,reason", (q) => q.eq("source", "shopify").gte("date", SINCE), "id"),
+    selectAll<LogRow>(db, "cs_refunds", "id,store,shopify_order_id,amount,refund_date,approval_status,order_number,order_total,shopify_refunded,shopify_status,reason_note,logged_by,items", (q) => q.not("shopify_order_id", "is", null).gte("refund_date", SINCE), "id"),
     loadCogStates(), ownCases(db),
   ])
   // Shopify's refunds are saved since 26 Oct 2026; an older one is only in the refund log. Both are read in Shopify below
@@ -41,8 +46,8 @@ export async function cogClaims(listed: Set<string>): Promise<{ claims: CogClaim
   const dates = new Map<string, string>() // the newest refund of each order
   for (const r of rows) { const k = `${r.store}|${r.order_id}`; if (r.date > (dates.get(k) || "")) dates.set(k, r.date) }
   // Settled = not read again, unless another refund was added. Not billed 30 days after the refund = it never will be
-  const settled = (k: string, x: CogState) => x.s === "kept" || x.s === "back" || x.s === "refused" || listed.has(cancelKey(k.split("|")[0], x.order))
-    || (x.s === "unbilled" && !!x.billed) || (x.s === "unbilled" && Date.now() - Date.parse(dates.get(k) || x.at) > 30 * DAY)
+  const settled = (k: string, x: CogState) => x.s === "kept" || x.s === "back" || x.s === "refused" || x.s === "old" || listed.has(cancelKey(k.split("|")[0], x.order))
+    || (x.s === "unbilled" && !!x.billed) || (x.s === "unbilled" && x.at >= BILL_DAY_FIXED && Date.now() - Date.parse(dates.get(k) || x.at) > 30 * DAY)
   const todo = refundsToCheck(rows, Object.fromEntries(Object.entries(before).filter(([k, x]) => settled(k, x)).map(([k, x]) => [k, x.sig])))
   const next: Record<string, CogState> = Object.fromEntries(Object.entries(before).filter(([k]) => dates.has(k)))
   const claims: CogClaim[] = []
@@ -52,25 +57,47 @@ export async function cogClaims(listed: Set<string>): Promise<{ claims: CogClaim
   if (todo.length) {
     const shop = await readOrders(todo)
     for (const s of shop.unread) { unread.add(s); errors.push(`${s}: Shopify didn't answer, its refunds are checked next run`) }
-    const parts = shop.orders.map(({ store, o }) => ({ store, o, part: refundPart(o) }))
-    const first = parts.filter((x) => x.part).map((x) => x.o.createdAt || SINCE).sort()[0]
+    // Asked, but not in the answer = Shopify doesn't show it anymore. A refund of the last days is never one of those
+    const shown = new Set(shop.orders.map(({ store, o }) => `${store}|${o.legacyResourceId}`))
+    const gone = todo.filter((t) => !shown.has(t.key) && !shop.unread.includes(t.store) && SHOPIFY_STORES[t.store] && /^\d+$/.test(t.order_id) && (before[t.key] || refundIsOld(dates.get(t.key)!)))
+    const logOf = (k: string) => logRows.filter((r) => r.approval_status !== "rejected" && `${r.store}|${r.shopify_order_id}` === k)
+    const parts: { store: string; id: string; name: string; o?: RefundedOrder; part?: RefundPart | null }[] = [
+      ...shop.orders.map(({ store, o }) => ({ store, id: String(o.legacyResourceId), name: o.name, o, part: refundPart(o) })),
+      ...gone.map((t) => ({ store: t.store, id: t.order_id, name: before[t.key]?.order || logOf(t.key).find((r) => r.order_number)?.order_number || "" })),
+    ]
+    // When an old order was placed isn't known anymore: its bill is from the 60 days before the refund
+    const first = [...parts.filter((x) => x.o && x.part).map((x) => x.o!.createdAt || SINCE), ...gone.map((t) => new Date(Date.parse(dates.get(t.key)!) - 60 * DAY).toISOString())].sort()[0]
     // A list that can't be read = no answer this run, never "not billed"
     const [bills, invoices] = !first ? [null, null] : await Promise.all([
       shipgoodsBills(first).catch((e) => { errors.push(`ShipGoods bills of refunded orders: ${errText(e)}`); return null }),
       readInvoiceOrders().then((r) => r.orders).catch((e) => { errors.push(`USAdrop invoices of refunded orders: ${errText(e)}`); return null }),
     ])
     const sigs = new Map(todo.map((t) => [t.key, t.sig]))
-    for (const { store, o, part } of parts) {
-      const k = `${store}|${o.legacyResourceId}`, id = cancelKey(store, o.name)
-      const save = (s: CogState["s"], x: Partial<CogState> = {}) => { next[k] = { sig: sigs.get(k)!, order: o.name, s, ...(part ? { full: part.full } : {}), ...x, at: new Date().toISOString() } }
-      if (!part) { save("kept"); continue }
+    for (const { store, id: shopifyId, name, o, part: read } of parts) {
+      const k = `${store}|${shopifyId}`, id = cancelKey(store, name), was = o ? undefined : before[k]
+      let part = read
+      const save = (s: CogState["s"], x: Partial<CogState> = {}) => { next[k] = { sig: sigs.get(k)!, order: name, s, ...(part ? { full: part.full } : {}), ...x, at: new Date().toISOString() } }
+      if (o && !part) { save("kept"); continue }
       if (!bills || !invoices) { unread.add(store); continue }
       // Whoever billed it is asked: an order from the days of the switch can be on the old supplier's bill
-      const sg = bills.get(String(o.legacyResourceId))
+      const sg = bills.get(shopifyId)
       const inv = sg ? undefined : invoices.find((x) => cancelKey(x.store, x.order_key) === id && x.billed_usd > 0)
       const bill = sg ? billOf(sg) : inv ? { billed: inv.billed_usd, back: 0, lines: (inv.lines || []).map((l) => ({ title: l.title, qty: l.qty, cost: l.unit_usd * l.qty })) } : null
-      const step = cogClaim(part, bill), c = own.get(id)
       const numbers = bill ? { billed: bill.billed, back: bill.back } : {}
+      if (!o) {
+        // What Shopify said when it still showed the order counts first, then our copy of its refunds
+        const saved = was?.full ? { full: true, lines: billedLines(bill) } : was?.full === false ? "unknown" : savedPart(logOf(k), shopRows.filter((r) => `${r.store}|${r.order_id}` === k), bill, IMPORTED_BY)
+        if (saved === "unknown" || !saved || !name) {
+          // Their bill can still show the money. Nothing new = what the last check found stays
+          if (saved && bill && bill.back > 0.005) save("back", { ...numbers, left: 0 })
+          else if (was) next[k] = { ...was, sig: sigs.get(k)! }
+          else save(saved ? "old" : "kept", numbers)
+          continue
+        }
+        part = saved
+      }
+      if (!part) continue
+      const step = cogClaim(part, bill), c = own.get(id)
       if (step.state === "paid_back") {
         save("back", { ...numbers, left: 0 })
         // Their bill shows the money: the open question is answered (only its status changes, no new line in Slack)
@@ -83,10 +110,10 @@ export async function cogClaims(listed: Set<string>): Promise<{ claims: CogClaim
       if (said !== "open") { save(said === "waiting" ? "asked" : "refused", left); continue }
       if (sg && justAgreed(c)) { save("asked", left); continue }
       // Refunded just now and still on its way: its own message goes by itself (refund-cancel.ts, within minutes)
-      const at = o.transactions.filter((t) => t.kind === "REFUND").map((t) => t.createdAt).sort().pop() || null
-      if (!c && part.full && !refundIsOld(at) && refundState(o) !== "delivered") continue
+      const at = o?.transactions.filter((t) => t.kind === "REFUND").map((t) => t.createdAt).sort().pop() || null
+      if (o && !c && part.full && !refundIsOld(at) && refundState(o) !== "delivered") continue
       save("claim", left)
-      claims.push({ supplier: sg ? "shipgoods" : "usadrop", store, order: o.name, shopify_id: String(o.legacyResourceId), part, bill: bill!, amount: step.amount, own: c || null,
+      claims.push({ supplier: sg ? "shipgoods" : "usadrop", store, order: name, shopify_id: shopifyId, part, bill: bill!, amount: step.amount, own: c || null,
         on: inv?.file || "", from: sg?.map((r) => r.bill_date).sort()[0] || "", bill_ids: (sg || []).map((r) => String(r.id)) })
     }
   }

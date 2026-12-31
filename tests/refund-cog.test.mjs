@@ -31,7 +31,7 @@ globalThis.fetch = async () => Response.json(supplier)
 const { syncCreditCases } = await import("../src/lib/case-sources.ts")
 const { cancelRefunded, autoCancelRefunded, refundsToCancel } = await import("../src/lib/refund-cancel.ts")
 const { cogLookup } = await import("../src/lib/refund-cog.ts")
-const { billOf, cogClaim, cogInfo, cogLine, refundPart } = await import("../src/lib/refund-cancel-rules.ts")
+const { billOf, cogClaim, cogInfo, cogLine, refundPart, savedPart } = await import("../src/lib/refund-cancel-rules.ts")
 const { oneClaimPerOrder } = await import("../src/lib/case-rules.ts")
 const { clearUsadropSwitchCache } = await import("../src/lib/usadrop-switch.ts")
 const { loadSupplierCancels } = await import("../src/lib/supplier-cancels.ts")
@@ -86,8 +86,8 @@ test("every refund: delivered, one product, only money back, paid back, never bi
   assert.deepEqual(states(), { "#120298": "claim", "#1047": "claim", "#120022": "kept", "#1016": "back", "#1009": "unbilled", "#51091": "claim", "#119738": "claim" })
   assert.deepEqual(credits().map((c) => [c.supplier, c.fields.find((f) => f.k === "COG to refund").v, c.fields.find((f) => f.k === "Paid too much").v]).sort(),
     [["shipgoods", "$67.01 for 3 orders, the customers are already refunded", "-"], ["usadrop", "$17.50 for 1 order, the customer is already refunded", "-"]])
-  // Bills are read from the day of the oldest order, and nothing is asked twice
-  assert.equal(sg.from[0], ago(30).slice(0, 10))
+  // Bills are read from the day before the oldest order (they date them in New York time), and nothing is asked twice
+  assert.equal(sg.from[0], ago(31).slice(0, 10))
   shop.read = 0
   assert.deepEqual([await run(), lines().length, shop.read], [[], 4, 1]) // only the one that isn't billed yet is looked at again
   // On a credits message = not a to-do "cancel it at the supplier" anymore
@@ -244,9 +244,113 @@ test("the Refunds page: what happens with the COG, in plain words", async () => 
   assert.deepEqual(say(st("unbilled")), [true, "not billed yet, asked in Slack as soon as it is"])
   assert.deepEqual(say(st("unbilled"), c("Yes", { status: "resolved", closed_at: "x" })), [false, "cancelled, never billed"])
   assert.deepEqual(say(undefined), [true, "asked in Slack by itself at the next check"])
+  assert.deepEqual(say(st("old")), [false, "older than 60 days, Shopify doesn't show anymore what was refunded: not asked"])
   // By Shopify's order id; an order that wasn't checked yet by its number
   await start({ slack_cases: [own(1, SA, 51124)] })
   const look = await cogLookup()
   assert.equal(look(SA, null, "#51124").info.recover, true)
   assert.match(look(SA, "9", "#51124").info.text, /^asked in Slack on /)
+})
+
+// ---- Orders of more than 60 days ago: Shopify doesn't show them anymore (25 Dec 2026, four Lumé refunds were never asked) ----
+const IMPORT = "Shopify (auto-import)", SHEET = "Lumé refund sheet"
+const it = (title, qty = 1, price = 20) => ({ title, variant: null, qty, price })
+// One row of the refund log as the import saves it. id = the Shopify refund it is
+const saved = (order_id, id, amount, order_total, items = [], x = {}) => ({ id: Number(`${order_id}${id}`), store: L, shopify_order_id: String(order_id), order_number: `#1190${order_id}`, amount, order_total, shopify_refunded: amount, shopify_status: "refunded", refund_date: ago(62).slice(0, 10), approval_status: "not_needed", logged_by: IMPORT, reason_note: `Imported from Shopify, reason guessed: check it. [shopify-refund:${id}]`, items, ...x })
+const pnl = (order_id, id, amount, x = {}) => row(order_id, L, { id: Number(`9${order_id}${id}`), amount, date: ago(50).slice(0, 10), reason: `Shopify refund ${id}`, ...x })
+
+test("an order Shopify doesn't show anymore: asked when our copy of Shopify's refunds proves it, else not", async () => {
+  await start({
+    refunds: [pnl(81, 1, 71.18), pnl(81, 2, 24.91), pnl(84, 6, 9.24), pnl(89, 11, 30)],
+    cs_refunds: [
+      saved(81, 1, 71.18, 110.04, [it("Original"), it("Serenity"), it("Shipping Insurance"), it("OOAK")]), saved(81, 2, 24.91, 110.04, [it("Solmere - Smokey Grey - LOW STOCK")]), // every product, not all the money
+      saved(82, 3, 39.47, 45, [it("Chromen"), it("Chromen"), it("100% Shipping Insurance")]), // the same product twice
+      saved(83, 4, 77.98, 77.98, [it("Bracelet", 2)]), // all the money
+      saved(84, 6, 26.92, 36.16, [it("Semi")], { logged_by: SHEET }), // the rest of the money, on the row of the first refund
+      saved(85, 7, 31.96, 50.85, [], { logged_by: SHEET }), saved(85, 70, 50.85, 50.85, [], { approval_status: "rejected" }), // 80% back, no product
+      saved(86, 8, 36.24, 75.98, [it("Chromen")], { logged_by: SHEET }), // a product typed by CS, a part paid back
+      saved(87, 9, 10.73, 41.06, [], { logged_by: SHEET, reason_note: "30%" }), // not tied to a Shopify refund
+      saved(88, 10, 25, 75, [it("Knit B")]), // one of the two products
+    ],
+  })
+  sg.bills = [
+    bill(81, -30.32, [["Original", 1, 11.23], ["Serenity", 1, 7.74], ["Shipping Insurance", 1, 0], ["OOAK", 1, 7.62], ["Solmere - Smokey Grey - LOW STOCK", 1, 9.73]]),
+    bill(82, -12.68, [["Chromen", 1, 7.34], ["Chromen", 1, 7.34], ["100% Shipping Insurance", 1, 0]]), bill(83, -30.64, [["Free Case", 1, 7.03], ["Bracelet", 2, 23.61]]), bill(84, -6.25, [["Semi", 1, 6.25]]),
+    bill(85, -13.68), bill(86, -23.36, [["Chromen", 4, 29.36]]), bill(86, 10.68), bill(87, -8.08), bill(88, -38, [["Knit A", 1, 20], ["Knit B", 1, 20]]), bill(89, -10),
+  ]
+  assert.deepEqual(await run(), [])
+  const ask = (n, what, usd, one) => `#1190${n} (Lumé), ${what}: the customer is already refunded${one ? " for this" : ""}, we need the COG refunded: $${usd} (billed 2 Dec)`
+  assert.deepEqual(lines().sort(), [ask(81, "Original + Serenity + OOAK + Solmere", "30.32"), ask(82, "Chromen ×2", "12.68"), ask(83, "Free Case + Bracelet ×2", "30.64"), ask(84, "Semi", "6.25"), ask(88, "Knit B", "18.00", true)])
+  assert.deepEqual(states(), { "#119081": "claim", "#119082": "claim", "#119083": "claim", "#119084": "claim", "#119085": "kept", "#119086": "back", "#119087": "old", "#119088": "claim", "": "old" })
+  assert.equal(sg.from[0], new Date(Date.parse(ago(62).slice(0, 10)) - 61 * DAY).toISOString().slice(0, 10)) // when it was placed isn't known
+  shop.read = 0; sg.from = []
+  assert.deepEqual([await run(), lines().length, shop.read], [[], 5, 0]) // checked once, asked once
+})
+
+test("bills are dated in New York time: an order of 01:24 UTC is on the bill of the day before (#119958)", async () => {
+  // It was "not billed" on 24 Dec and more than 30 days old, so it's looked at once more by itself
+  const key = `${L}|91`, at = "2026-11-02T01:24:12Z"
+  await start({ refunds: [row(91, L, { date: "2026-11-13" })], sync_status: [{ key: "refund-cog", result: { orders: { [key]: { sig: "1:80.00", order: "#119958", s: "unbilled", full: true, left: 0, at: "2026-12-24T22:17:24.598Z" } } } }] })
+  shop.orders = { 91: order(91, "#119958", { createdAt: at }) }
+  const all = [{ ...bill(91, -13.6), bill_date: "2026-11-01" }]
+  Object.defineProperty(sg, "bills", { configurable: true, get: () => all.filter((b) => b.bill_date >= sg.from[sg.from.length - 1]) })
+  assert.deepEqual(await run(), [])
+  Object.defineProperty(sg, "bills", { configurable: true, writable: true, value: [] })
+  assert.deepEqual(lines(), ["#119958 (Lumé), Test Coat M: the customer is already refunded, we need the COG refunded: $13.60 (billed 1 Nov)"])
+  // Still not billed after that = not read again
+  await start({ refunds: [row(92, L, { date: ago(40).slice(0, 10) })] })
+  shop.orders = { 92: order(92, "#119092") }
+  await run(); shop.read = 0; await run()
+  assert.deepEqual([states(), shop.read], [{ "#119092": "unbilled" }, 0])
+})
+
+test("an order that gets too old while we wait keeps its question", async () => {
+  const st = (n, s, x) => [`${WF}|${n}`, { sig: "1:80.00", order: `#11${n}`, s, at: ago(5), left: 0, ...x }]
+  const tables = () => ({ refunds: [row(93, WF), row(94, WF, { date: ago(1).slice(0, 10) }), row(95, WF), row(96, WF)], cs_refunds: [saved(95, 12, 80, 80, [], { store: WF })], slack_cases: [own(1, WF, 1193), own(4, WF, 1196)],
+    sync_status: [{ key: "refund-cog", result: { orders: Object.fromEntries([st(93, "asked", { full: true }), st(94, "unbilled", { full: true }), st(95, "asked", { full: false, left: 9 }), st(96, "asked", { full: true })]) } }] })
+  await start(tables())
+  sg.bills = [bill(93, -20), bill(93, 20), bill(94, -15), bill(95, -30), bill(96, -11)]
+  assert.deepEqual(await run(), [])
+  assert.deepEqual(states(), { "#1193": "back", "#1194": "claim", "#1195": "asked", "#1196": "asked" })
+  assert.deepEqual([kase(1).status, kase(1).data.note, kase(4).status], ["resolved", "COG refunded: $20.00, seen on the bill", "waiting_supplier"])
+  assert.deepEqual(lines(), ["#1194 (Walsh & Farley), Test Coat: the customer is already refunded, we need the COG refunded: $15.00 (billed 2 Dec)"])
+  assert.equal(Object.values(db.tables.sync_status.find((r) => r.key === "refund-cog").result.orders).find((x) => x.order === "#1195").left, 9)
+  sg.bills.push(bill(95, 9)); await run()
+  assert.equal(states()["#1195"], "back")
+})
+
+test("Shopify not answering, or not showing a refund of today, is not \"too old\"", async () => {
+  await start({ refunds: [row(97, L), row(98, L, { date: ago(0).slice(0, 10) })], cs_refunds: [97, 98].map((i) => saved(i, i, 80, 80, [], { refund_date: i === 97 ? ago(10).slice(0, 10) : ago(0).slice(0, 10) })) })
+  sg.bills = [bill(97, -10), bill(98, -10)]
+  shop.down = L
+  assert.match((await run()).join(), /Shopify didn't answer/)
+  assert.deepEqual([lines(), states()], [[], {}])
+  shop.down = null
+  await run()
+  assert.deepEqual([lines().map((l) => l.slice(0, 7)), states()], [["#119097"], { "#119097": "claim" }])
+})
+
+test("our copy of the refunds: never more than it proves", () => {
+  const b = billOf([bill(1, -30, [["A", 1, 16], ["B", 1, 16]])]), part = (log, shop = []) => savedPart(log, shop, b, IMPORT)
+  const p = (id, amount) => ({ amount, reason: `Shopify refund ${id}` })
+  // 10 + 20 of 60, and a row with those 30 together: that isn't 60
+  assert.equal(part([saved(1, 2, 30, 60, [], { reason_note: "x" })], [p(1, 10), p(2, 20)]), "unknown")
+  // More than the order was worth = something is in it twice
+  assert.equal(part([saved(1, 3, 30, 60, [], { reason_note: "x" })], [p(1, 10), p(2, 40)]), "unknown")
+  assert.equal(part([saved(1, 1, 45, 60)]), null)
+  // A product typed by CS proves nothing; only the insurance back = the customer keeps the goods
+  assert.equal(part([saved(1, 1, 10, 60, [it("A")], { logged_by: SHEET })]), "unknown")
+  assert.equal(part([saved(1, 1, 5, 60, [it("Shipping Insurance")])]), null)
+  // The P&L has the same refund twice: 30 of 60
+  assert.equal(part([saved(1, 1, 30, 60)], [p(1, 30), p(1, 30)]), null)
+  // Two refunds of the same amount are two
+  assert.equal(part([saved(1, 1, 30, 60), saved(1, 2, 30, 60)]).full, true)
+  assert.equal(part([saved(1, 1, 30, 60)], [p(1, 30), p(2, 30)]).full, true)
+  // Only one of the two that were billed twice came back
+  assert.equal(savedPart([saved(1, 1, 30, 60, [it("A")])], [], billOf([bill(1, -30, [["A", 1, 16], ["A", 1, 16]])]), IMPORT).full, false)
+  // Not refunded (yet) in Shopify, no order total, no rows
+  assert.equal(part([saved(1, 1, 60, 60, [it("A")], { shopify_status: "not_refunded", shopify_refunded: null })]), "unknown")
+  assert.equal(part([saved(1, 1, 60, null)]), null)
+  assert.equal(part([]), "unknown")
+  assert.deepEqual(part([saved(1, 1, 60, 60)]), { full: true, lines: [{ title: "A", variant: null, qty: 1 }, { title: "B", variant: null, qty: 1 }] })
 })

@@ -79,8 +79,8 @@ export function refundPart(o: RefundedOrder): RefundPart | null {
   return m.full || lines.length ? { full: m.full, lines } : null
 }
 // What the supplier billed for one order and gave back, from their own bills or invoice
-export type CogBill = { billed: number; back: number; lines: { title: string; qty: number; cost: number }[] }
-type BillRow = { amount: number; items?: { title?: string; quantity?: number; unit_cost?: number; product_cost?: number }[] | null }
+export type CogBill = { billed: number; back: number; lines: { title: string; variant?: string | null; qty: number; cost: number }[] }
+type BillRow = { amount: number; items?: { title?: string; variant_title?: string; quantity?: number; unit_cost?: number; product_cost?: number }[] | null }
 const num = (x: unknown) => (Number.isFinite(Number(x)) ? Number(x) : 0)
 const cents = (n: number) => Math.round(n * 100) / 100
 // ShipGoods: charges are negative rows, money back positive ones
@@ -89,7 +89,7 @@ export function billOf(rows: BillRow[] | undefined): CogBill | null {
   const charges = rows.filter((r) => num(r.amount) < 0)
   return {
     billed: cents(charges.reduce((s, r) => s - num(r.amount), 0)), back: cents(rows.reduce((s, r) => s + Math.max(0, num(r.amount)), 0)),
-    lines: charges.flatMap((r) => (r.items || []).map((i) => ({ title: i.title || "", qty: num(i.quantity) || 1, cost: num(i.product_cost) || num(i.unit_cost) * (num(i.quantity) || 1) }))),
+    lines: charges.flatMap((r) => (r.items || []).map((i) => ({ title: i.title || "", variant: i.variant_title || null, qty: num(i.quantity) || 1, cost: num(i.product_cost) || num(i.unit_cost) * (num(i.quantity) || 1) }))),
   }
 }
 export const paidBack = (b: CogBill | null) => !!b && b.billed > 0.005 && b.billed - b.back <= 0.5
@@ -112,6 +112,40 @@ export function cogClaim(part: RefundPart, bill: CogBill | null): CogStep {
   }
   return cost > 0.5 ? { state: "claim", amount: cents(Math.min(cost, bill.billed)) } : { state: "not_billed" } // $0 for it (#1071)
 }
+// ---- An order Shopify doesn't show anymore (it only gives the last 60 days; 25 Dec 2026: four Lumé refunds of October were
+// never asked) ----
+// What was refunded then comes from Shopify's refunds as we saved them: the refund log (log) and the P&L's refunds (shop).
+// In full = one refund of the whole order, refunds that add up to exactly the order total, or every product on their bill.
+// Products count only from a row the import took over from Shopify: a row typed by CS can name a product that only got
+// money back. null = only money back. "unknown" = our rows don't prove it, so nothing is asked
+export type SavedLog = { order_number: string | null; amount: number; order_total: number | null; shopify_refunded: number | null; shopify_status: string | null; reason_note: string | null; logged_by: string | null; items: { title?: string; variant?: string | null; qty?: number }[] | null }
+const refundId = (s: string | null | undefined) => String(s || "").match(/shopify[- ]refund:? ?(\d+)/i)?.[1] || ""
+const sameTitle = (a: string | undefined, b: string | undefined) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase()
+export const billedLines = (bill: CogBill | null): RefundPart["lines"] => (bill?.lines || []).filter((l) => l.cost > 0).map((l) => ({ title: l.title, variant: l.variant || null, qty: l.qty }))
+export function savedPart(log: SavedLog[], shop: { amount: number; reason?: string | null }[], bill: CogBill | null, importedBy: string): RefundPart | null | "unknown" {
+  if (!log.length) return "unknown"
+  const total = Math.max(0, ...log.map((r) => num(r.order_total))), paid = log.filter((r) => r.shopify_status === "refunded")
+  const refunds = new Map<string, number>() // each refund once: the P&L can hold the same one twice
+  shop.forEach((r, i) => refunds.set(refundId(r.reason) || `row ${i}`, num(r.amount)))
+  const inShop = cents(Array.from(refunds.values()).reduce((a, n) => a + n, 0))
+  paid.forEach((r, i) => {
+    const id = refundId(r.reason_note), a = num(r.amount), known = Array.from(refunds.values()).some((n) => Math.abs(n - a) < 0.005)
+    // The same refund, or the total of the ones above
+    if ((known && (!id || refunds.has(id))) || Math.abs(a - inShop) < 0.005) return
+    refunds.set(id && !refunds.has(id) ? id : `log ${i}`, a)
+  })
+  const got = Array.from(refunds.values()).reduce((a, n) => a + n, 0)
+  if (total > 0 && (paid.some((r) => num(r.shopify_refunded) >= total - 0.01) || Math.abs(got - total) <= 0.01)) return { full: true, lines: billedLines(bill) }
+  const products = (r: SavedLog) => (r.items || []).filter((l) => l.title && !NOT_A_PRODUCT.test(l.title))
+  const lines = paid.filter((r) => r.logged_by === importedBy).flatMap(products).map((l) => ({ title: l.title!, variant: l.variant || null, qty: num(l.qty) || 1 }))
+  if (lines.length) {
+    const qty = (ls: { title: string; qty: number }[], t: string) => ls.filter((l) => sameTitle(l.title, t)).reduce((n, l) => n + l.qty, 0)
+    const billed = billedLines(bill)
+    return billed.length > 0 && billed.every((b) => qty(lines, b.title) >= qty(billed, b.title)) ? { full: true, lines: billed } : { full: false, lines }
+  }
+  // Every row is tied to a Shopify refund and none has a product: only money back
+  return paid.length === log.length && log.every((r) => refundId(r.reason_note) && !products(r).length) ? null : "unknown"
+}
 // The line on the week's "Supplier credits" message. what = the products as the supplier knows them, on = where they billed it
 export function cogLine(x: { order: string; store: string; what: string; full: boolean; amount: number | null; on: string }): string {
   const head = `${x.order} (${x.store})${x.what && `, ${x.what}`}`
@@ -126,8 +160,9 @@ export const justAgreed = (c: OwnCase | undefined, now = Date.now()) => !!c?.clo
 
 // What the last check found. kept = only money back, the customer keeps the goods · back = the supplier paid it back ·
 // unbilled = nothing billed (yet) · asked = on its own message, no answer yet · refused = they said no · claim = asked on the
-// credits message. billed/back/left = from their own bills, in USD
-export type CogState = { sig: string; order: string; s: "kept" | "back" | "unbilled" | "asked" | "refused" | "claim"; full?: boolean; billed?: number; back?: number; left?: number | null; at: string }
+// credits message · old = Shopify doesn't show the order anymore and our own rows don't prove what was refunded.
+// billed/back/left = from their own bills, in USD
+export type CogState = { sig: string; order: string; s: "kept" | "back" | "unbilled" | "asked" | "refused" | "claim" | "old"; full?: boolean; billed?: number; back?: number; left?: number | null; at: string }
 // The words on the Refunds page, behind "COG €… needs to be recovered". recover = false: there is nothing (left) to get back
 export type CogInfo = { recover: boolean; text: string }
 const d = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }) : "")
@@ -141,6 +176,7 @@ export function cogInfo(st: CogState | undefined, own: (OwnCase & { opened_at?: 
   if (st?.s === "unbilled" && st.billed) return { recover: false, text: "they billed $0 for it, no COG to recover" }
   if (st?.s === "unbilled") return own?.closed_at && cogAgreed(own) ? { recover: false, text: "cancelled, never billed" } : { recover: true, text: "not billed yet, asked in Slack as soon as it is" }
   if (own?.closed_at && cogAgreed(own)) return { recover: true, text: "the supplier agreed, not on their bill yet" }
+  if (st?.s === "old") return { recover: false, text: "older than 60 days, Shopify doesn't show anymore what was refunded: not asked" }
   return { recover: true, text: "asked in Slack by itself at the next check" }
 }
 

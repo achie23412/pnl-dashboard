@@ -78,10 +78,12 @@ async function readStates(refs: Ref[]): Promise<{ states: Map<string, RefundStat
   return { states, unread }
 }
 
-// The old supplier's bills by Shopify's own order id (their order numbers miss Lumé's first digit), from the day of the order
+// The old supplier's bills by Shopify's own order id (their order numbers miss Lumé's first digit), from the day of the order.
+// A day earlier: they date a bill in New York time, so #119958 (2 Nov 01:24 UTC) is on their bill of 1 Nov
 export async function shipgoodsBills(from: string): Promise<Map<string, OrderCostItem[]>> {
   const m = new Map<string, OrderCostItem[]>()
-  for (const r of await fetchOrderCostItems(from.slice(0, 10), new Date().toISOString().slice(0, 10))) if (r.order_id) m.set(String(r.order_id), [...(m.get(String(r.order_id)) || []), r])
+  const start = new Date(Date.parse(from.slice(0, 10)) - 86400_000).toISOString().slice(0, 10)
+  for (const r of await fetchOrderCostItems(start, new Date().toISOString().slice(0, 10))) if (r.order_id) m.set(String(r.order_id), [...(m.get(String(r.order_id)) || []), r])
   return m
 }
 // What the check of every refunded order's COG found (refund-cog.ts), by "store|Shopify order id"
