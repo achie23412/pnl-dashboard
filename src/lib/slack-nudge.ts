@@ -39,3 +39,38 @@ export const askAgain = (request: string, order: string | null): string => {
 
 // Product topics (not one order): one nudge per supplier per topic per day, the next one a day later
 export const ONE_A_DAY = 20 * HOUR
+
+// ---- When a new message goes out (owner, 31 Dec 2026: "ask before 12:00 and tag a name", "go fix also") ----
+// 30 days read back: ShipGoods answered in 26 hours what was posted between 08:00 and 12:00 our time and in 61 hours what
+// was posted at 16:00 or later, when their day is over. So a new message waits for their working day (09:00-19:00 in China
+// = 02:00-12:00 here in winter, 03:00-13:00 in summer) and is on top when they start. A cancel, a change and an address
+// problem never wait: the parcel can leave. Questions about products (prices, quality, sizes, credits) also skip their weekend.
+const AT_ONCE = ["change", "address", "overflow", "announcement"]
+export const chinaDay = (at: number): number => new Date(at + CHINA).getUTCDay() || 7 // 1 = Monday, 7 = Sunday
+export const chinaWorkday = (at: number): boolean => chinaDay(at) <= 5
+export function mayPost(kind: string, isOrder: boolean, at: number): boolean {
+  if (AT_ONCE.includes(kind)) return true
+  const h = new Date(at + CHINA).getUTCHours()
+  return h >= DAY_FROM && h < 19 && (isOrder || chinaWorkday(at))
+}
+
+// ---- A promise that isn't done (owner, 31 Dec 2026: "Chase promises", "go fix also") ----
+// "I will resend it", "let me check": 3 working days later still open = one line in the thread with their own words, once
+// per case. Not when one of us wrote after it: then a person is on it.
+export const PROMISE_HOURS = 72
+type Line = { at: string; by: string; text: string }
+const own = (t: string) => t.replace(/^[^:]{1,40}:\s*/, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+export function openPromise(history: Line[], supplier: string, promised: (t: string) => boolean, asksUs: (t: string) => string | null): { at: string; said: string } | null {
+  // The bot's own notes and an emoji say nothing new; anybody of ours who wrote or clicked after it is on it
+  const talk = history.filter((h) => h.by !== "bot" && h.by !== "Slack tick" && !/ on it: working on it$/.test(h.text))
+  const last = talk[talk.length - 1]
+  if (!last || last.by !== supplier || !promised(own(last.text)) || asksUs(own(last.text))) return null // a question to us: we answer first
+  return { at: last.at, said: own(last.text) }
+}
+const DAYS = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+export function chaseLine(p: { at: string; said: string }, kind: string): string {
+  const said = p.said.length > 90 ? `${p.said.slice(0, 88).replace(/\s+\S*$/, "")}…` : p.said
+  const proof = kind === "credits" ? "Please tell us on which invoice it is." : kind === "qc" ? "Please send the photos and the answers here." : "Please send the tracking number, or the day it will be done."
+  // "Let me check" promised an answer, the rest something to be done
+  return `On ${DAYS(p.at)} you wrote: "${said}" ${/\bcheck\b/i.test(p.said) && !/\b(resend|refund|ship|credit)/i.test(p.said) ? "What is the answer?" : `Is it done? ${proof}`}`
+}

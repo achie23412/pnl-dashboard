@@ -305,8 +305,74 @@ const ASK: Record<string, (shipped: boolean) => string> = {
   Credits: () => "please confirm the credits.",
 }
 export const askLine = (kind: string, subject: string, shipped: boolean): string => `${subject.replace(/,\s*$/, "")}: ${(ASK[kind] || (() => "please answer."))(shipped)}`
+// Which question a line of that message is: "2. #1195 (Carter & Collins): not shipped yet. On which day does it ship?"
+export const askKind = (line: string): string | null => Object.keys(ASK).find((k) => [true, false].some((s) => line.trim().endsWith(ASK[k](s)))) || null
 export const ASK_MAX = 10 // a longer message isn't answered line by line
-export function askText(lines: string[]): string {
+// to = the people it is for ("Celine and Becky"), so it is clear which supplier gets it (owner, 31 Dec 2026: "what supplier")
+export function askText(lines: string[], to = ""): string {
   const l = lines.slice(0, ASK_MAX)
-  return l.length ? `Hi, ${l.length === 1 ? "this one still needs" : `these ${l.length} still need`} an answer from you today. Please reply per line:\n${l.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : ""
+  return l.length ? `Hi${to ? ` ${to}` : ""}, ${l.length === 1 ? "this one still needs" : `these ${l.length} still need`} an answer from you today. Please reply per line:\n${l.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : ""
 }
+// That message when somebody pasted it in Slack: it asks again about things that are open already, so it is no new request.
+// Its "please don't ship it before that" was read as "cancel every order in here" (31 Dec 2026)
+export const isAskList = (text: string): boolean => /\bstill needs? an answer from you today\b/i.test(text)
+
+// ---- One message about several orders ----
+// "#1195 cancelled, #1086 ships tomorrow", or "1. cancelled / 2. it ships tomorrow" under a numbered list: every order only
+// gets its own part. Before, the whole answer counted for every order in it: one "cancelled" closed them all (31 Dec 2026).
+// sure = false: it can't be told which part is whose, so a person reads it and nothing changes by itself.
+export type Part = { num: string; text: string; sure: boolean }
+const LIST_LINE = /^\s*(\d{1,2})\s*[.):]\s+(.+)$/
+// "2 days more" or "3 pcs left" starts with a number but is no line 2 or 3
+export const COUNTED = /^\s*\d+\s*(?:-\s*\d+\s*)?(?:(?:more|working|business)\s+)?(?:days?|weeks?|months?|hours?|hrs?|pcs|pieces?|units?|items?|pairs?|orders?|parcels?|more|left|usd|eur|euros?|dollars?)\b/i
+const NUM = /(?:\border\s*(?:no\.?|number)?\s*)?#?\s?\b(\d{3,6})\b/gi
+const JOINS = /^(?:[\s,;&+/|:-]|\band\b|\bor\b|\border\b|\(lum[eé]\))*$/i
+const wordy = (t: string) => /[a-z]{2,}/i.test(t.replace(/\b(?:hi|hello|dear|friend|team|and|for|order|orders|the|pls|please|lum[eé])\b/gi, " "))
+export function perOrder(text: string, rootText: string | null): Part[] {
+  const nums = orderNumbersIn(text)
+  const rootNums = nums.length || !rootText ? [] : orderNumbersIn(rootText)
+  const all = nums.length ? nums : rootNums
+  if (all.length < 2) return all.map((num) => ({ num, text, sure: true }))
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean)
+  if (!nums.length) {
+    // The answer names no order: by the line numbers of the list above it
+    const at = new Map<string, string[]>()
+    for (const l of rootText!.split(/\n+/)) { const m = l.match(LIST_LINE); if (m) { const o = orderNumbersIn(m[2]); if (o.length) at.set(m[1], o) } }
+    if (at.size < 2) return all.map((num) => ({ num, text, sure: true })) // one request for all of them: "please cancel #1 and #2", "done"
+    const out = new Map<string, string>()
+    let cur: string[] | null = null
+    for (const l of lines) {
+      const m = l.match(LIST_LINE) || (COUNTED.test(l) ? null : l.match(/^\s*(\d{1,2})\s*[-–]?\s*([a-z].*)$/i))
+      if (m) cur = at.get(m[1]) || []
+      if (cur) for (const n of cur) out.set(n, `${out.get(n) ? `${out.get(n)}\n` : ""}${m ? m[2] : l}`)
+    }
+    return out.size ? Array.from(out.entries()).map(([num, t]) => ({ num, text: t, sure: true })) : all.map((num) => ({ num, text, sure: false }))
+  }
+  const own = new Map<string, Part>()
+  const add = (num: string, t: string, sure: boolean) => { const p = own.get(num); own.set(num, p ? { num, text: `${p.text}\n${t}`, sure: p.sure && sure } : { num, text: t, sure }) }
+  let last: string[] = []
+  let loose = "" // words above the first order: "Cancelled:" and then the numbers
+  for (const l of lines) {
+    // The places in this line that name one of the orders; numbers next to each other belong together ("1195, 1196 cancelled")
+    const hits = Array.from(l.matchAll(NUM)).filter((m) => all.includes(m[1])).map((m) => ({ num: m[1], from: m.index!, to: m.index! + m[0].length }))
+    if (!hits.length) { if (last.length) last.forEach((n) => add(n, l, true)); else loose += `${loose ? "\n" : ""}${l}`; continue }
+    const groups: { nums: string[]; from: number; to: number }[] = []
+    for (const h of hits) { const g = groups[groups.length - 1]; if (g && JOINS.test(l.slice(g.to, h.from))) { g.nums.push(h.num); g.to = h.to } else groups.push({ nums: [h.num], from: h.from, to: h.to }) }
+    if (groups.length === 1) { last = groups[0].nums; last.forEach((n) => add(n, l, true)); continue }
+    // Several orders with words in between: each takes the words after it, when they all have some and nothing stands in front
+    const after = groups.map((g, i) => l.slice(g.from, groups[i + 1]?.from ?? l.length))
+    const sure = !wordy(l.slice(0, groups[0].from)) && groups.every((g) => wordy(l.slice(g.to, groups[groups.indexOf(g) + 1]?.from ?? l.length)))
+    groups.forEach((g, i) => g.nums.forEach((n) => add(n, sure ? after[i].replace(/[\s,;]+$/, "") : l, sure)))
+    last = []
+  }
+  // Words above a bare list of numbers say what it is about: "These are cancelled:" with the orders under it
+  return Array.from(own.values()).map((p) => (loose && !wordy(p.text) ? { ...p, text: `${loose}\n${p.text}` } : p))
+}
+
+// ---- "I will do it" and "no" ----
+const PROMISE = /\b(will|i'll|we'll|gonna|going to)\b[^.!?\n]{0,60}\b(refund|deduct|credit|resend|ship|provide|follow up|update|check|unify)|\blet me check\b/i
+const REFUSED = /\b(can'?t|can\s?not|couldn'?t|unable to|not able to|won'?t)\s+(\w+\s+){0,3}(refund|credit)|\bno room for\b|\bno\s+(cogs?\s+)?refund\b|\bdid\s?n'?t\s+overcharge\b/i
+export const refused = (text: string) => REFUSED.test(lowq(text))
+export const promised = (text: string) => PROMISE.test(lowq(text)) && !refused(text)
+// "Ships tomorrow" is a promise too, for the bot's one follow-up line (slack-nudge.ts openPromise)
+export const saidLater = (text: string) => promised(text) || (!!parseWords(text).ship_date && !refused(text))

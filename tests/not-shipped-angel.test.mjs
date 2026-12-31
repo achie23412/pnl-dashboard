@@ -24,14 +24,14 @@ fake("coach-report", { slackPaused: async () => false, slackApi: async (m, b) =>
   if (m === "chat.update") { out.push({ ...b, edit: true }); return {} }
   if (m === "conversations.replies") return { messages: [{ ts: b.ts, bot_id: "B", ...root }, ...thread.filter((r) => !b.oldest || Number(r.ts) > Number(b.oldest))] }
   if (m === "auth.test") return { team_id: "T1" }
-  return m === "users.info" ? { user: { team_id: "T2", name: "Test-USAdrop" } } : {}
+  return m === "users.info" ? { user: b.user.startsWith("U0KEANO") ? { team_id: "T1", name: "Owner" } : { team_id: "T2", name: "Test-USAdrop" } } : {}
 } })
 const { syncOrderCases, syncOrderQuoteCases } = await import("../src/lib/case-sources.ts")
 const { readThread, syncToSlack, getCaseById, patchCase, tickDeadlines } = await import("../src/lib/slack-cases.ts")
 const { saysDone, saysMore } = await import("../src/lib/address-rules.ts")
 
 const at = (t) => mock.timers.setTime(Date.parse(t))
-const T0 = "2026-12-24T12:45:00.000Z"
+const T0 = "2026-12-24T09:45:00.000Z" // 17:45 in China: a new message goes out in their day only (slack-nudge.ts mayPost)
 mock.timers.enable({ apis: ["Date"], now: Date.parse(T0) })
 const late = (x = {}) => ({ store: S, order: "51300", issue: "no_tracking", hours: 80, created_at: "2026-12-21T05:00:00.000Z", product: "Test Dress", price: "$29.95", id: 5, ...x })
 beforeEach(() => {
@@ -85,14 +85,18 @@ test("an unclear supplier answer stays on the list when Angel says emailed; more
   await say("emailed the customer, they want to cancel"); assert.deepEqual([contacted(), one().needs_look], ["Yes", true])
 })
 
-test("Angel's tick means emailed, not shipped; a later tick or someone else's tick is still \"done\"", async () => {
+test("Angel's tick means emailed, not shipped; our later tick is \"done\", the supplier's tick waits for Shopify", async () => {
   const tick = async (...users) => { root = { reactions: [{ name: "white_check_mark", count: users.length, users }] }; await readThread(await getCaseById(one().id)); return push() }
   await run(); await tick(ANGEL)
   assert.deepEqual([contacted(), one().status, one().closed_at], ["Yes", "waiting_supplier", null])
   await tick(ANGEL); assert.equal(one().status, "waiting_supplier") // the same tick counts once
   await tick(ANGEL, "U0KEANO0001"); assert.equal(one().status, "resolved")
   db.tables.slack_cases = []; root = {}; await run(); await tick(CELINE)
-  assert.equal(one().status, "resolved")
+  // They saw it, or say it left: only tracking in Shopify closes it (31 Dec 2026)
+  assert.deepEqual([one().status, one().closed_at], ["checking", null])
+  const before = one().history.length
+  await tick(CELINE); assert.equal(one().history.length, before, "the same tick counts once")
+  await tick(CELINE, "U0KEANO0001"); assert.equal(one().status, "resolved", "ours closes it")
 })
 
 test("the line goes with the tracking, a refund or no stock, and stays with a ship date and on day 7", async () => {
@@ -110,7 +114,7 @@ test("posted late because of its quote: Angel is tagged then, also after day 7",
   await syncOrderQuoteCases(); await run()
   assert.equal(one().ts, null)
   delete one().data.angel // opened before this change
-  quotes = []; await syncOrderQuoteCases(); at("2026-12-26T12:45:00.000Z"); orders[0].hours = 128
+  quotes = []; await syncOrderQuoteCases(); at("2026-12-26T09:45:00.000Z"); orders[0].hours = 128
   const p = (await run()).filter((t) => t.includes("NOT SHIPPED") || t.includes(ANGEL)) // no extra line for Angel behind it
   assert.equal(p.length, 1); assert.ok(p[0].startsWith("new ") && p[0].includes(ASK))
   db.tables.slack_cases = []; orders[0].hours = 200

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react"
 import { Badge, Button, EmptyState, Panel, ROW_BORDER, TD, TH } from "@/components/ui"
 import { More } from "@/components/Section"
 import { day, type Row, type Supplier, type Tab } from "@/lib/slack-overview-rules"
-import { SUP, SUPPLIERS, askFirst, awake, clock, pct, score, subjects, tips, took, verdict, type Cell } from "@/lib/slack-overall"
+import { ASK_CHAT, WHO, SUP, SUPPLIERS, askFirst, awake, clock, pct, score, subjects, tips, took, verdict, type Cell } from "@/lib/slack-overall"
 import { ASK_MAX, askText } from "@/lib/slack-words"
 import type { Overview } from "@/lib/slack-overview"
 
@@ -119,13 +119,13 @@ function AskFirst({ list }: { list: ReturnType<typeof askFirst> }) {
   const [all, setAll] = useState(false)
   const [copied, setCopied] = useState<Supplier | null>(null)
   const copy = async (s: Supplier) => {
-    try { await navigator.clipboard.writeText(askText(list.filter((l) => l.row.supplier === s).map((l) => l.ask))); setCopied(s); setTimeout(() => setCopied(null), 2000) } catch { window.alert("Couldn't copy: the browser didn't allow it") }
+    try { await navigator.clipboard.writeText(askText(list.filter((l) => l.row.supplier === s).map((l) => l.ask), WHO[s])); setCopied(s); setTimeout(() => setCopied(null), 8000) } catch { window.alert("Couldn't copy: the browser didn't allow it") }
   }
   const shown = all ? list : list.slice(0, 8)
   return (
     <Panel title="Ask these first" icon="mail" sub="A customer or our money waits for them" pad={false} right={<div className="flex flex-wrap gap-2">{SUPPLIERS.map((s) => {
       const n = Math.min(ASK_MAX, list.filter((l) => l.row.supplier === s).length)
-      return n > 0 && <Button key={s} size="sm" onClick={() => copy(s)} title={`One message with the ${n} most urgent, to paste in Slack yourself. Tag their name when you post it.`}>{copied === s ? "Copied" : `Copy ${n} for ${SUP[s]}`}</Button>
+      return n > 0 && <Button key={s} size="sm" onClick={() => copy(s)} title={`One message for ${WHO[s]} with the ${n} most urgent. Paste it in #${ASK_CHAT[s]} yourself and tag them: their answers per line are read there.`}>{copied === s ? `Copied, paste in #${ASK_CHAT[s]}` : `Copy ${n} for ${SUP[s]}`}</Button>
     })}</div>}>
       {list.length ? (
         <div>

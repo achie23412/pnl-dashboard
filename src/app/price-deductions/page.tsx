@@ -13,7 +13,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
 import type { ProductFlag } from "@/app/api/product-flags/route"
-import { PRICE_TIERS, PRICE_REPLY_HOURS, type PriceData } from "@/lib/price-deductions"
+import { PRICE_TIERS, type PriceData } from "@/lib/price-deductions"
 import { slackThreadUrl } from "@/lib/qc-constants"
 import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 
@@ -208,7 +208,7 @@ export default function PriceDeductionsPage() {
                         <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a USAdrop price: counted at $0, so the average is too low` : undefined}>{r.avg > 0 ? usd(r.avg) : "—"}{r.estQty > 0 && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>{r.estQty} without a price</div>}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
                         <td className={TD}>
-                          {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="grey">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
+                          {meta && r.flag?.status === "asked" && !pd(r).slack_ts ? <Badge tone="grey">For Monday&apos;s list</Badge> : meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="grey">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
                           {pd(r).slack_ts && pd(r).slack_channel && (
                             <a href={slackThreadUrl(pd(r).slack_channel!, pd(r).slack_ts!)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 text-[11px] underline" style={{ color: "#64b5ff" }}>
                               {pd(r).replies ? `Slack · ${pd(r).replies} ${pd(r).replies === 1 ? "reply" : "replies"}` : "Slack · waiting"} ↗
@@ -225,10 +225,10 @@ export default function PriceDeductionsPage() {
                               Asked in Slack {pd(r).requested_at ? `on ${pd(r).requested_at!.slice(0, 10)}` : ""} (tier {pd(r).asked_tier || r.tier}).{" "}
                               {pd(r).offered_new != null
                                 ? <>Supplier: <b style={{ color: "var(--text)" }}>{pd(r).offered_old != null ? `${usd(pd(r).offered_old!)} → ` : ""}{usd(pd(r).offered_new!)}</b>{pd(r).offered_by ? ` · ${pd(r).offered_by}` : ""}{pd(r).valid_from ? ` · valid from ${pd(r).valid_from}` : ""}</>
-                                : pd(r).last_reply ? <>Last reply: “{pd(r).last_reply}” (not in the price format yet)</> : <>No reply yet{pd(r).reminders ? ", reminder sent" : `; a reminder goes after ${PRICE_REPLY_HOURS} hours`}.</>}
+                                : pd(r).last_reply ? <>Last reply: “{pd(r).last_reply}” (not in the price format yet)</> : <>No reply yet.</>}
                             </div>
                           ) : r.tier > 0 ? (
-                            <div className="mb-2 text-[12px]">Not in Slack yet. It is posted in #price-deductions by itself (every 2 hours, 5 at a time), or now: <Button size="sm" variant="secondary" disabled={sending === r.key} onClick={() => sendSlack(r)}>{sending === r.key ? "Posting…" : "Send to Slack now"}</Button></div>
+                            <div className="mb-2 text-[12px]">Not in Slack yet. The 10 best sellers go on the price list every Monday, by itself. Or send this one now: <Button size="sm" variant="secondary" disabled={sending === r.key} onClick={() => sendSlack(r)}>{sending === r.key ? "Posting…" : "Send to Slack now"}</Button></div>
                           ) : null}
                           {r.tier > (pd(r).asked_tier || 0) && pd(r).slack_ts && (
                             <div className="mb-2 text-[12px]">Now at tier {r.tier}: <Button size="sm" variant="secondary" disabled={sending === r.key} onClick={() => sendSlack(r)}>{sending === r.key ? "Posting…" : `Ask for the tier ${r.tier} price in Slack`}</Button></div>

@@ -162,8 +162,8 @@ export async function GET(req: NextRequest) {
     })).then((x) => x.flat(), () => null),
     costWeekQuiet: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const c = (await loadCostWeek(s)).current
-      if (!c || c.answered || !c.reminded_at || Date.now() - Date.parse(c.reminded_at) < WEEK_TODO_HOURS * 3600e3) return []
-      return [{ supplier: s === "usadrop" ? "USAdrop" : "ShipGoods", week: Number(c.week.split("-W")[1]), lines: c.items.length, posted: new Date(Number(c.ts) * 1000).toISOString(), link: `https://slack.com/archives/${c.channel}/p${c.ts.replace(".", "")}` }]
+      if (!c || c.answered || Date.now() - Number(c.ts) * 1000 < WEEK_TODO_HOURS * 3600e3) return []
+      return [{ supplier: s === "usadrop" ? "USAdrop" : "ShipGoods", week: Number(c.week.split("-W")[1]), lines: Math.max(...c.items.map((x) => x.n)), posted: new Date(Number(c.ts) * 1000).toISOString(), link: `https://slack.com/archives/${c.channel}/p${c.ts.replace(".", "")}` }]
     })).then((x) => x.flat(), () => null),
     waitingOnUs: waitCases.error && waitIssues.error ? null : [
       // Out of stock: an answer that isn't clear (or Shopify that won't turn it on) waits for Keano's click on Supplier chats

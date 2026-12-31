@@ -36,7 +36,7 @@ export type IssueInput = {
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
   // Supplier cases past their deadline after the one reminder (slack-cases.ts tickDeadlines, owner 20 Dec 2026)
   overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string; asked?: string }[] | null
-  // Answers in the weekly HIGH COST thread without line numbers (cost-week.ts)
+  // Answers in the weekly price list's thread without line numbers (cost-week.ts)
   costWeekLoose?: { supplier: string; ts: string; text: string; link: string }[] | null
   costWeekQuiet?: { supplier: string; week: number; lines: number; posted: string; link: string }[] | null
   // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
@@ -642,11 +642,12 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- The supplier didn't answer after the one reminder (owner, 20 Dec 2026): one line per case for Keano ----
   const WHAT: Record<string, string> = {
     not_shipped: "not-shipped order", order_quote: "order quote", stuck: "stuck parcel", address: "address problem", change: "order change",
-    qc: "best seller check", bad_item: "bad item", sizing: "sizing question", price: "price request", quote: "quote request", credits: "credit", question: "question",
+    qc: "best seller check", bad_item: "bad item", sizing: "sizing question", quote: "quote request", credits: "credit", question: "question",
     stock: "stock question",
   }
+  const ORDER_ASK = new Set(["not_shipped", "order_quote", "stuck", "address", "change", "bad_item", "credits"])
   for (const c of input.overdueCases || []) {
-    if (!WHAT[c.kind]) continue // HIGH COST lines come back in the weekly message instead
+    if (!WHAT[c.kind]) continue // lower prices come back on the weekly list instead
     const days = Math.max(1, Math.floor((Date.now() - Date.parse(c.since)) / 86_400_000))
     out.push({
       // Out of stock is asked again every week: each question is its own to-do
@@ -655,33 +656,34 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       why: `Past its deadline after the one reminder in Slack. The bot doesn't remind again.`,
       source: "Supplier chats: overdue",
       priority: "high",
-      fix: `Chase ${c.supplier} yourself (a message or a call), or decide without them. Ticked off here = done for this case.`,
-      href: "/supplier-chats",
-      hrefLabel: "Supplier chats",
+      // A person gets an answer faster than the dashboard (USAdrop 13 hours against 43): the message is ready on Slack Overview
+      fix: `${ORDER_ASK.has(c.kind) ? `Write ${c.supplier} yourself: Slack Overview has one message with everything urgent, ready to copy` : `Chase ${c.supplier} yourself (a message or a call)`}, or decide without them. Ticked off here = done for this case.`,
+      href: ORDER_ASK.has(c.kind) ? "/slack-overview" : "/supplier-chats",
+      hrefLabel: ORDER_ASK.has(c.kind) ? "Copy the message" : "Supplier chats",
       group: `# ${c.supplier} cases with no answer`,
     })
   }
-  // ---- The weekly HIGH COST list got no answer, also not after its one "Still waiting" (cost-week.ts) ----
+  // ---- The weekly price list got no answer in 3 days (cost-week.ts) ----
   for (const q of input.costWeekQuiet || []) {
     const days = Math.max(1, Math.floor((Date.now() - Date.parse(q.posted)) / 86_400_000))
     out.push({
       key: `issue:cost-week-quiet:${hash(`${q.supplier}${q.week}`)}`,
-      title: `${q.supplier} hasn't answered the HIGH COST list for week ${q.week} in ${plural(days, "day")}`,
-      why: `${plural(q.lines, "product")} on the list, one reminder sent in the thread.`,
-      source: "Slack: weekly HIGH COST",
+      title: `${q.supplier} hasn't answered the price list of week ${q.week} in ${plural(days, "day")}`,
+      why: `${plural(q.lines, "product")} on the list. The bot doesn't remind.`,
+      source: "Slack: weekly price list",
       priority: "high",
       fix: `Chase ${q.supplier} yourself (a message or a call). The open lines come back on next Monday's list by themselves.`,
       href: q.link,
       hrefLabel: "Open in Slack",
     })
   }
-  // ---- An answer in the weekly HIGH COST thread without line numbers: it can't go to a product by itself ----
+  // ---- An answer in the weekly price list's thread without line numbers: it can't go to a product by itself ----
   for (const l of input.costWeekLoose || []) {
     out.push({
       key: `issue:cost-week-loose:${hash(l.ts)}`,
-      title: `${l.supplier} answered the weekly HIGH COST list without line numbers: "${l.text.length > 60 ? `${l.text.slice(0, 58).trimEnd()}…` : l.text}"`,
+      title: `${l.supplier} answered the weekly price list without line numbers: "${l.text.length > 60 ? `${l.text.slice(0, 58).trimEnd()}…` : l.text}"`,
       why: "Each answer needs its line number (1., 2., …) to reach the right product.",
-      source: "Slack: weekly HIGH COST",
+      source: "Slack: weekly price list",
       priority: "normal",
       fix: "Read it in Slack and ask them to answer per line number, or put the price on the product on Supplier chats yourself.",
       href: l.link,

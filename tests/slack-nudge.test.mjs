@@ -29,7 +29,7 @@ const { requestKind, parseWords } = await import("../src/lib/slack-words.ts")
 const { chinaDayHours, inChinaDay } = await import("../src/lib/slack-nudge.ts")
 const { render } = await import("../src/lib/slack-cases.ts")
 const { runCasesQuick, runCasesFull } = await import("../src/lib/case-run.ts")
-const { postOpenToSlack } = await import("../src/lib/qc-trigger.ts")
+const { postOpenToSlack, sendOneToSlack } = await import("../src/lib/qc-trigger.ts")
 const { syncOrderCases } = await import("../src/lib/case-sources.ts")
 
 const at = (t) => mock.timers.setTime(Date.parse(t))
@@ -113,7 +113,7 @@ test("nothing while it is night in China: 2 hours count in their day only", asyn
 })
 
 test("best-seller checks: one reminder a day per supplier, not one per product; price requests: none", async () => {
-  for (const t of ["Coat A", "Coat B", "Coat C"]) posted({ kind: "qc", order_number: null, product: t, title: `${t} (${S}) — Best seller`, opened_at: "2026-12-21T02:00:00.000Z" })
+  for (const t of ["Coat A", "Coat B", "Coat C"]) posted({ kind: "qc", order_number: null, product: t, title: `${t} (${S}) — Best seller`, opened_at: "2026-12-21T02:00:00.000Z", data: { posted_at: "2026-12-21T02:00:00.000Z" } })
   posted({ kind: "price", order_number: null, title: `Coat D (${S}) — Price request`, opened_at: "2026-12-21T02:00:00.000Z" })
   assert.deepEqual(await quick(), ["<@U0BHKJW287N> <@U0B8786K4L8> Still waiting for the photos, the video and the 5 answers."])
   at("2026-12-23T06:00:00Z"); assert.deepEqual(await quick(), [])
@@ -155,6 +155,15 @@ test("never more than 3 best-seller checks waiting at one supplier", async () =>
   assert.equal((await postOpenToSlack()).posted, 0)
   db.fail = (t, a) => (t === "slack_cases" && a === "select" ? "timeout" : null)
   await assert.rejects(postOpenToSlack())
+})
+
+test("a quality check found at night waits for their morning; the owner's own Send goes out at once", async () => {
+  at("2026-12-23T18:00:00Z") // 02:00 in China
+  db.tables.cs_product_flags = [{ kind: "qc", store: S, product_title: "New C", status: "open", note: null, data: { orders: 9, product_id: null }, updated_at: T0 }]
+  await postOpenToSlack(); assert.equal(sent.length, 0)
+  assert.ok((await sendOneToSlack({ store: S, product_title: "New D", orders: 9 })).ts)
+  assert.deepEqual(sent.filter((m) => !m.thread_ts).map((m) => /New D/.test(m.text)), [true])
+  at("2026-12-24T01:15:00Z"); await quick(); assert.ok(db.tables.slack_cases.every((c) => c.ts), "the first one goes at 09:15 in China")
 })
 
 test("the suppliers' own words of 24 Dec, and no empty lines in a message", () => {

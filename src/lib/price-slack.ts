@@ -31,7 +31,8 @@ type FlagRow = { store: string; product_title: string; status: string; note: str
 // ShipGoods copy in Supabase (fast); falls back to the ShipGoods API when it doesn't cover the days.
 // Plus the USAdrop orders of the Google stores (from Shopify; cost = USAdrop quote × qty, store
 // average until the product has a quote). Orders ShipGoods billed anyway are only counted once.
-export async function priceUnits(): Promise<Unit[]> {
+// strict: an error when a source can't be read, for the weekly list (half the units would put the wrong products on it)
+export async function priceUnits(strict = false): Promise<Unit[]> {
   const from = day(Date.now() - 30 * 86400000)
   const to = day(Date.now())
   type Line = { product_id?: string; title: string; quantity: number; product_cost: number }
@@ -51,7 +52,8 @@ export async function priceUnits(): Promise<Unit[]> {
       m.set(k, u)
     }
   }
-  const ud = await usadropProductUnits(from, to).catch(() => null)
+  const ud = await usadropProductUnits(from, to).catch((e) => { if (strict) throw e; return null })
+  if (strict && ud?.failed?.length) throw new Error(`USAdrop units not read for ${ud.failed.join(", ")}`)
   for (const p of ud?.products || []) {
     if (!SHOPIFY_STORES[p.store] || STOPPED_STORES[p.store] || !p.title || NOT_A_PRODUCT.test(p.title)) continue
     const k = `${p.store}|${p.title}`
@@ -71,7 +73,9 @@ export async function priceUnits(): Promise<Unit[]> {
 // Keano clicks Agreed on Price Deductions, which closes the case ("Agreed …" in the thread).
 const HOW = "Answer in this thread with your new price per item, for example: 16.90"
 
-async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
+// Owner, 31 Dec 2026: not a message per product any more. The case goes on Monday's list (cost-week.ts). single = Keano
+// pressed "Send to Slack" on that row: that one is posted by itself, right away
+async function postOne(u: Unit, prev: FlagRow | null, single = false): Promise<string> {
   const db = getServiceClient()
   const tier = tierOf(u.qty)
   const avg = u.qty ? u.cogs / u.qty : 0
@@ -88,13 +92,14 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
     { k: "New price", v: "-" },
     { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, we sold ${u.qty} in 30 days: send your best price per item` },
   ], u.product_id)
-  const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: [HOW], data: { tier, ...(u.product_id ? { product_id: u.product_id } : {}) } })
+  const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: single ? [HOW] : [], data: { tier, ...(single ? { single: true } : {}), ...(u.product_id ? { product_id: u.product_id } : {}) } })
   // A higher tier for a product asked before: a line in its own thread, never a second message
   if (!r.created && (r.case.data.tier as number || 0) < tier) {
-    await patchCase(r.case, { set: { "Sold last 30 days": String(u.qty), "We pay now": `${usd(avg)} per unit (product + shipping)` }, status: "waiting_supplier", note: null, line: `Now ${u.qty} sold in 30 days. Can you go lower?`, data: { tier } })
+    await patchCase(r.case, { set: { "Sold last 30 days": String(u.qty), "We pay now": `${usd(avg)} per unit (product + shipping)` }, status: "waiting_supplier", note: null, ...(single ? { line: `Now ${u.qty} sold in 30 days. Can you go lower?` } : { log: `${u.qty} sold in 30 days` }), data: { tier } })
   }
+  if (single && !r.created && !r.case.data.single) await patchCase(r.case, { ...(r.case.ts ? {} : { line: HOW }), data: { single: true, week: undefined } })
   const fresh = await getCase("price", key)
-  if (fresh) await syncToSlack(fresh)
+  if (fresh && single) await syncToSlack(fresh, true)
   const after = await getCase("price", key)
   const data: PriceData = {
     ...(prev?.data || {}),
@@ -157,7 +162,7 @@ export async function sendPriceAsk(store: string, title: string): Promise<{ ts: 
   if (u.estimated) throw new Error("No USAdrop quote for all units yet: the cost would be a guess, so it's not asked")
   const prev = flags.get(`${store}|${title}`) || null
   if (prev?.data?.slack_ts && (prev.data.asked_tier || 0) >= tierOf(u.qty)) throw new Error("Already asked in Slack for this tier")
-  const ts = await postOne(u, prev)
+  const ts = await postOne(u, prev, true)
   const c = await getCase("price", `${store}|${title}`)
   if (!ts || !c?.channel) throw new Error("Saved as a case; Slack posting is paused, so it's posted when the pause is off")
   return { ts, url: slackThreadUrl(c.channel, ts) }
@@ -178,6 +183,12 @@ export async function syncPriceSlack(): Promise<{ checked: number; offers: numbe
     if (!f) continue
     checked++
     const offer = c.data.offer as { old?: string; next?: string; valid_from?: string } | undefined
+    // On this week's list: the row links to that message
+    const week = c.data.week
+    if (week && week.ts !== f.data?.slack_ts) {
+      f.data = { ...f.data, slack_ts: week.ts, slack_channel: week.channel, requested_at: new Date(Number(week.ts) * 1000).toISOString() }
+      await db.from("cs_product_flags").update({ data: f.data, updated_at: now() }).eq("kind", "price").eq("store", f.store).eq("product_title", f.product_title)
+    }
     const d = f.data || {}
     if (offer?.next && Number(offer.next) !== d.offered_new) {
       offers++

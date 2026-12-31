@@ -27,7 +27,7 @@ import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
 import { addressEmailed, addressShipped, askedSince, earlyPatch, oldAddressPatch, orderKey, ordersOnHold, remindAngel, withAngel, angelAsked, ANSWERED_LINE, EMAIL_LATE_LINE, REMIND_LINE } from "./address-rules"
-import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState, oneClaimPerOrder, productList, refundedLines, latest } from "./case-rules"
 import { cogClaims } from "./refund-cog"
 import { shipgoodsBills } from "./refund-cancel"
 import { billOf, cogLine } from "./refund-cancel-rules"
@@ -109,6 +109,15 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
         }
         // Day 7 (SA-SCM-01: never unfulfilled > 7 days): customer service decides, refund
         if (o.hours >= 168 && r.case.status === "waiting_supplier") await patchCase(r.case, { status: "waiting_cs", note: "day 7: refund the customer (7-day rule)" })
+        // "Ships tomorrow" or a tracking number, and Shopify still shows nothing: it stayed on "checking" for good, without a
+        // reminder and without the day 7 rule (31 Dec 2026). Now, 3 days later, it's their turn again, or a refund from day 7
+        else if (r.case.status === "checking" && !r.case.fields.some((f) => f.k === "Cancel asked")) {
+          // 3 days after their last word: a tracking number of today is in Shopify tomorrow
+          const since = Date.parse(latest(String(r.case.data.status_at || r.case.opened_at), r.case.data.last_reply_at))
+          if (Date.now() - since < 3 * 86_400_000) { /* not yet */ }
+          else if (o.hours >= 168) await patchCase(r.case, { status: "waiting_cs", note: "day 7: they said it ships, but Shopify shows no tracking. Check it, then refund (7-day rule)" })
+          else await patchCase(r.case, { status: "waiting_supplier", note: null, overdue: true, reminders: 1, log: "3 days later Shopify still shows no tracking" })
+        }
       }
       if (o.issue === "stuck") {
         const r = await openCase({
@@ -531,7 +540,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   try {
     const db = getServiceClient()
     const sw = await loadUsadropSwitch()
-    const { data: flags } = await db.from("cs_product_flags").select("store,product_title,data").eq("kind", "price").eq("status", "agreed")
+    const { data: flags } = await db.from("cs_product_flags").select("store,product_title,data").eq("kind", "price") // also asked again for a lower price: until then the agreed one counts (31 Dec 2026)
     const agreed = ((flags || []) as { store: string; product_title: string; data: { agreed_price?: number; agreed_at?: string } | null }[])
       .filter((f) => Number(f.data?.agreed_price) > 0 && f.data?.agreed_at && !hasSwitched(sw, f.store) && !STOPPED_STORES[f.store])
     if (agreed.length) {
@@ -838,7 +847,7 @@ async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
       continue
     }
     if (c.status === "checking" && said && !covered) {
-      const since = [...(c.history || [])].reverse().find((h) => /checking the next invoice/.test(h.text))?.at || c.supplier_replied_at || c.opened_at
+      const since = [...(c.history || [])].reverse().find((h) => /checking the next invoice/.test(h.text))?.at || String(c.data.status_at || c.data.last_reply_at || c.supplier_replied_at || c.opened_at) // when they said it, not their first reply (31 Dec 2026)
       // An invoice came in after "credited" and it doesn't show the money: ask again, once per invoice. ShipGoods bills
       // daily, so it gets one full day after its reply before we ask again.
       const last = newest[c.supplier]

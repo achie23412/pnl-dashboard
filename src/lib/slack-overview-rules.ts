@@ -3,7 +3,9 @@
 // refunded amount we need credited back, if we got it back"). Pure rules, no reads: slack-overview.ts gives them the Slack
 // messages, the cases, the orders as Shopify has them and the suppliers' own bills.
 // "They said yes" is never "done": done = Shopify or their bill shows it. What can't be checked is said, never guessed.
-import { emojiOnly, orderNumbersIn, saysCancelled, supplierByNumber } from "./slack-words"
+import { askKind, emojiOnly, isAskList, orderNumbersIn, perOrder, promised, refused, saysCancelled, supplierByNumber } from "./slack-words"
+import { WEEK_HEAD, numberedAnswers } from "./cost-week-text"
+export { promised, refused }
 
 export type Supplier = "usadrop" | "shipgoods"
 export type Msg = { ts: string; at: string; who: string; side: string; subtype?: string; text: string; files: string[]; tick?: boolean; emoji?: string; reply_count?: number; replies?: Msg[]; unread?: boolean } // unread = Slack didn't give the thread: not known, never "no answer"; emoji = they put any emoji on it (not a tick): that counts as an answer, they're working on it, and never as done (owner, 31 Dec 2026)
@@ -151,11 +153,7 @@ export function orderVerdict(intent: Intent, store: string | null, number: strin
 // Quality check answers: real content, or only "we will provide it"
 export const qcAnswered = (m: Msg | null | undefined) => !!m && (m.files.length > 0 || /true to size|material\s*:|matches our image|fit\s*:/i.test(m.text))
 const CLOSED = ["resolved", "refunded", "cancelled", "unverified"]
-const PROMISE = /\b(will|i'll|we'll|gonna|going to)\b[^.!?\n]{0,60}\b(refund|deduct|credit|resend|ship|provide|follow up|update|check|unify)|\blet me check\b/i
-const REFUSED = /\b(can'?t|can\s?not|couldn'?t|unable to|not able to|won'?t)\s+(\w+\s+){0,3}(refund|credit)|\bno room for\b|\bno\s+(cogs?\s+)?refund\b|\bdid\s?n'?t\s+overcharge\b/i
 const TOO_LATE = /\b(already|has|it)\s+(been\s+)?shipped\b|\bcan(no|')?t be cancel/i
-export const refused = (text: string) => REFUSED.test(low(text))
-export const promised = (text: string) => PROMISE.test(low(text)) && !refused(text)
 
 function caseVerdict(c: CaseIn, intent: Intent, reply: Msg | null, f: Facts, now: number): Verdict {
   const note = String(c.data?.note || "")
@@ -182,7 +180,7 @@ function caseVerdict(c: CaseIn, intent: Intent, reply: Msg | null, f: Facts, now
 }
 
 // ---- The rows: one line per order or product, however often it was asked ----
-type Ask = { ch: Channel | null; root: Msg | null; c: CaseIn | null; intent: Intent; supplier: Supplier; store: string | null; number: string | null; at: string; by: string; subject: string; full: string; side: "bot" | "team" }
+type Ask = { ch: Channel | null; root: Msg | null; c: CaseIn | null; intent: Intent; supplier: Supplier; store: string | null; number: string | null; at: string; by: string; subject: string; full: string; side: "bot" | "team"; list?: number }
 const HEAD = /^\*([A-Z][A-Z0-9 ,]+)\*\s*(?:·\s*(.*))?$/
 const HEAD_KIND: [RegExp, string][] = [[/^NOT SHIPPED/, "not_shipped"], [/^NO QUOTE/, "order_quote"], [/^ADDRESS PROBLEM$/, "address"], [/^CHANGE/, "change"], [/^TRACKING|^STUCK/, "stuck"], [/^BAD ITEM/, "bad_item"], [/^BEST SELLER CHECK/, "qc"], [/^HIGH COST|^OLD SUPPLIER|^CHEAPER ON|^PRICE REQUEST/, "cost"], [/^SUPPLIER CREDITS/, "credits"], [/^OUT OF STOCK/, "stock"], [/^QUESTION/, "question"], [/^SIZING/, "sizing"]]
 const LABEL: Record<Intent, string> = { ship: "Not shipped", track: "Tracking", cancel: "Cancel", address: "Address", change: "Change", item: "Wrong item", price: "Lower price", qc: "Quality check", credits: "Credits", stock: "Out of stock", question: "Question" }
@@ -191,6 +189,14 @@ const caseOrder = (c: CaseIn) => (c.store ? { store: c.store as string | null, n
 const productKey = (s: string) => low(s).replace(/\([^)]*\)\s*$/, "").replace(/[^a-z0-9|]+/g, "")
 export const supOf = (name: string): Supplier => (name.startsWith("usadrop-") ? "usadrop" : "shipgoods")
 
+// What a message says about one order. A list with ten orders gets one answer per line: "1. cancelled" is said about the
+// first order only (31 Dec 2026). null = it says nothing about this one
+const about = (m: Msg, num: string | null, root: string | null): Msg | null => {
+  const inRoot = root ? orderNumbersIn(root).length : 0, parts = num ? perOrder(m.text, root) : []
+  if (!parts.length || (parts.length < 2 && inRoot < 2)) return m
+  const mine = parts.find((p) => p.num.slice(-4) === num!.slice(-4))
+  return mine ? { ...m, text: mine.text } : null
+}
 export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = Date.now()): Row[] {
   const byTs = new Map(cases.filter((c) => c.channel && c.ts).map((c) => [`${c.channel}|${c.ts}`, c]))
   const used = new Set<number>()
@@ -207,6 +213,8 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     if (m.side === "bot") {
       const c = byTs.get(`${ch.id}|${m.ts}`) || null
       const head = m.text.split("\n")[0].match(HEAD)
+      // The weekly price list: one line, whatever the number of products on it
+      if (head && head[1] === WEEK_HEAD) { asks.push({ ...base, c: null, intent: "price", store: null, number: null, by: "Dashboard", side: "bot", subject: `list of ${plain(head[2] || "")}`, list: (m.text.match(/^\d+\. /gm) || []).length }); continue }
       const kind = c?.kind || (head && HEAD_KIND.find(([re]) => re.test(head[1]))?.[1])
       if (!kind || ["overflow", "list", "announcement"].includes(kind)) continue // the pinned posts and notices need no answer
       if (c) used.add(c.id)
@@ -217,6 +225,11 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
       const os = ordersOf(m.text)
       if (forTeam(m.text, f.team) || (!os.length && !isRequest(m.text))) continue
       const intent = intentOf(m.text)
+      // Our own "still need an answer" list: each line asks its own thing about its own order
+      if (isAskList(m.text)) {
+        for (const l of m.text.split("\n")) { const k = askKind(l), i = (Object.keys(LABEL) as Intent[]).find((x) => LABEL[x] === k), o = i && ordersOf(l)[0]; if (o) asks.push({ ...base, c: null, intent: i, ...o, by: m.who, side: "team", subject: `#${o.number}${o.store ? ` (${brand(o.store)})` : ""}`, full: plain(l) }) }
+        continue
+      }
       if (!os.length) asks.push({ ...base, c: null, intent, store: null, number: null, by: m.who, side: "team", subject: short(base.full, 110) })
       else for (const o of os.slice(0, 10)) asks.push({ ...base, c: null, intent, ...o, by: m.who, side: "team", subject: `#${o.number}${o.store ? ` (${brand(o.store)})` : ""}` })
     }
@@ -224,6 +237,8 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
   // Open cases whose message is older than what was read, or was never posted
   for (const c of cases) if (!used.has(c.id) && !c.closed_at && c.kind !== "overflow" && c.kind !== "list") {
     const t = c.data?.thread as { channel?: string; ts?: string } | undefined
+    // A lower price waits for the weekly list or is a line on it: nothing was asked about it by itself
+    if ((c.kind === "price" || c.kind === "cost") && !c.ts) continue
     if (t?.ts && asks.some((a) => a.root?.ts === t.ts)) continue // the dashboard's own note on a message of our team, already a line
     const o = c.order_number ? caseOrder(c) : null
     asks.push({ ch: channels.find((x) => x.id === (c.channel || t?.channel)) || null, root: null, c, intent: kindIntent(c.kind, c, ""), supplier: c.supplier, store: o?.store ?? c.store, number: o?.number ?? null, at: c.opened_at, by: "Dashboard", side: "bot", subject: plain(c.title), full: plain(c.title) })
@@ -250,11 +265,11 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     const c = [...list].reverse().find((a) => a.c && !a.c.closed_at)?.c || [...list].reverse().find((a) => a.c)?.c || null
     const intent = list.some((a) => a.intent === "address") ? "address" : list.some((a) => a.intent === "track") ? "track" : last.intent
     // Asked again in the thread by one of us = that is the moment that waits for an answer
-    const talk = list.flatMap((a) => a.root?.replies || []).sort((a, b) => a.at.localeCompare(b.at))
+    const talk = list.flatMap((a) => (a.root?.replies || []).flatMap((r) => (r.side === "supplier" ? about(r, last.number, a.root!.text) || [] : r))).sort((a, b) => a.at.localeCompare(b.at))
     const again = talk.filter((r) => r.side === "team" && isRequest(r.text) && !forTeam(r.text, f.team))
     const askedAt = [last.at, ...again.map((r) => r.at)].sort().pop()!
     const inThread = talk.filter((r) => r.side === "supplier")
-    const outside = theirs.filter((t) => t.supplier === last.supplier && t.m.at > list[0].at && (last.number ? t.orders.has(last.number) : false)).map((t) => t.m)
+    const outside = theirs.filter((t) => t.supplier === last.supplier && t.m.at > list[0].at && (last.number ? t.orders.has(last.number) : false)).map((t) => about(t.m, last.number, null) || t.m)
     let loose = false
     let heard = [...inThread, ...outside].sort((a, b) => a.at.localeCompare(b.at))
     if (!heard.length && !last.number && last.side === "team") {
@@ -269,7 +284,8 @@ export function buildRows(channels: Channel[], cases: CaseIn[], f: Facts, now = 
     const ourWords = [...list.flatMap((a) => (a.root ? [{ at: a.at, emoji: a.root.emoji }] : [])), ...talk.filter((r) => r.side !== "supplier")]
     const put = ourWords.filter((m) => m.emoji).sort((a, b) => a.at.localeCompare(b.at)).pop(), wrote = said && !said.files.length ? emojiOnly(said.text) : undefined
     const emoji = (!!put && put.at >= askedAt) || (!!wrote && said!.at > askedAt)
-    const v: Verdict = c ? caseVerdict(c, intent, inThread.filter(qcAnswered).pop() || said, f, now)
+    const got = last.list ? new Set(inThread.flatMap((r) => numberedAnswers(r.text, last.list!).answers.map((a) => a.n))).size : 0
+    const v: Verdict = last.list ? { done: got >= last.list ? "yes" : "no", fact: `${got} of ${last.list} lines answered` } : c ? caseVerdict(c, intent, inThread.filter(qcAnswered).pop() || said, f, now)
       : last.number ? orderVerdict(intent, last.store, last.number, f, last.supplier, now, said)
       : intent === "qc" ? (qcAnswered(inThread.filter(qcAnswered).pop()) ? { done: "yes", fact: `Answered in Slack ${day(inThread.filter(qcAnswered).pop()!.at)}` } : { done: "no", fact: "No photos, video or answers" })
       : { done: "unknown", fact: "Nothing to check it against" }

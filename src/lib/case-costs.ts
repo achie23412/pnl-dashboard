@@ -203,13 +203,13 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       if (prev?.closed_at) {
         const days = (Date.now() - Date.parse(prev.closed_at)) / 86400000
         if (!AUTO_NOTE.test(String(prev.data.note || "")) && days < QUIET_DAYS) continue
-        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined, ...asked }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above the old supplier's quote" : w.mode === "1688" ? "too high for what it costs on 1688" : `COGS ${w.pct}%`})`, ...(w.link ? { title, ...(prev.ts ? { line: threadLine(w.link) } : {}) } : {}) })
+        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined, ...asked }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above the old supplier's quote" : w.mode === "1688" ? "too high for what it costs on 1688" : `COGS ${w.pct}%`})`, ...(w.link ? { title } : {}) })
         if (w.mode === "quote") quote++; else high++
         continue
       }
       const r = await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title, fields: w.fields, data: asked })
       // It was open before without the link
-      if (w.link && r && !r.created && !r.case.data.asked_1688) await patchCase(r.case, { title, data: asked, ...(r.case.ts ? { line: threadLine(w.link) } : {}) })
+      if (w.link && r && !r.created && !r.case.data.asked_1688) await patchCase(r.case, { title, data: asked }) // the link is on the weekly list (cost-week.ts), no line of its own
       if (w.mode === "quote") quote++; else high++
     } catch (e) { errors.push(`${w.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
@@ -242,7 +242,6 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   return { high, quote: urgent.length, closed, alert, sheet: sheetIn, errors }
 }
 
-const threadLine = (link: string) => `${LINK_FIELD}: ${link}\n${QUESTION}`
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
 
 // The 1688 link on the price messages (cheaper-rules.ts): on an OLD SUPPLIER QUOTED LESS message, and on a product of its

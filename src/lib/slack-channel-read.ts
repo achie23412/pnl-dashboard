@@ -17,7 +17,7 @@ import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { patchCase as patchCaseRaw, openCase, openCases, updateCase, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic, type Patch } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
-import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, supplierCost, replyWords } from "./slack-words"
+import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, supplierCost, replyWords, perOrder, isAskList } from "./slack-words"
 import { shopOrder } from "./case-sources"
 import { lineFor } from "./supplier-stock-words"
 import { saveSlackCosts, loadSlackCosts, type SlackCost } from "./slack-costs"
@@ -245,10 +245,14 @@ export async function backfillSlackCosts(days = 30): Promise<{ learned: number; 
 class NotSaved extends Error {}
 
 async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State; touched?: Set<number> }): Promise<number> {
-  const text = m.text || ""
+  const whole = m.text || ""
+  // Our "still need an answer" list (Slack Overview's Copy button) asks about things that are open already: no new request
+  if (isInternal(m.user) && isAskList(whole)) return 0
   // Every case this message changes is remembered, so a Slack event brings only those in line with Slack
   const patchCase = async (c: Case, p: Patch) => { const r = await patchCaseRaw(c, p); where?.touched?.add(c.id); return r }
-  const nums = orderNumbersIn(text).length ? orderNumbersIn(text) : rootText ? orderNumbersIn(rootText) : []
+  // Every order gets its own part of the message, never the answer of another order (31 Dec 2026)
+  const parts = perOrder(whole, rootText)
+  const nums = parts.map((p) => p.num)
   if (!nums.length) return 0
   // Cases save the Shopify order name ("#1169"); older ones may have the bare number
   const { data, error } = await db().from("slack_cases").select("*").eq("supplier", supplier).in("order_number", [...nums, ...nums.map((n) => `#${n}`)]).limit(50)
@@ -258,16 +262,18 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   const S = SUPPLIER_NAME[supplier]
   const at = new Date(Number(m.ts) * 1000).toISOString()
   const day = dayOf(at)
-  const both = `${text} ${rootText || ""}`
   // The supplier's cost for this order's product → the price rules (owner, 21 Dec 2026)
-  if (fromSupplier && supplierCost(text)) {
-    try { await saveSlackCosts(await costsFrom(text, rootText, supplier, at, link)) } catch (e) { errors.push(`cost in Slack: ${e instanceof Error ? e.message : String(e)}`) }
+  if (fromSupplier && supplierCost(whole)) {
+    try { await saveSlackCosts(await costsFrom(whole, rootText, supplier, at, link)) } catch (e) { errors.push(`cost in Slack: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // Whole message (up to 1000): a long product link used to eat the 300 and cut the words off (#51097, 17 Dec 2026)
-  const log = `${fromSupplier ? S : "team"}${NOT_IN_THREAD}${text.replace(/\s+/g, " ").slice(0, 1000)}`
+  const logOf = (t: string) => `${fromSupplier ? S : "team"}${NOT_IN_THREAD}${t.replace(/\s+/g, " ").slice(0, 1000)}`
   let n = 0
   let asked = 0
-  for (const num of nums) {
+  for (const { num, text, sure } of parts) {
+    const log = logOf(text)
+    // The store: from this order's part and its own line in the message above it
+    const both = `${text} ${rootText ? (nums.length > 1 && rootText.split(/\n+/).find((l) => orderNumbersIn(l).includes(num))) || rootText : ""}`
     const mine = pickStore(all.filter((c) => digits(c.order_number) === num), both)
     if (!mine.length) {
       if (all.some((c) => digits(c.order_number) === num)) errors.push(`#${num}: a Slack message names it, but more than one store has that order number and the message doesn't say which`)
@@ -283,6 +289,11 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
           if (await trackRequest(num, store, text, supplier, where.channel, m.thread_ts || m.ts, at, link).catch((e) => { errors.push(`#${num}: ${e instanceof Error ? e.message : String(e)}`); return false })) n++
         }
       }
+      continue
+    }
+    // Several orders in one sentence and it isn't clear what was said about which: a person reads it, nothing changes
+    if (!sure) {
+      if (fromSupplier) for (const c of mine.filter((x) => !x.closed_at)) { await patchCase(c, { by: S, log, needs_look: true, supplier_replied_at: at, overdue: false }); n++ }
       continue
     }
     // A new post (not a reply) about an order that already has an open thread in this chat: the bot points to that

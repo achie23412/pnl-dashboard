@@ -9,7 +9,8 @@ fake("@/lib/coach-report", { slackApi: async (method, body) => { slack.calls.pus
 fake("@/lib/slack-channels", { channelId: async (n) => `C_${n}`, channelName: (t, s) => (s === "usadrop" ? `usadrop-${t}` : t), TOPICS: ["open-orders"] })
 fake("@/lib/slack-cases", { knowPeople: async () => ({}), sideOf: (u) => ({ UTEAM: "team", UANGEL: "team", USUP: "supplier" })[u] || "unknown" })
 const { ordersOf, buildRows, moneyLines, moneyTotals, orderVerdict, asksUs, refused, promised, plain, isRequest } = await import("../src/lib/slack-overview-rules.ts")
-const { emojiFrom, emojiOnly } = await import("../src/lib/slack-words.ts")
+const { emojiFrom, emojiOnly, askText, askLine } = await import("../src/lib/slack-words.ts")
+const { weekText } = await import("../src/lib/cost-week-text.ts")
 
 const NOW = Date.parse("2026-12-29T09:00:00Z")
 const T = (d, h = 10) => new Date(Date.UTC(2026, 11, d, h)).toISOString()
@@ -297,4 +298,25 @@ test("an address case that closed because the parcel left is not done", () => {
   const rows = buildRows([chat("address-errors", a, b, c, d)], [cs(a, "120901", "shipped, Other AB1"), cs(b, "120902", "shipped, Other AB2"), cs(c, "120903", "shipped, the address is right"), cs(d, "120904", "customer confirmed the address")], f, NOW)
   assert.deepEqual(rows.map((r) => [r.what.match(/\d+/)[0], r.tab]).sort(), [["120901", "none"], ["120902", "open"], ["120903", "done"], ["120904", "done"]])
   assert.equal(plain("<tel:+31612345678|+31 6 12345678> <mailto:a@b.test>"), "+31 6 12345678 a@b.test")
+})
+
+test("the weekly price list is one line: how many of its products have an answer", () => {
+  const list = weekText(1, ["Gilet", "Coat", "Boots"].map((product, i) => ({ product, store: SA, sold: 30 - i, price: "$20.00", target: "$17.00" })), true)
+  const row = (...replies) => buildRows([chat("usadrop-price-deductions", msg("bot", 15, list, { replies: replies.map((t) => msg("supplier", 16, t)) }))], [
+    // Lower prices that were never posted by themselves aren't asked yet; the lines on the list are counted once, on the list
+    kase(null, { kind: "cost", supplier: "usadrop", store: SA, product: "Gilet", title: "Gilet (Susan & Allen) — Cost too high", data: { week: { n: 1 } } }),
+    kase(null, { kind: "price", supplier: "usadrop", store: SA, product: "Hat", title: "Hat (Susan & Allen) — Price request" }),
+  ], facts())
+  const none = row(); assert.deepEqual([none.length, none[0].kind, none[0].tab], [1, "Lower price", "none"]); assert.match(none[0].what, /list of week 1/)
+  const some = row("1. 18\n2. can't"); assert.deepEqual([some.length, some[0].tab], [1, "open"]); assert.match(some[0].fact, /2 of 3/)
+  assert.equal(row("1. 18\n2. can't", "3. 17")[0].tab, "done")
+})
+
+test("our own list pasted in Slack: a line per order with its own question and its own answer", () => {
+  const list = askText([askLine("Cancel", "#51195 (Susan & Allen)", false), askLine("Not shipped", "#51086 (Susan & Allen)", false)], "Celine and Becky")
+  const f = facts([order(SA, "51195"), order(SA, "51086")])
+  const rows = buildRows([chat("usadrop-open-orders", msg("team", 15, list, { replies: [msg("supplier", 16, "1. cancelled")] }))], [], f)
+  const by = (no) => rows.find((r) => r.what.includes(no))
+  assert.deepEqual(rows.map((r) => r.kind).sort(), ["Cancel", "Not shipped"])
+  assert.equal(by("51086").tab, "none", "nothing was said about this one"); assert.notEqual(by("51195").tab, "none")
 })

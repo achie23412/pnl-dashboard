@@ -21,14 +21,14 @@ import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { costLines, priceSaid, LINK_FIELD } from "./cheaper-rules"
-import { emojiFrom, parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, ANSWER_LINE } from "./slack-words"
+import { emojiFrom, parseWords, replyWords, plainQuote, supplierCost, withTags, addressAnswer, holdAnswer, requestKind, orderNumbersIn, saidLater, asksUs, ANSWER_LINE } from "./slack-words"
 import { refundedReply, cogAgreed, PARCEL_REMINDER } from "./refund-cancel-rules"
 import { SUPPLIER_CONTACTS, tagSupplier } from "./slack-tags"
 import { mergeFields, nextStamp } from "./case-merge"
 import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 import { ASK_REMINDER, stockReply, type StockData } from "./stock-auto-rules"
 import { ANGEL, addressEmailed, addressGo, addressLines, lateLine, orderKey, saysDone, saysMore } from "./address-rules"
-import { answeredSince, chinaDayHours, inChinaDay, mayStillShip, askAgain, ONE_A_DAY } from "./slack-nudge"
+import { answeredSince, chaseLine, chinaDayHours, inChinaDay, mayPost, mayStillShip, askAgain, openPromise, ONE_A_DAY, PROMISE_HOURS } from "./slack-nudge"
 export { ANGEL }
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
@@ -52,6 +52,9 @@ export type CaseData = {
   read_until?: string // last thread reply read
   overflow_of?: number // case id of the "More cases today" message this case is listed in
   links?: Record<string, string>
+  week?: { key: string; channel: string; ts: string; n: number } // the weekly price list it is on, and its line there (cost-week.ts)
+  single?: boolean // a lower price Keano sent on its own with the button on Price Deductions
+  chased?: string // when the bot asked about a promise that wasn't done
   [k: string]: unknown
 }
 
@@ -78,7 +81,7 @@ type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAft
 // Order kinds are lines in the daily list: their reminder is the list's one "Still no answer today" line (slack-lists.ts),
 // so their own reminder texts are never posted; the hours still decide the Overdue list.
 // The new Slack messages of 20 Dec 2026 wait for Keano's OK on their exact texts ("not yet", 20 Dec). Off = Slack works
-// as before: no "already has a thread" reply, no weekly HIGH COST list (and since 21 Dec no HIGH COST posts one by one),
+// as before: no "already has a thread" reply (lower prices go out as one list a week since 31 Dec, cost-week.ts),
 // and the bot doesn't join a person's order thread. On = all of it at once.
 export const NEW_SLACK_MESSAGES = false
 
@@ -102,9 +105,10 @@ export const KIND: Record<CaseKind, KindMeta> = {
   sizing: { topic: "sizing", label: "Sizing", reminders: [{ hours: 48, text: "Still waiting for the real measurements." }], overdueAfterHours: 72 },
   // W8 / W9 (2 working days)
   // No reminder (owner, 24 Dec 2026: "keep it clean and lean"): 10 were sent in 12 days, 0 answers. Then Keano's list
-  price: { topic: "price-deductions", label: "Price request", reminders: [], overdueAfterHours: 96 },
+  // Owner, 31 Dec 2026: lower prices go on one list a week (cost-week.ts). Its answer is awaited as one list, not per product
+  price: { topic: "price-deductions", label: "Price request", reminders: [] },
   // Daily PRICES list (case-costs.ts, Arthur & Bryan): cost share above the limit, or 5+ sold in 7 days without a quotation
-  cost: { topic: "price-deductions", label: "Prices", reminders: [], overdueAfterHours: 96 },
+  cost: { topic: "price-deductions", label: "Prices", reminders: [] },
   quote: { topic: "price-deductions", label: "New quotes", reminders: [{ hours: 48, text: "Still waiting for the quotes." }], overdueAfterHours: 96 },
   // W10 + W11 (one message per week; reminder on Thursday)
   credits: { topic: "supplier-payments", label: "Credits", reminders: [{ hours: 72, text: "Please confirm the credit." }], overdueAfterHours: 120 },
@@ -384,8 +388,12 @@ export async function topicChannel(c: Pick<Case, "kind" | "supplier">): Promise<
 
 const slackErr = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+// Every request for a lower price: 20 or 60 sold, cost too high, the old supplier was cheaper, cheaper on 1688
+export const onWeekList = (c: Pick<Case, "kind" | "data">): boolean => (c.kind === "price" || c.kind === "cost") && !c.data.single
+
 // Bring one case's Slack message in line with the table: post it (cap/overflow), edit it, post its thread lines
-export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?: boolean; lines?: number; error?: string }> {
+// click = Keano sends this one himself: it goes out at any hour
+export async function syncToSlack(c: Case, click = false): Promise<{ posted?: boolean; edited?: boolean; lines?: number; error?: string }> {
   if (await slackPaused()) return {}
   if (c.kind === "list" || isListKind(c.kind)) return {} // the daily lists (slack-lists.ts syncLists)
   if (c.data.dashboard_only) {
@@ -397,14 +405,21 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     }
     return {}
   }
+  // A lower price is a line on the week's list, never a message of its own (owner, 31 Dec 2026: 54 of 70 messages with one
+  // product each got no answer; before that, 21 Dec: "STOP SENDING SO MANY OF THESE"). "Agreed: $16.90" goes in that thread
+  const week = onWeekList(c) ? c.data.week : undefined
+  if (week && (c.data.outbox || []).length) {
+    try {
+      const lines = await flushOutbox({ ...c, channel: week.channel, ts: week.ts }, `${week.n}. ${c.product || c.title.split(" — ")[0]}: `)
+      if (!c.ts) return { lines }
+    } catch (e) { return { error: `${c.title}: ${slackErr(e)}` } }
+  }
+  if (!c.ts && onWeekList(c)) return {}
   try {
     // 1) Not posted yet (open cases only; a case closed before it was ever posted stays dashboard-only)
     if (!c.ts && !c.data.overflow_of) {
       if (c.closed_at) return {}
-      // HIGH COST products go in one weekly message per supplier (cost-week.ts), never one post each (owner, 20 Dec 2026)
-      // Owner, 21 Dec 2026 ("STOP SENDING SO MANY OF THESE": 15 a day on 19 and 20 Dec): no HIGH COST post one by one, also
-      // with the flag off. They stay open on Supplier Cases until the weekly list (flag on) or Keano decides otherwise.
-      if (c.kind === "cost" && c.fields.some((f) => f.k === "Mode" && f.v === "high")) return {}
+      if (!click && !mayPost(c.kind, isOrderKind(c.kind), Date.now())) return {} // waits for the supplier's morning
       const channel = c.channel || (await topicChannel(c))
       // Owner: every case its own thread, never bundled. Orders always post (the customer waits); product cases
       // (prices, best sellers, sizing, …) over 15 new a day in one chat wait for the next day, oldest first.
@@ -478,7 +493,7 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
 // Thread lines one at a time (audit, 20 Dec 2026): a line comes off the outbox (saved) before it's posted, so two runs at
 // the same moment never post the same line, and a run stopped halfway never posts it a second time. Before, every line
 // was posted first and only then taken off. A post that fails puts its line back in front.
-async function flushOutbox(c: Case): Promise<number> {
+async function flushOutbox(c: Case, before = ""): Promise<number> {
   if (!(c.data.outbox || []).length || !c.ts || !c.channel) return 0
   let sent = 0
   for (let i = 0; i < 50; i++) {
@@ -492,7 +507,7 @@ async function flushOutbox(c: Case): Promise<number> {
     // nothing left, or the case kept changing under us: the rest goes next run
     if (!row || line === null) break
     try {
-      await slackApi("chat.postMessage", { channel: c.channel, thread_ts: c.ts, text: line, unfurl_links: false, unfurl_media: false }, true)
+      await slackApi("chat.postMessage", { channel: c.channel, thread_ts: c.ts, text: `${before}${line}`, unfurl_links: false, unfurl_media: false }, true)
     } catch (e) {
       await updateCase(c.id, (cur) => ({ data: { ...cur.data, outbox: [line, ...(cur.data.outbox || [])] } })).catch(() => null)
       throw e
@@ -507,8 +522,17 @@ async function flushOutbox(c: Case): Promise<number> {
 // ship today" for those. nudged = supplier + topic that had a reminder today (nudgedToday); this adds to it.
 export const nudgedToday = (cases: Pick<Case, "kind" | "supplier" | "last_reminder_at">[]): Set<string> =>
   new Set(cases.filter((c) => !isOrderKind(c.kind) && c.last_reminder_at && Date.now() - Date.parse(c.last_reminder_at) < ONE_A_DAY).map((c) => `${c.supplier}|${c.kind}`))
+// Promises asked about in the last day, per supplier: at most CHASE_A_DAY, so twelve old ones never land in one minute
+export const CHASE_A_DAY = 3
+export const chasedToday = (cases: Pick<Case, "supplier" | "data">[]): Record<Supplier, number> => {
+  const out: Record<Supplier, number> = { usadrop: 0, shipgoods: 0 }
+  for (const c of cases) if (c.data.chased && Date.now() - Date.parse(c.data.chased) < ONE_A_DAY) out[c.supplier]++
+  return out
+}
+// Prices have the weekly list, out of stock has its own question every week
+const CHASE: Kind[] = ["not_shipped", "order_quote", "stuck", "change", "bad_item", "qc", "sizing", "quote", "credits"]
 const askedInSlack = (c: Case) => c.fields.find((f) => f.k === "Asked in Slack")?.v
-export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>, nudged?: Set<string>): Promise<Case> {
+export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<string>, nudged?: Set<string>, chased?: Record<Supplier, number>): Promise<Case> {
   if (snap.closed_at || snap.kind === "overflow" || snap.kind === "list") return snap
   // The row as it is now, not the run's list from minutes ago (audit, 20 Dec 2026): a supplier answer that came in through
   // a Slack event meanwhile must stop the reminder, and its status must not be written back to "waiting"
@@ -520,7 +544,9 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
     return patchCase(c, { status: "resolved", note: "a chat message, not a request", needs_look: false, overdue: false, data: { outbox: [] } })
   }
   const meta = KIND[c.kind]
-  const base = c.data.base_at || c.opened_at
+  // Nobody was asked yet (it waits for their morning): no clock
+  if (!isOrderKind(c.kind) && !c.ts && !c.data.thread && !c.data.overflow_of) return c
+  const base = c.data.base_at || (!isOrderKind(c.kind) && c.data.posted_at as string | undefined) || c.opened_at
   const h = workHours(base, c.supplier, hol, !!meta.calendar)
   let cur = c
   // Days waiting (orders, address): calendar days, edits the line, no new post
@@ -539,9 +565,21 @@ export async function tickDeadlines(snap: Case, hol: Holiday[], onHold?: Set<str
       cur = await patchCase(cur, { data: { customer_late: now() }, needs_look: true, log: `${cur.status === "waiting_customer" ? "the customer" : "customer service"} hasn't moved this in 2 days: on Angel's to-do` })
     }
   }
+  const held = cur.kind === "not_shipped" && (!!cur.data.wait_quote || !!onHold?.has(orderKey(cur.store, cur.order_number)))
+  // "Will resend it", "ships tomorrow", "let me check" and 3 working days later still open: asked once, in their own words
+  // (owner, 31 Dec 2026: "Chase promises"). A credit they agreed to is followed on the next bill (case-sources.ts)
+  if ((cur.status === "waiting_supplier" || (cur.status === "checking" && cur.kind !== "credits")) && CHASE.includes(cur.kind) && !cur.data.chased && !held && inChinaDay(Date.now()) && (chased?.[cur.supplier] || 0) < CHASE_A_DAY) {
+    const p = openPromise(cur.history || [], SUPPLIER_NAME[cur.supplier], saidLater, asksUs)
+    if (p && workHours(p.at, cur.supplier, hol, !!meta.calendar) >= PROMISE_HOURS) {
+      const line = chaseLine(p, cur.kind)
+      cur = await patchCase(cur, { line, log: `asked about their promise: ${line}`, data: { chased: now() } })
+      if (chased) chased[cur.supplier]++
+      return cur
+    }
+  }
   // Only while we wait for the supplier
   if (cur.status !== "waiting_supplier") return cur
-  if (cur.kind === "not_shipped" && (cur.data.wait_quote || onHold?.has(orderKey(cur.store, cur.order_number)))) return cur
+  if (held) return cur
   // Out of stock: they answered, but not clearly. Keano reads it first, so no "please answer yes or no" meanwhile
   if (cur.kind === "stock" && cur.needs_look) return cur
   // An assistant, not a second voice (owner, 24 Dec 2026): one reminder, in the supplier's day, and none once they wrote
@@ -913,11 +951,15 @@ export async function rereadStockAnswers(): Promise<number> {
 // Read one case's thread: new replies → fields/status; ✅ on the post → resolved. Returns true when something changed.
 export async function readThread(c: Case): Promise<{ changed: boolean; error?: string }> {
   if (!c.ts || !c.channel || c.kind === "announcement" || c.kind === "list") return { changed: false }
+  // As it is now: the 15-minute run reads its list of cases at the start, and an answer that came in meanwhile was already
+  // handled by the Slack event. With the old copy it counted twice and the bot wrote its line twice (31 Dec 2026)
+  const mine = await getCaseById(c.id).catch(() => null)
+  if (mine?.ts) c = mine
   let msgs: SlackMsg[]
   try {
     msgs = ((await slackApi("conversations.replies", { channel: c.channel, ts: c.ts, limit: 200, ...(c.data.read_until ? { oldest: c.data.read_until } : {}) }, false)).messages || []) as SlackMsg[]
   } catch (e) { return { changed: false, error: slackErr(e) } }
-  await knowPeople(msgs as Writer[]).catch(() => null)
+  await knowPeople(msgs.flatMap((m) => [m as Writer, ...(m.reactions || []).flatMap((r) => (r.users || []).map((user) => ({ user })))])).catch(() => null) // also who only put a tick or an emoji on it
   let cur = c
   let changed = false
   const root = msgs.find((m) => m.ts === c.ts)
@@ -968,6 +1010,10 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   // Not shipped, Angel still has to email the customer: Angel's ✅ means "emailed", not that the order shipped
   const angelTick = !!root && cur.kind === "not_shipped" && !!lateLine(cur) && (root.reactions || []).some((r) => DONE.includes(r.name) && (r.users || []).includes(ANGEL))
   if (tick.close && angelTick) { cur = await patchCase(cur, { ...EMAILED, data: { tick_used: tick.used }, by: "Slack tick", log: "customer emailed (Angel's tick)" }); changed = true }
+  // The supplier's own tick on NOT SHIPPED says they saw it, not that it left: Shopify has to show it (31 Dec 2026)
+  else if (tick.close && cur.kind === "not_shipped" && !(root!.reactions || []).some((r) => DONE.includes(r.name) && (r.users || []).some((u) => isInternal(u)))) {
+    cur = await patchCase(cur, { ...(cur.status === "waiting_supplier" ? { status: "checking" as const, note: "they ticked it, checking Shopify" } : {}), by: SUPPLIER_NAME[cur.supplier], log: `${SUPPLIER_NAME[cur.supplier]} ticked it: checking Shopify`, data: { tick_used: tick.used } }); changed = true
+  }
   else if (tick.close && cur.kind !== "stock") { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used, ...(cogAgreed(cur) ? { credit: true } : {}) } }); changed = true }
   else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
   // Any other emoji of theirs on the message = they're working on it (owner, 31 Dec 2026): the same as a reply, so no reminder.

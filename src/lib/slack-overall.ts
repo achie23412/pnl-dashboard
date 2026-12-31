@@ -6,6 +6,9 @@ import { askLine } from "./slack-words"
 
 export const SUPPLIERS: Supplier[] = ["usadrop", "shipgoods"]
 export const SUP: Record<Supplier, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
+// Who the ready-made message is for, and the chat where the dashboard reads the answers per order (owner, 31 Dec 2026: "what supplier")
+export const WHO: Record<Supplier, string> = { usadrop: "Celine and Becky", shipgoods: "Cici" }
+export const ASK_CHAT: Record<Supplier, string> = { usadrop: "usadrop-open-orders", shipgoods: "open-orders" }
 export type Share = { yes: number; of: number }
 export const pct = (s: Share) => (s.of ? Math.round((s.yes / s.of) * 100) : null)
 export const took = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`)
@@ -75,7 +78,7 @@ export type Tip = { id: string; tone: Row["tone"]; fact: string; todo: string; s
 const usd = (n: number) => `$${n.toFixed(2)}`
 const WHAT: Record<string, string> = { "Lower price": "lower price requests", "Quality check": "quality checks", "Not shipped": "questions about late orders", Question: "loose questions", "Out of stock": "out of stock questions", Address: "address problems", Tracking: "tracking questions" }
 const INSTEAD: Record<string, string> = {
-  "Lower price": "Try one list a week with only the products that sell, instead of a message per product.",
+  "Lower price": "They go out as one list a week now, best sellers first. The open ones come back on Monday's list.",
   "Quality check": "Ask it only for products that sell now, a few at a time, with a date.",
 }
 const both = (part: (s: Supplier) => string | null) => SUPPLIERS.map(part).filter(Boolean).join(" · ")

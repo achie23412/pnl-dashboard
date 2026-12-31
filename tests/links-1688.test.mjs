@@ -131,7 +131,7 @@ test("no exact match, an old one, no yuan rate or a country without prices = no 
   assert.match(r.errors.join(), /no yuan rate/)
 })
 
-test("OLD SUPPLIER QUOTED LESS: a new one has the link in it, one that is in Slack gets it once in its thread", async () => {
+test("OLD SUPPLIER QUOTED LESS: the link goes in the message; no line of its own in the thread (it is on the weekly list)", async () => {
   start([AVIATOR], { 1000003: 55 }); world.old[AVIATOR.url] = 48
   at("2026-12-27T09:45:00Z"); await run() // Sunday: the message as it always was
   assert.equal(cases().length, 1)
@@ -142,10 +142,9 @@ test("OLD SUPPLIER QUOTED LESS: a new one has the link in it, one that is in Sla
     "*OLD SUPPLIER QUOTED LESS* · Men's Sherpa Aviator Coat (Walsh & Farley)", "Quotation: $55.00", "Our old supplier quoted: $48.00", "Can you do: $48.00 or less",
     "Same product on 1688: ¥85 https://detail.1688.com/offer/658134303388.html", "Product link: https://walshfarley.com/products/p1000003",
   ])
-  const line = "Same product on 1688: ¥85 https://detail.1688.com/offer/658134303388.html\nCan you buy it there and send us a new price?"
-  assert.deepEqual(cases()[0].data.outbox, [line])
+  assert.deepEqual(cases()[0].data.outbox || [], [])
   await run(); at("2026-12-29T09:45:00Z"); await run()
-  assert.deepEqual(cases()[0].data.outbox, [line])
+  assert.deepEqual(cases()[0].data.outbox || [], [])
   assert.equal(cases().length, 1)
 })
 

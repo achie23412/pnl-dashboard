@@ -213,7 +213,7 @@ test("no feed room: nothing changes and nobody is told; it goes the next day", a
   const r = await run()
   assert.deepEqual([on(S, 111).length, posts(), cases().length, r.waiting.length], [4, [], 0, 1])
   assert.match((await supplierStock(true)).items[0].auto, /couldn't go by itself yet: .*20% maximum/)
-  room = {}; at("2026-12-25T00:10:00Z"); await run()
+  room = {}; at("2026-12-25T01:10:00Z"); await run()
   assert.equal(on(S, 111).length, 2)
   // And back on waits for room too
   at("2027-01-01T02:00:00Z"); await run(); reply("yes"); room[S] = false; await run()

@@ -6,7 +6,7 @@
 // Slack events (/api/slack/events) read one thread the moment someone replies.
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
-import { openCases, readThread, rereadStockAnswers, tickDeadlines, nudgedToday, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
+import { openCases, readThread, rereadStockAnswers, tickDeadlines, nudgedToday, chasedToday, onWeekList, isOrderKind, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, quickAddressCheck, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { autoCancelRefunded, deliveredCancels } from "./refund-cancel"
 import { refreshRecentRefunds } from "./refund-pnl"
@@ -19,7 +19,8 @@ import { syncQcSlack } from "./qc-trigger"
 import { readListThread } from "./slack-lists"
 import { readSupplierChannels, restoreCutLines, backfillSlackCosts } from "./slack-channel-read"
 import { findAsks } from "./slack-asks"
-import { syncCostWeek, isWeeklyCost } from "./cost-week"
+import { syncCostWeek } from "./cost-week"
+import { mayPost } from "./slack-nudge"
 import { aiReadUnclear } from "./ai-read"
 import { addProductIds } from "./case-product-id"
 import { autoStock } from "./stock-auto"
@@ -98,9 +99,9 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const open = await openCases()
   const onHold = ordersOnHold(open)
   for (const c of open) if (c.kind === "order_quote") onHold.add(orderKey(c.store, c.order_number)) // not quoted yet: they can't ship it
-  const nudged = nudgedToday(open)
+  const nudged = nudgedToday(open), chased = chasedToday(open)
   for (const c of open) {
-    try { await tickDeadlines(c, hol, onHold, nudged); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+    try { await tickDeadlines(c, hol, onHold, nudged, chased); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // A new USAdrop order with an address problem: on hold within 15 minutes, day and night (owner, 24 Dec 2026)
   const address = await quickAddressCheck().catch(err)
@@ -127,7 +128,7 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   // Once: supplier costs said in the last 30 days of Slack → price rules (owner, 21 Dec 2026). Reading only.
   const slackCosts = left() ? await backfillSlackCosts().catch(err) : skip
   const asks = left() ? await findAsks().catch(err) : skip // questions in Slack that wait for our answer → To-do (reading only)
-  const costWeek = left() ? await syncCostWeek().catch(err) : skip // the weekly HIGH COST message (Monday) and its numbered answers
+  const costWeek = left() ? await syncCostWeek().catch(err) : skip // the weekly price list (Monday) and its numbered answers
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip
@@ -173,13 +174,14 @@ export async function pushAll(opts: { newPosts?: boolean; ids?: number[]; until?
     const pending = (c.data.outbox || []).length > 0 || unposted || (c.ts && render(c) !== c.data.rendered) || (c.data.overflow_of && render(c) !== c.data.rendered)
     if (!pending) continue
     if (!c.ts && !c.data.overflow_of && !c.data.dashboard_only) {
-      if (!opts.newPosts) continue
-      // A HIGH COST product goes in the weekly message and is never posted on its own (syncToSlack skips it), so it doesn't
-      // take one of the chat's new-message places (audit, 20 Dec 2026; since 21 Dec also with NEW_SLACK_MESSAGES off)
-      if (isWeeklyCost(c)) continue
-      const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
-      if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue
-      newIn[chat] = (newIn[chat] || 0) + 1
+      // A lower price is on the weekly list and never posted on its own: only its lines in that list's thread go out
+      if (onWeekList(c)) { if (!c.data.week || !(c.data.outbox || []).length) continue }
+      else {
+        if (!opts.newPosts || !mayPost(c.kind, isOrderKind(c.kind), Date.now())) continue // waits for their morning, takes no place
+        const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
+        if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue
+        newIn[chat] = (newIn[chat] || 0) + 1
+      }
     }
     const fresh = (await getCaseById(c.id)) || c
     const r = await syncToSlack(fresh)

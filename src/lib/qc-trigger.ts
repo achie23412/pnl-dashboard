@@ -191,7 +191,7 @@ async function priceLines(store: string, url: string | null, sup: CaseSupplier):
 }
 
 // One product → its quality-check case (Slack follows from the case engine), row marked "requested"
-async function postRow(r: FlagRow, sup: CaseSupplier): Promise<Case> {
+async function postRow(r: FlagRow, sup: CaseSupplier, click = false): Promise<Case> {
   const db = getServiceClient()
   const d = r.data || {}
   const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
@@ -208,7 +208,7 @@ async function postRow(r: FlagRow, sup: CaseSupplier): Promise<Case> {
     ], d.product_id != null ? String(d.product_id) : null),
     firstLines: [checklistLine(sup)],
   })
-  await syncToSlack(res.case).catch(() => null)
+  await syncToSlack(res.case, click).catch(() => null) // by itself in the supplier's working day, the owner's own Send at once
   const c = (await getCase("qc", `${r.store}|${r.product_title}`)) || res.case
   const next = { ...d, case_id: c.id, slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, requested_at: now(), replies: 0 } as QcData
   const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() }).eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
@@ -230,7 +230,7 @@ export async function sendOneToSlack(p: { store: string; product_title: string; 
     if (ins.error) throw new Error(`Couldn't save the quality check: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
   }
   const sw = await loadUsadropSwitch()
-  const c = await postRow({ store: p.store, product_title: title, status: "open", data }, hasSwitched(sw, p.store) ? "usadrop" : "shipgoods")
+  const c = await postRow({ store: p.store, product_title: title, status: "open", data }, hasSwitched(sw, p.store) ? "usadrop" : "shipgoods", true)
   return { ts: c.ts || "" }
 }
 
