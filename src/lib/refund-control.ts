@@ -70,8 +70,8 @@ export async function openDisputesByNumber(store: string, orderDigits: string): 
 // CS sometimes logs the amount the customer saw (e.g. AUD on a USD shop).
 type Money = { shopMoney: { amount: string }; presentmentMoney?: { amount: string } }
 export type ShopifyRefundState = { total: number; totalCustomer: number; pending: number; pendingCustomer: number; lastAt: string | null; orderTotal: number | null; orderTotalCustomer: number | null }
-async function refundedInShopify(store: string, orderId: string): Promise<ShopifyRefundState | null> {
-  const t = await tokenFor(store)
+export async function refundedInShopify(store: string, orderId: string): Promise<ShopifyRefundState | null> {
+  const t = await tokenFor(store).catch(() => null) // a refused login is no answer, like everywhere here
   if (!t) return null
   const M = "{ shopMoney { amount } presentmentMoney { amount } }"
   const res = await fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
@@ -141,10 +141,10 @@ type RefundRow = {
 // A waiting refund with nothing refunded yet stays waiting (the money shouldn't have gone out).
 // opts.ids: only these rows (the home to-dos recheck the refunds they would show, owner 17 Dec 2026: "this is already
 // done... should be synced automatically to the full dashboard"); opts.olderThanMin: skip rows checked more recently.
-export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThanMin?: number } = {}): Promise<{ checked: number; notRefunded: number; refunded: number }> {
+export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThanMin?: number } = {}): Promise<{ checked: number; notRefunded: number; refunded: number; noAnswer: number }> {
   const db = getServiceClient()
   const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10)
-  if (opts.ids && !opts.ids.length) return { checked: 0, notRefunded: 0, refunded: 0 }
+  if (opts.ids && !opts.ids.length) return { checked: 0, notRefunded: 0, refunded: 0, noAnswer: 0 }
   let q = db
     .from("cs_refunds")
     .select("id,store,shopify_order_id,amount,approval_status,shopify_status,created_at,refund_date")
@@ -160,6 +160,7 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
   const rows = (data || []) as RefundRow[]
   let notRefunded = 0
   let refunded = 0
+  let noAnswer = 0
   const now = () => new Date().toISOString()
   const byOrder = new Map<string, RefundRow[]>()
   for (const r of rows) {
@@ -176,7 +177,13 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
     await Promise.all(entries.slice(i, i + 6).map(async ([k, list]) => {
       const [store, orderId] = k.split("::")
       const s = await refundedInShopify(store, orderId)
-      if (!s) return
+      if (!s) {
+        // No answer (login refused, or an order Shopify no longer shows): the status stays, only the next rows get their
+        // turn. One store without a login stopped the whole run, and these rows stayed first in line (31 Dec 2026)
+        noAnswer += list.length
+        await db.from("cs_refunds").update({ shopify_checked_at: now() }).in("id", list.map((r) => r.id))
+        return
+      }
       // everything logged on this order except rejected refunds
       const { data: all, error } = await db.from("cs_refunds").select("amount,approval_status").eq("store", store).eq("shopify_order_id", orderId)
       // Not read = 0 logged, so any small payment marked the refund as paid for good. Checked again next run (audit, 22 Dec 2026)
@@ -231,7 +238,7 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
       }
     }))
   }
-  const result = { checked: rows.length, notRefunded, refunded }
+  const result = { checked: rows.length - noAnswer, notRefunded, refunded, noAnswer }
   await db.from("sync_status").upsert({ key: "refund-check", ran_at: now(), ok: true, result }, { onConflict: "key" })
   return result
 }

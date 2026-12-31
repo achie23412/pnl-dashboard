@@ -27,7 +27,7 @@ export type IssueInput = {
     products_at_risk: { name: string; variant: string; stock: number; risk: string; reasons: string[] }[]
   } | null
   whopDisputes?: { account: string; needs_answer: string[] }[] | null // chargebacks on Whop that wait for our answer (whop-risk.ts)
-  disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; submitted_at: string | null }[] | null
+  disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; evidence_sent?: boolean }[] | null
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
   gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
@@ -257,7 +257,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   const OPEN = ["NEEDS_RESPONSE", "needs_response", "open"]
   const now = Date.now()
   for (const d of input.disputes || []) {
-    if (!OPEN.includes(d.status) || d.submitted_at) continue
+    if (!OPEN.includes(d.status) || d.evidence_sent) continue
     const daysLeft = d.evidence_due_by ? Math.ceil((Date.parse(d.evidence_due_by) - now) / 86400000) : null
     out.push({
       key: `issue:dispute:${d.key}`,

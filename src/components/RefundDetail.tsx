@@ -77,7 +77,7 @@ async function patchRefund(id: number, body: Record<string, unknown>): Promise<C
   }
 }
 
-export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; by: string; onChange: (r: CsRefund) => void; onDelete: () => void }) {
+export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; by: string; onChange: (r: CsRefund) => void; onDelete: () => Promise<string | null> }) {
   const [form, setForm] = useState({
     refund_date: row.refund_date,
     refund_type: row.refund_type,
@@ -215,7 +215,8 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   const removeFile = async (path: string) => {
     const r = await fetch(`/api/cs-evidence?refund_id=${row.id}&path=${encodeURIComponent(path)}&by=${encodeURIComponent(by)}`, { method: "DELETE" })
     const j = await r.json()
-    if (r.ok && j.row) onChange(j.row)
+    if (!r.ok) return setMsg({ ok: false, text: j.error || "Could not remove the file." })
+    if (j.row) onChange(j.row)
     loadHistory()
   }
 
@@ -292,7 +293,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         </PickLine>
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Button variant="primary" size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
-          <Button variant="danger" size="sm" onClick={onDelete}>Delete</Button>
+          <Button variant="danger" size="sm" onClick={async () => { const error = await onDelete(); if (error) setMsg({ ok: false, text: error }) }}>Delete</Button>
           {msg && <span className="text-[11.5px]" style={{ color: msg.ok ? "var(--green)" : "var(--red)" }}>{msg.text}</span>}
         </div>
 
@@ -319,7 +320,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         <div className="text-[11.5px] space-y-0.5 mb-3" style={{ color: "var(--text-muted)" }}>
           <div>Amount logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
-          {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>Last checked {when(row.shopify_checked_at)}</div>}
+          {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>{row.shopify_refunded == null && row.shopify_status !== "no_order" ? "Last tried" : "Last checked"} {when(row.shopify_checked_at)}</div>}
           {row.refund_confirmed_by && <div style={{ color: "var(--green)" }}>✓ &quot;I refunded it&quot; by {row.refund_confirmed_by}{row.refund_confirmed_at ? ` · ${when(row.refund_confirmed_at)}` : ""}</div>}
           {row.approved_by && <div>{row.approval_status === "rejected" ? "Rejected" : "Approved"} by {row.approved_by}{row.approved_at ? ` · ${when(row.approved_at)}` : ""}</div>}
           {row.shopify_status === "no_order" && (

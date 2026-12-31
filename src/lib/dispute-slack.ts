@@ -26,7 +26,6 @@ const key = (d: Dispute, step: Step) => `slack:dispute:${d.store}:${d.id}:${step
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
 const money = (d: Dispute) => (d.amount != null ? (SIGN[d.currency || ""] ? `${SIGN[d.currency || ""]}${d.amount.toFixed(2)}` : `${d.currency || ""} ${d.amount.toFixed(2)}`.trim()) : "an unknown amount")
-const evidenceSent = (d: Dispute) => !!(d.evidence_sent_on || d.submitted_at)
 const hoursLeft = (d: Dispute) => (d.evidence_due_by ? (Date.parse(d.evidence_due_by) - Date.now()) / H : null)
 
 function rootPost(d: Dispute, origin: string): string {
@@ -95,7 +94,7 @@ export async function runDisputeSlack(origin: string, headers: Record<string, st
     }
     const due: { step: Step; text: string }[] = []
     const left = hoursLeft(d)
-    if (OPEN.has(d.status) && !evidenceSent(d) && left != null && left > 0) {
+    if (OPEN.has(d.status) && !d.evidence_sent && left != null && left > 0) {
       if (left <= 72) due.push({ step: "due_3d", text: reminder(`${Math.floor(left / 24) >= 1 ? `${Math.floor(left / 24)} days` : `${Math.round(left)} h`} left. Proof not sent yet.`) })
       if (left <= 24) due.push({ step: "due_1d", text: reminder(`Last day! Send the proof today or we lose ${money(d)}.`) })
     }
