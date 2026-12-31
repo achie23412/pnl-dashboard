@@ -275,9 +275,9 @@ test("in the list's thread only the supplier's own words count, and an accepted 
   noNames = true; threads[ts].push(say("U0NEWPERSON", "2. 33.00", 1))
   await quick(); assert.ok(!row(c.coat).history.some((h) => /weekly list/.test(h.text)), "Slack didn't say who this is")
   noNames = false; await quick(); assert.ok(row(c.coat).history.some((h) => /weekly list, line 2\): 33\.00/.test(h.text)), "read the next time")
-  threads[ts].push(say(CELINE, "Hello friend\n1. ok, 34.10 from today", 2))
+  threads[ts].push(say(CELINE, "Hello friend\n1. ok, 34.10 from today\n3. 24.00", 2))
   assert.deepEqual([(await quick()).length, (await quick()).length], [0, 0])
-  assert.ok(row(c.gilet).history.some((h) => /line 1\): ok, 34\.10/.test(h.text)))
+  assert.ok(row(c.gilet).history.some((h) => /line 1\): ok, 34\.10/.test(h.text)) && row(c.boots).history.some((h) => /line 3\): 24\.00/.test(h.text)))
   assert.deepEqual((await loadCostWeek("usadrop")).current.loose || [], [], "a hello above the answers is no to-do")
 })
 test("a promise: ours is none, their emoji keeps it, and \"check and resend\" is something to do", () => {
