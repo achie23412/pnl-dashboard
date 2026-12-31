@@ -16,6 +16,8 @@ import type { Overview } from "@/lib/slack-overview"
 const CACHE = "slack-overview"
 const STALE = 60 * 60_000 // read again by itself after an hour: Slack allows about 50 threads a minute
 const usd = (n: number) => `$${n.toFixed(2)}`
+// A copy from before the overall view misses what it counts with, and the page broke on it (31 Dec 2026): read again instead
+const whole = (o: Overview | null | undefined): o is Overview => !!o?.rows && !!o.wrote && o.rows.every((r) => !!r.first)
 type View = "all" | Tab | "money"
 const EMPTY: Record<Tab, string> = { none: "Everything has an answer", us: "Nothing waits for us", open: "Nothing is half done", done: "Nothing done in the last 30 days" }
 const HELP: Record<View, string> = {
@@ -42,7 +44,7 @@ export default function SlackOverviewPage() {
     const r = await fetch(`/api/slack/overview${refresh ? "?refresh=1" : ""}`)
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`)
-    if (j.overview) { setData(j.overview); writeCache(CACHE, j.overview) }
+    if (whole(j.overview)) { setData(j.overview); writeCache(CACHE, j.overview) }
     return j.overview || null
   }, [])
   const refresh = useCallback(async () => {
@@ -52,7 +54,7 @@ export default function SlackOverviewPage() {
   }, [get])
   useEffect(() => {
     const kept = readCache<Overview>(CACHE)
-    if (kept?.rows) setData(kept)
+    if (whole(kept)) setData(kept)
     get(false).then((o) => { if (!o?.wrote || Date.now() - Date.parse(o.at) > STALE) refresh() }, (e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setReady(true))
   }, [get, refresh])
   useLiveReload(() => (reading.current ? undefined : get(false).catch(() => undefined)))
