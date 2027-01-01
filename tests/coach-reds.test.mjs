@@ -16,7 +16,8 @@ const stores = [{ store: S, revenue: 0, ad_spend: 0, roas: null, be_roas: null, 
 const wp = (spend, units, rev, o = {}) => ({ product_name: "Men's Wool Coat", store: S, units_sold: units, sales_revenue: rev, ad_spend: spend, ad_clicks: 90, roas: spend > 0 ? rev / spend : null, be_roas: null, cogs_usd: null, product_ids: ["1"], ...o })
 const win = (from, p) => ({ from, to: "2026-12-30", read_at: "2026-12-31T09:20:00Z", products: p ? [p] : [] })
 // One product: its last 7 and 14 whole days, the 7 days with today, and 30 days. Sold well before that, so no SOP hard rule
-const set = { r7: wp(14.2, 0, 0), r14: wp(40, 1, 25), today7: wp(15.1, 0, 0), d30: wp(60, 2, 90), life: wp(200, 9, 500) }
+// The 7 and the 14 days both have the store's £26 (€30) in ad spend, as the rule asks since 1 Jan 2027
+const set = { r7: wp(27.2, 0, 0), r14: wp(40, 1, 25), today7: wp(28.1, 0, 0), d30: wp(60, 2, 90), life: wp(200, 9, 500) }
 const input = (o = {}, extra = {}) => {
   const x = { ...set, ...o }
   return { d30: [x.d30], d14: [x.r14 || wp(0, 0, 0)], d7: x.today7 ? [x.today7] : [], prev7: [wp(30, 1, 25)], stores, life: [x.life], red7: win("2026-12-24", x.r7), red14: win("2026-12-17", x.r14), now: NOW, ...extra }
@@ -30,8 +31,8 @@ test("7 and 14 whole days red, 30-day ROAS under 1.9: a normal draft, with every
   assert.equal(more.length, 0) // no "don't draft it" (r8) next to it
   assert.deepEqual([codes([a])[0], a.rule, a.severity, a.optional, actionOf(a), a.fix], ["r14", "Coach rule: 7 and 14 days red", "warning", undefined, "draft", "Draft the product."])
   assert.deepEqual(a.why, [
-    "Red = ROAS under 1 on ad spend. Kevin, 22 Dec 2026, on products with 7 and 14 days red: \"Maar ik zou ze draften\".",
-    "Last 7 days (24 Dec to 30 Dec): £14.20 ad spend, 0 sold, ROAS 0.00x. With today in it: ROAS 0.00x",
+    "Red = ROAS under 1 on ad spend, with £26.00 (€30) or more ad spend in both periods (your rule, 1 Jan 2027). Kevin, 22 Dec 2026, on products with 7 and 14 days red: \"Maar ik zou ze draften\".",
+    "Last 7 days (24 Dec to 30 Dec): £27.20 ad spend, 0 sold, ROAS 0.00x. With today in it: ROAS 0.00x",
     "Last 14 days (17 Dec to 30 Dec): £40.00 ad spend, 1 sold, ROAS 0.63x",
     "Last 30 days, with today: £60.00 ad spend, 2 sold, ROAS 1.50x",
   ])
@@ -43,24 +44,48 @@ test("7 and 14 whole days red, 30-day ROAS under 1.9: a normal draft, with every
 })
 
 test("every part of it is needed: both windows red on ad spend, €30+ in 30 days, and still red with today in it", () => {
-  assert.deepEqual(codes(run({ r7: wp(14.2, 1, 40) })), ["r8"]) // 7 days earn it back
+  assert.deepEqual(codes(run({ r7: wp(27.2, 1, 40) })), ["r8"]) // 7 days earn it back
   assert.deepEqual(codes(run({ r14: wp(40, 2, 41) })), ["r8"]) // 14 days do
   assert.deepEqual(codes(run({ r14: wp(40, 1, 40) })), ["r8"]) // exactly 1.00 is not red
   assert.deepEqual(codes(run({ r7: wp(0, 0, 0) })), ["r8"]) // no ad spend is not red
   assert.deepEqual(codes(run({ r7: null })), ["r8"]) // nor is a product Google didn't show
-  assert.deepEqual(codes(run({ today7: wp(15.1, 1, 45) })), ["r8"]) // a sale today stops it
+  assert.deepEqual(codes(run({ today7: wp(28.1, 1, 45) })), ["r8"]) // a sale today stops it
   assert.deepEqual(codes(run({ today7: null })), ["r8"])
   assert.deepEqual(codes(run({ d30: wp(25.99, 1, 30) })), []) // under the store's threshold of £26
   assert.deepEqual(codes(run({ d30: wp(26, 1, 30) })), ["r14"])
 })
 
+// Owner, 1 Jan 2027, on a draft with $5.97 in 7 days and one with $2.59: "these only when 30+ spend both days 7 days and 14
+// days red otherwise not enough data yet"
+test("under €30 ad spend in the 7 or the 14 days: not enough data yet, so no draft, and the line says so", () => {
+  for (const o of [{ r7: wp(25.99, 0, 0) }, { r7: wp(2.59, 0, 0), r14: wp(5.06, 0, 0) }, { r7: wp(26, 0, 0), r14: wp(25.99, 0, 0) }]) {
+    const list = run(o)
+    assert.deepEqual([codes(list), list.map(actionOf).includes("draft")], [["r8"], false])
+    assert.match(list[0].why.join("\n"), /7 and 14 days are red, but that is not enough data yet to draft it: £[\d.]+ ad spend in 7 days and £[\d.]+ in 14 days\. Both need £26\.00 \(€30\)\.$/)
+  }
+  assert.deepEqual(codes(run({ r7: wp(26, 0, 0), r14: wp(26, 0, 0) })), ["r14"]) // exactly €30 counts
+  // No "not enough data" on a product that isn't red, or that is drafted
+  assert.doesNotMatch(run({ r7: wp(5, 1, 40) })[0].why.join(" "), /not enough data/)
+  assert.doesNotMatch(run()[0].why.join(" "), /not enough data/)
+  // The owner's choice at 30-day ROAS 1.9+ needs it too, and a price change under 7 days ago doesn't turn it into a "wait" line
+  assert.deepEqual(codes(run({ ...well, r7: wp(25.99, 0, 0) })), [])
+  const priceChanges = [{ store: S, product_id: "1", at: "2026-12-27T09:00:00Z", kind: "price", old_value: "59.95", new_value: "64.95" }]
+  assert.deepEqual(codes(run({ r7: wp(25.99, 0, 0) }, { priceChanges })), ["r8"])
+  // Sold before, nothing in 30 days: a check again, with the same reason
+  const [check] = run({ r7: wp(6, 0, 0), r14: wp(22, 0, 0), d30: wp(60, 0, 0, { ad_clicks: 400 }) })
+  assert.deepEqual([check.id.split("|").pop(), actionOf(check)], ["r10", "watch"])
+  assert.match(check.why.join(" "), /not enough data yet to draft it: £6\.00 ad spend in 7 days and £22\.00 in 14 days/)
+  // SOP hard rules don't wait for it
+  assert.deepEqual(codes(run({ r7: wp(5, 0, 0), r14: wp(10, 0, 0), life: wp(90, 2, 80) })), ["r12"])
+})
+
 test("two products with one name (listed again): the old one's few unsold euros don't make the good one red", () => {
   const two = (a, b) => [a, { ...b, product_ids: ["2"] }]
-  const good7 = wp(12, 1, 45), good14 = wp(30, 2, 90), old = wp(2, 0, 0)
+  const good7 = wp(28, 1, 45), good14 = wp(30, 2, 90), old = wp(2, 0, 0)
   const x = (o = {}) => input({}, { d30: [wp(60, 3, 100, { product_ids: ["1", "2"] })], d14: two(good14, old), d7: two(good7, old), red7: { ...win("2026-12-24"), products: two(good7, old) }, red14: { ...win("2026-12-17"), products: two(good14, old) }, ...o })
   assert.deepEqual(codes(buildAlerts(x())), ["r8"])
   // Each of the three periods counts both, whichever comes last in the list
-  const red = two(wp(12, 0, 0), old)
+  const red = two(wp(28, 0, 0), old)
   for (const good of ["d7", "red7", "red14"]) for (const flip of [false, true]) {
     const rows = flip ? two(good7, old).reverse() : two(good7, old)
     const all = { d7: red, red7: { ...win("2026-12-24"), products: red }, red14: { ...win("2026-12-17"), products: red } }
@@ -68,14 +93,14 @@ test("two products with one name (listed again): the old one's few unsold euros 
   }
   // Really red together: a draft, with the ad spend of both in its numbers
   const [a] = buildAlerts(x({ d7: red, red7: { ...win("2026-12-24"), products: red }, red14: { ...win("2026-12-17"), products: two(wp(30, 1, 20), old) } }))
-  assert.match(a.why.join("\n"), /Last 7 days \(24 Dec to 30 Dec\): £14\.00 ad spend, 0 sold, ROAS 0\.00x.*\nLast 14 days \(17 Dec to 30 Dec\): £32\.00 ad spend, 1 sold, ROAS 0\.63x/)
+  assert.match(a.why.join("\n"), /Last 7 days \(24 Dec to 30 Dec\): £30\.00 ad spend, 0 sold, ROAS 0\.00x.*\nLast 14 days \(17 Dec to 30 Dec\): £32\.00 ad spend, 1 sold, ROAS 0\.63x/)
   // Another store's product never counts
   const other = { ...wp(500, 0, 0), store: "Walsh & Farley" }
-  assert.deepEqual(codes(run({}, { red7: { ...win("2026-12-24"), products: [wp(12, 1, 45), other] } })), ["r8"])
+  assert.deepEqual(codes(run({}, { red7: { ...win("2026-12-24"), products: [wp(28, 1, 45), other] } })), ["r8"])
 })
 
 test("refunds are never taken off ROAS: refunded sales still count as sales", () => {
-  assert.deepEqual(codes(run({ r7: wp(14.2, 1, 40, { refunds: 40 }) })), ["r8"])
+  assert.deepEqual(codes(run({ r7: wp(27.2, 1, 40, { refunds: 40 }) })), ["r8"])
 })
 
 test("a window that didn't load: the rule doesn't run, and that store gets no advice", () => {
@@ -190,8 +215,8 @@ const row = (id, name, spend, units, rev) => wp(spend, units, rev, { product_nam
 const both = (a, b) => [row(1, "Red Coat", ...a), row(2, "Good Coat", ...b)]
 const none = [0, 0, 0]
 const catalogs = () => ({
-  [`${ago(29)} ${ago(0)}`]: both([60, 2, 90], [60, 4, 190]), [`${ago(13)} ${ago(0)}`]: both([41, 1, 25], [41, 1, 25]), [`${ago(6)} ${ago(0)}`]: both([15, 0, 0], [15, 0, 0]),
-  [`${ago(13)} ${ago(7)}`]: both([26, 1, 25], [26, 1, 25]), [`${ago(7)} ${ago(1)}`]: both([14, 0, 0], [14, 0, 0]), [`${ago(14)} ${ago(1)}`]: both([40, 1, 25], [40, 1, 25]),
+  [`${ago(29)} ${ago(0)}`]: both([60, 2, 90], [60, 4, 190]), [`${ago(13)} ${ago(0)}`]: both([41, 1, 25], [41, 1, 25]), [`${ago(6)} ${ago(0)}`]: both([28, 0, 0], [28, 0, 0]),
+  [`${ago(13)} ${ago(7)}`]: both([26, 1, 25], [26, 1, 25]), [`${ago(7)} ${ago(1)}`]: both([27, 0, 0], [27, 0, 0]), [`${ago(14)} ${ago(1)}`]: both([40, 1, 25], [40, 1, 25]),
 })
 let asked = [], broken = null, sent = [], changed = []
 globalThis.fetch = async (url, init) => {
@@ -221,8 +246,8 @@ test("To do: the red one is in the batch, the good one under Optional; the draft
   assert.match(card, /Draft: 7 and 14 days red, 30 days 3\.17x/)
   page.all((p) => p["aria-expanded"] === false && textOf(p.children).startsWith("Red Coat"))[0].onClick()
   const opened = textOf(page.all((p) => /callout/.test(p.className || ""))[0].children)
-  assert.match(opened, /Why: Red = ROAS under 1 on ad spend\. Kevin, 22 Dec 2026/)
-  assert.match(opened, /Numbers:Last 7 days \(.*£14\.00 ad spend, 0 sold, ROAS 0\.00x.*Last 14 days \(.*£40\.00 ad spend, 1 sold, ROAS 0\.63x.*Where from: Shopify orders and Google ad spend, whole days, .*read 31 Dec, 10:20/)
+  assert.match(opened, /Why: Red = ROAS under 1 on ad spend, with £26\.00 \(€30\) or more ad spend in both periods \(your rule, 1 Jan 2027\)\. Kevin, 22 Dec 2026/)
+  assert.match(opened, /Numbers:Last 7 days \(.*£27\.00 ad spend, 0 sold, ROAS 0\.00x.*Last 14 days \(.*£40\.00 ad spend, 1 sold, ROAS 0\.63x.*Where from: Shopify orders and Google ad spend, whole days, .*read 31 Dec, 10:20/)
   await button(page, "Approve and apply 1").onClick()
   assert.deepEqual(sent.map((x) => [x.store, x.items.map((i) => [i.kind, i.product_ids, i.rule])]), [[S, [["draft", ["1"], RED_RULE]]]])
 })

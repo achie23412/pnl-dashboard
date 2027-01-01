@@ -28,10 +28,10 @@ test("the other rules are what they were", () => {
 })
 
 test("7 and 14 days red on a product that sells: no 'don't draft' here, To do decides (Kevin, 22 Dec 2026)", () => {
-  const red = { spend_30d: 60, sales_30d: 2, sales_14d: 1, sales_7d: 0, roas_30d: 1.5, spend_7d: 12, roas_7d: 0, spend_14d: 25, roas_14d: 0.9 }
+  const red = { spend_30d: 60, sales_30d: 2, sales_14d: 1, sales_7d: 0, roas_30d: 1.5, spend_7d: 30, roas_7d: 0, spend_14d: 35, roas_14d: 0.9 }
   assert.deepEqual([rules(red), twoReds(m(red))], [[], true])
-  // One of the two isn't red, or had no ad spend: the rule that was there
-  for (const x of [{ roas_7d: 1 }, { roas_14d: 1.2 }, { spend_7d: 0 }, { spend_14d: 0 }]) assert.deepEqual([rules({ ...red, ...x }), twoReds(m({ ...red, ...x }))], [[[8, "raise_price"]], false])
+  // One of the two isn't red, or had under €30 ad spend (owner, 1 Jan 2027: not enough data yet): the rule that was there
+  for (const x of [{ roas_7d: 1 }, { roas_14d: 1.2 }, { spend_7d: 0 }, { spend_14d: 0 }, { spend_7d: 29.99 }, { spend_14d: 29.99 }]) assert.deepEqual([rules({ ...red, ...x }), twoReds(m({ ...red, ...x }))], [[[8, "raise_price"]], false])
   assert.equal(twoReds(m({ ...red, spend_30d: 29 })), false) // too little ad spend to say anything
   assert.equal(twoReds(m({ ...red, sales_30d: 0 })), false) // that one is in the "0 sales" line
   assert.deepEqual(rules({ ...red, roas_30d: 0.9 }), [[4, "draft"]]) // a hard rule still comes first

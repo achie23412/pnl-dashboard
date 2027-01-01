@@ -96,7 +96,7 @@ const REVIEW_RULES = [
     id: 8,
     situation: "Sells, but ROAS over the last 30 days is below 1.9 (coach Kevin; the SOP said 1.7).",
     action: "Price / duplicate",
-    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab). 7 and 14 days both red = draft (Kevin, 22 Dec 2026)",
+    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab). 7 and 14 days both red on €30+ ad spend each = draft (Kevin, 22 Dec 2026)",
   },
   {
     id: 9,
@@ -296,7 +296,7 @@ export function DraftingTab() {
         )}
         {data && (data.two_reds || []).length > 0 && (
           <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }} title={data.two_reds!.map((p) => `${p.product_title} (${p.store})`).join("\n")}>
-            {data.two_reds!.length} product{data.two_reds!.length === 1 ? "" : "s"} with ROAS under 1 over 7 and 14 days: follow the To do list above, it counts whole days and knows the last price change.
+            {data.two_reds!.length} product{data.two_reds!.length === 1 ? "" : "s"} with €30+ ad spend and ROAS under 1 over both 7 and 14 days: follow the To do list above, it counts whole days and knows the last price change.
           </div>
         )}
         {/* Not everything read: its reason below, never "nothing to do" (audit, 22 Dec 2026) */}
@@ -430,7 +430,7 @@ export function DraftingTab() {
         pad={false}
       >
         <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-          Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower. Before rules 6–11, Kevin&apos;s rule (22 Dec 2026): the same 30d spend and ROAS under 1 over both the last 7 and 14 whole days = draft, also when it sells. At 30d ROAS 1.9 or higher you decide (9 Dec 2026).
+          Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower. Before rules 6–11, Kevin&apos;s rule (22 Dec 2026): ROAS under 1 over both the last 7 and 14 whole days, with €30+ ad spend in each = draft, also when it sells. Less spend = not enough data yet. At 30d ROAS 1.9 or higher you decide (9 Dec 2026).
         </div>
         <table className="w-full text-[12.5px]">
           <thead>

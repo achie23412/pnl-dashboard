@@ -30,9 +30,10 @@ export function noSalesIn30Days(m: ProductMetrics): boolean {
 }
 
 // 7 and 14 days both red on a product that sells: Kevin's draft rule (22 Dec 2026). To do decides it: it counts whole days and
-// knows the last price change. This list said "don't draft" to the same product (31 Dec 2026).
+// knows the last price change. This list said "don't draft" to the same product (31 Dec 2026). Both periods need €30+ ad
+// spend (owner, 1 Jan 2027: "otherwise not enough data yet"); the 7 days lie in the 30, so those have it too.
 export function twoReds(m: ProductMetrics): boolean {
-  const red = (spend: number, roas: number) => spend > 0 && roas < 1
+  const red = (spend: number, roas: number) => spend >= SPEND_THRESHOLD_EUR && roas < 1
   return m.sales_30d > 0 && m.spend_30d >= SPEND_THRESHOLD_EUR && red(m.spend_7d, m.roas_7d) && red(m.spend_14d, m.roas_14d)
 }
 

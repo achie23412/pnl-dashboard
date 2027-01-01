@@ -407,7 +407,8 @@ function index(list: WindowProduct[]) {
 
 // Coach Kevin: a product that sells isn't drafted for its 30-day ROAS (1.9+ since 9 Dec; under 1.9 since 14 Dec = price
 // change or duplicate instead). What does draft it: SOP rules 1–5 (rule 4 too, owner 18 Dec 2026), its season being over,
-// and since 31 Dec 2026 the last 7 and 14 days both red (r14; Kevin said yes to every one he was shown on 22 Dec).
+// and since 31 Dec 2026 the last 7 and 14 days both red (r14; Kevin said yes to every one he was shown on 22 Dec), since
+// 1 Jan 2027 only with €30+ ad spend in each of the two (owner).
 export const KEVIN_ROAS = 1.9
 // A product SELLS (Kevin's rule: price change or duplicate, no draft unless r13 or r14) with 1+ sale in the last 30 days. Owner,
 // 18 Dec 2026: "i think we should remove the 3 sales thing ... we may should have changed pricing for these that got
@@ -591,9 +592,18 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // and "Maar ik zou ze draften" from Kevin. The SOP's review line (€30+ in 30 days) comes first, and the 7 days with today
     // in them must be red too, so a sale today stops it. At 30-day ROAS 1.9+ Kevin also said "Roas 1.9+ niet draften" (9 Dec):
     // the same line, but the owner decides (optional). It goes on to the rules below then, so a better fix is never lost.
+    // Owner, 1 Jan 2027: "these only when 30+ spend both days 7 days and 14 days red otherwise not enough data yet". So the 7
+    // days and the 14 days each need the store's threshold (€30) in ad spend too. Under it: no draft, no price-test wait, only
+    // the rules below, which say why it isn't a draft yet (tooLittle).
     const reds = spend >= th && roas30 != null // the cheap check first: most products stop here
     const w7 = reds ? byIds(p, input.red7?.products) : undefined, w14 = reds ? byIds(p, input.red14?.products) : undefined, now7 = reds ? byIds(p, input.d7) : undefined
-    if (w7 && w14 && isRed(w7) && isRed(w14) && isRed(now7) && roas30 != null) {
+    const bothRed = !!w7 && !!w14 && isRed(w7) && isRed(w14) && isRed(now7)
+    const enough = (w7?.ad_spend ?? 0) >= th && (w14?.ad_spend ?? 0) >= th
+    const tooLittle = bothRed && !enough
+      ? `7 and 14 days are red, but that is not enough data yet to draft it: ${money(w7!.ad_spend ?? 0, cur)} ad spend in 7 days and ${money(w14!.ad_spend ?? 0, cur)} in 14 days. Both need ${money(th, cur)} (€30).`
+      : null
+    const notYet = tooLittle ? [tooLittle] : []
+    if (bothRed && enough && w7 && w14 && roas30 != null) {
       const ownerDecides = roas30 >= KEVIN_ROAS
       const span = (w: RedWindow) => `${dayLabel(Date.parse(w.from))} to ${dayLabel(Date.parse(w.to))}`
       const line = (w: WindowProduct) => `${money(w.ad_spend ?? 0, cur)} ad spend, ${w.units_sold} sold, ROAS ${x(roasOf(w))}`
@@ -602,7 +612,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
         `Last 14 days (${span(input.red14!)}): ${line(w14)}`,
         `Last 30 days, with today: ${line(p)}`,
       ]
-      const said = "Red = ROAS under 1 on ad spend. Kevin, 22 Dec 2026, on products with 7 and 14 days red: \"Maar ik zou ze draften\"."
+      const said = `Red = ROAS under 1 on ad spend, with ${money(th, cur)} (€30) or more ad spend in both periods (your rule, 1 Jan 2027). Kevin, 22 Dec 2026, on products with 7 and 14 days red: "Maar ik zou ze draften".`
       const wait = !!changedAt || !!input.priceChangesUnread
       if (wait && !ownerDecides) { holdDraft("7 and 14 days red", [...numbers, said]); continue }
       if (!wait) {
@@ -627,8 +637,9 @@ export function buildAlerts(input: AlertInput): Alert[] {
         why: [
           `ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${x(roas30)} · all-time ${lifeRoas != null ? x(lifeRoas) : "—"}`,
           `${p.units_sold} sold, ${money(spend, cur)} spend and ${money(p.sales_revenue, cur)} revenue in 30 days`,
+          ...notYet,
         ],
-        fix: "Don't draft it (Kevin: not on a beginning store, only when 7 and 14 days are both red). Change the price if possible (a price suggestion shows on the Prices tab when there is one) and/or duplicate it. Use the trend above: dropping = wait, stopped selling = price change.",
+        fix: "Don't draft it (Kevin: not on a beginning store, only when 7 and 14 days are both red, on €30+ ad spend each). Change the price if possible (a price suggestion shows on the Prices tab when there is one) and/or duplicate it. Use the trend above: dropping = wait, stopped selling = price change.",
         caveat: lifeCaveat,
       })
       continue
@@ -654,17 +665,17 @@ export function buildAlerts(input: AlertInput): Alert[] {
       // Was a draft rule; with 30d ROAS 1.9+ Kevin keeps it live, so it's a check (review) now
       if ((roas7 != null && roas7 < 2 && spend7 >= 100 * eur) || (roas14 != null && roas14 < 2 && spend14 >= 100 * eur)) {
         const which = roas7 != null && roas7 < 2 && spend7 >= 100 * eur ? `7d ROAS ${x(roas7)} on ${money(spend7, cur)}` : `14d ROAS ${x(roas14)} on ${money(spend14, cur)}`
-        alerts.push({ ...base, id: id("r7"), severity: "warning", rule: "Drafting SOP rule 7", issue: noSale30 ? "High spend, no sale in 30 days" : "High spend at low ROAS", why: [...(noSale30 ? [noSale30] : []), which, "Rule: ROAS under 2 with at least €100 spend in that window"], fix: noSale30 ? noSaleFix : "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: under 1.9 it gets a price change or duplicate, or a draft when 7 and 14 days are both red (Kevin).", caveat: null })
+        alerts.push({ ...base, id: id("r7"), severity: "warning", rule: "Drafting SOP rule 7", issue: noSale30 ? "High spend, no sale in 30 days" : "High spend at low ROAS", why: [...(noSale30 ? [noSale30] : []), which, "Rule: ROAS under 2 with at least €100 spend in that window", ...notYet], fix: noSale30 ? noSaleFix : "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: under 1.9 it gets a price change or duplicate, or a draft when 7 and 14 days are both red on €30+ ad spend each (Kevin).", caveat: null })
         continue
       }
       if (down) {
-        alerts.push({ ...base, id: id("r9"), severity: "warning", rule: "Drafting SOP rule 9", issue: "ROAS is falling", why: [trend], fix: "Raise the price by at least 10%, once, and re-check after 7 days. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). Under 1.9 it gets a price change or duplicate, or a draft when 7 and 14 days are both red (Kevin).", caveat: null })
+        alerts.push({ ...base, id: id("r9"), severity: "warning", rule: "Drafting SOP rule 9", issue: "ROAS is falling", why: [trend, ...notYet], fix: "Raise the price by at least 10%, once, and re-check after 7 days. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). Under 1.9 it gets a price change or duplicate, or a draft when 7 and 14 days are both red on €30+ ad spend each (Kevin).", caveat: null })
         continue
       }
       const noSale14 = (r14?.units_sold ?? 0) === 0
       const prevSpend = prev?.ad_spend ?? 0
       if (noSale14 && spend7 <= prevSpend) {
-        alerts.push({ ...base, id: id("r10"), severity: "warning", rule: "Drafting SOP rule 10", issue: noSale30 ? "Stagnating: no sale in 30 days" : "Stagnating: no sales in 14 days", why: [noSale30 || "0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`], fix: noSale30 ? noSaleFix : "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft it.", caveat: null })
+        alerts.push({ ...base, id: id("r10"), severity: "warning", rule: "Drafting SOP rule 10", issue: noSale30 ? "Stagnating: no sale in 30 days" : "Stagnating: no sales in 14 days", why: [noSale30 || "0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`, ...notYet], fix: noSale30 ? noSaleFix : "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft it.", caveat: null })
         continue
       }
     }

@@ -233,7 +233,7 @@ function ExcludePanel({ s }: { s: StoreScaling }) {
     setAsk({ at, yes: `Yes, draft ${list.length}`, go: () => draft(list), text: [
       one ? `Set "${one.title}" to draft in Shopify? The whole product goes offline${one.variants && one.variants > 1 ? `, all ${one.variants} sizes and colours` : ""}. It is one feed change.`
         : `Set ${list.length} products of ${s.store} to draft in Shopify? They go offline with all their sizes and colours. Each one is a feed change.`,
-      sold.length && `${one ? `It sold ${sold[0].shopifyUnits30}` : `${sold.length} of them still sold`} in the last 30 days. Kevin's rule for products that still sell: change the price first; draft only when 7 and 14 days are both red.`,
+      sold.length && `${one ? `It sold ${sold[0].shopifyUnits30}` : `${sold.length} of them still sold`} in the last 30 days. Kevin's rule for products that still sell: change the price first; draft only when 7 and 14 days are both red on €30+ ad spend each.`,
     ].filter(Boolean).join(" ") })
   }
 

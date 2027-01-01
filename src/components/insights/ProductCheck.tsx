@@ -15,17 +15,17 @@ import { KEVIN_ROAS, type WindowProduct } from "@/lib/product-alerts"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 const show = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-type Line = { days: number; from: string; to: string; name: string; spend: number; clicks: number; units: number; sales: number; be: number | null; unread: string | null }
+type Line = { days: number; from: string; to: string; name: string; spend: number; clicks: number; units: number; sales: number; be: number | null; min: number | null; unread: string | null }
 type Colour = { name: string; spend: number; clicks: number; conversions: number; units: number | null; sales: number | null }
 
 async function period(store: string, id: string, days: number): Promise<Line> {
   const from = day(days), to = day(1)
   const r = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
-  const j = await r.json() as { products?: (WindowProduct & { ad_clicks?: number })[]; incomplete_sales?: string[]; errors?: string[]; error?: string }
+  const j = await r.json() as { products?: (WindowProduct & { ad_clicks?: number })[]; incomplete_sales?: string[]; errors?: string[]; error?: string; stores?: { store: string; spend_threshold?: number }[] }
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
   const rows = (j.products || []).filter((p) => p.store === store && (p.product_ids || []).includes(id)) // listed again = two rows
   const sum = (f: (p: (typeof rows)[number]) => number | null | undefined) => rows.reduce((n, p) => n + (f(p) || 0), 0)
-  return { days, from, to, name: rows[0]?.product_name || "", spend: sum((p) => p.ad_spend), clicks: sum((p) => p.ad_clicks), units: sum((p) => p.units_sold), sales: sum((p) => p.sales_revenue), be: rows[0]?.be_roas ?? null,
+  return { days, from, to, name: rows[0]?.product_name || "", spend: sum((p) => p.ad_spend), clicks: sum((p) => p.ad_clicks), units: sum((p) => p.units_sold), sales: sum((p) => p.sales_revenue), be: rows[0]?.be_roas ?? null, min: (j.stores || []).find((s) => s.store === store)?.spend_threshold ?? null, // €30 in the store's currency
     unread: (j.incomplete_sales || []).includes(store) ? "Shopify didn't give all sales just now" : spendNotRead(j) ? "Google's ad spend wasn't read just now" : null }
 }
 async function byColour(store: string, id: string): Promise<Colour[]> {
@@ -66,6 +66,9 @@ export function ProductCheck({ store, productId, onClose }: { store: string; pro
   const unread = lines?.find((l) => l.unread)?.unread
   const isRed = (l: Line) => (roas(l.sales, l.spend) ?? 1) < 1
   const [w7, w14, w30] = lines || []
+  // Owner, 1 Jan 2027: a draft only with €30+ ad spend in the 7 days and in the 14 days, "otherwise not enough data yet"
+  const min = w7?.min ?? null
+  const enough = min != null && w7.spend >= min && w14.spend >= min
   const domain = SHOPIFY_STORES[store]?.domain.replace(".myshopify.com", "")
   const head = (first: string, extra: string[]) => <thead><tr><th className={`${TH} text-left`}>{first}</th>{[...extra, "ROAS"].map((h) => <th key={h} className={`${TH} text-right`}>{h}</th>)}</tr></thead>
 
@@ -84,7 +87,10 @@ export function ProductCheck({ store, productId, onClose }: { store: string; pro
         {unread && <Notice tone="warning">{unread}, so these numbers are too low. Open the page again in a minute.</Notice>}
         {!lines && !error.lines && <Loading>Reading 7, 14 and 30 days…</Loading>}
         {lines && !name && <Notice tone="info">No ad spend or sales in the last 30 days.</Notice>}
-        {name && !unread && w7 && w14 && isRed(w7) && isRed(w14) && <p className="pb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+        {name && !unread && w7 && w14 && isRed(w7) && isRed(w14) && !enough && min != null && <p className="pb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+          <Badge tone="grey">Not enough data yet</Badge> Both red, but a draft needs {money(min)} (€30) or more ad spend in the 7 days and in the 14 days.
+        </p>}
+        {name && !unread && w7 && w14 && isRed(w7) && isRed(w14) && enough && <p className="pb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
           <Badge tone="red">7 and 14 days red</Badge> The coach&apos;s draft rule{(roas(w30.sales, w30.spend) ?? 0) >= KEVIN_ROAS ? `, but over 30 days ROAS is ${KEVIN_ROAS} or more, so you decide` : ""}.
         </p>}
       </div>

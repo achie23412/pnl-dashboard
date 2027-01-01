@@ -19,7 +19,7 @@ globalThis.fetch = async (url) => {
   if (u.pathname === "/api/product-catalog") {
     const days = Math.round((Date.parse(q.get("to")) - Date.parse(q.get("from"))) / 86400000) + 1
     const row = (over) => ({ store: S, product_name: "Coat", product_ids: ["5"], units_sold: 1, sales_revenue: sales[days] / 2, ad_spend: days * 2, ad_clicks: days, roas: 1, be_roas: 1.6, cogs_usd: 9, ...over })
-    return Response.json({ products: [row(), row(), row({ store: "Carter & Collins", ad_spend: 999 }), row({ product_ids: ["6"], ad_spend: 999 })], errors: [], incomplete_sales: [], ...extra })
+    return Response.json({ products: [row(), row(), row({ store: "Carter & Collins", ad_spend: 999 }), row({ product_ids: ["6"], ad_spend: 999 })], errors: [], incomplete_sales: [], stores: [{ store: S, spend_threshold: 28 }, { store: "Carter & Collins", spend_threshold: 5 }], ...extra })
   }
   if (q.get("view") === "names") return Response.json({ names: {}, colours: { 1: "Khaki", 2: "Khaki", 3: "Green" } })
   return Response.json({ variants: [variant("1", 30, 0), variant("2", 15, 0), variant("3", 20, 2, 1), variant("9", 99, 9, 9, "6")] })
@@ -45,6 +45,13 @@ test("red over 7 and 14 days says so; ROAS 1.9 or more over 30 days leaves it to
   sales = { 7: 20, 14: 40, 30: 100 }
   page = await show()
   assert.match(await all(), /7 and 14 days red.*draft rule\./)
+  // Owner, 1 Jan 2027: under €30 in the 7 or the 14 days = not enough data yet, never "the draft rule"
+  extra = { stores: [{ store: S, spend_threshold: 28.01 }] }
+  page = await show()
+  assert.equal(await all(), "Not enough data yet Both red, but a draft needs €28.01 (€30) or more ad spend in the 7 days and in the 14 days.")
+  extra = { stores: [] } // the minimum wasn't read: no verdict
+  page = await show()
+  assert.equal(await all(), "")
   extra = { incomplete_sales: [S] } // half the sales: no verdict
   page = await show()
   assert.equal(await all(), "")
