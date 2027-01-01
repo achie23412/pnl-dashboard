@@ -69,18 +69,18 @@ test("a refused or missing Claude key: the full process doesn't start and nothin
   const before = start("draft", { phase: "done" })
   db = fakeDb({ listing_jobs: [], sync_status: [structuredClone(before)] })
   claude(refused)
-  const [status, j] = await post({ action: "start", stores: [WF], batches: 1 })
+  const [status, j] = await post({ action: "start", stores: [WF], batches: 1, coming: { [WF]: 0 } })
   assert.equal(status, 503)
   assert.match(j.error, /^Not started: the Claude key doesn't work .* Nothing was changed\.$/)
   assert.deepEqual(db.tables.sync_status, [before])
   assert.deepEqual(asked, ["claude-key,false"])
   delete process.env.ANTHROPIC_API_KEY
-  assert.equal((await post({ action: "start", stores: [WF], batches: 1 }))[0], 503)
+  assert.equal((await post({ action: "start", stores: [WF], batches: 1, coming: { [WF]: 0 } }))[0], 503)
   // A good key starts it; Anthropic being down or slow says nothing about the key, so it starts too
   for (const answer of [ok, () => new Response("busy", { status: 529 }), () => { throw new Error("timeout") }]) {
     db = fakeDb({ listing_jobs: [], sync_status: [structuredClone(before)] })
     claude(answer)
-    assert.equal((await post({ action: "start", stores: [WF], batches: 1 }))[0], 200)
+    assert.equal((await post({ action: "start", stores: [WF], batches: 1, coming: { [WF]: 0 } }))[0], 200)
     assert.equal(run().phase, "planning")
   }
 })

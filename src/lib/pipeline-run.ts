@@ -1,8 +1,8 @@
 // Full process from Product Launch (owner, 17 Dec 2026: "make a button on this page that does the full process … Seasons →
 // Product Ideas → Product Importer → Ready for Quotation → Product Launch for all stores and I can choose how many
-// batches"). The browser plans each store's batches with the planner's own rules (sales mix, season, every product link
-// checked live at the competitor), approves the picks and sends them to the Product Importer; it then hands the list to
-// this run. The run works on the server, so the page can be closed:
+// batches"). All of it runs on the server, so the page can be closed right after the click (owner, 1 Jan 2027):
+//   0. plans each store (pipeline-plan.ts): the planner's own rules (sales mix, season, every product link checked live at
+//      the competitor), the picks approved and sent to the Product Importer; a store that fails is tried once more
 //   1. writes each listing (the same step as the Product Importer: competitor's price, USAdrop quote asked, GMC check)
 //   2. approves it when the GMC check passes, which makes the Shopify DRAFT (price, sizes, size chart, collections);
 //      a listing with a critical GMC issue stays on "Ready to check" for the owner
@@ -20,11 +20,16 @@ import { loadQuotes, quoteKey } from "@/lib/product-quotes"
 import { addToQuoteSheet, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
 import { selectAll } from "@/lib/opportunity-db"
 import { isKeyError, KEY_REFUSED } from "@/lib/claude-key"
+import { ownApi, planStore, type StorePlan } from "@/lib/pipeline-plan"
+import { storeLabel } from "@/lib/constants"
 
 export const RUN_KEY = "pipeline-run"
 const ROUND_MS = 110_000 // a round stops starting new listings after this: writing (~60 s) + approving with the draft (~30 s)
 // of the last one still fit in the route's 300 s
 const PARALLEL = 3
+const PLAN_MS = 120_000 // no new store is planned after this: one takes about a minute, and the route has 300 s
+const PLAN_TRIES = 2 // a store is planned at most twice
+const NO_ROUND_MS = 30_000 // a run being planned that no round works on: its start got lost
 const STALE_MS = 6 * 60_000 // no word from a round for this long = it was cut off
 const MAX_BLOCKED = 3 // blocked this often in a row without one listing done = said on the page, not tried for ever
 export const BLOCKED = "Vercel blocked the run 3 times in a row (HTTP 508), so this one wasn't written. Try again later."
@@ -39,7 +44,12 @@ export type PipelineRun = {
   id: string; started_at: string; stores: string[]; batches: number
   phase: "planning" | "working" | "done" | "stopped"
   items: RunItem[]
-  plan: Record<string, { picked: number; note?: string; error?: string; waiting?: number; wanted?: number }>
+  plan: Record<string, StorePlan>
+  coming?: Record<string, number> // per store: on its way already when Run was clicked (the store card's own count)
+  step?: string // what is being planned now
+  tries?: Record<string, number> // how often a store's planning was started
+  sent?: Record<string, number[]> // the ideas picked for a store, saved before they are approved: a cut-off round goes on with them
+  warn?: string[]
   heartbeat?: string; round?: number; finished_at?: string; sheet?: { added: number; error?: string }
   blocked?: number // rounds in a row that Vercel blocked before one listing was done
   active_round?: string | null // the round working now (only one at a time: the page, the cron and the chain can all start one)
@@ -85,10 +95,7 @@ export const isActive = (r: PipelineRun | null) => !!r && (r.phase === "planning
 // Also when every listing is done but the round was cut off before it could finish the run (audit, 22 Dec 2026): it said
 // "working" for ever and no new run could start
 export const isStalled = (r: PipelineRun | null) =>
-  !!r && r.phase === "working" && Date.now() - Date.parse(r.heartbeat || r.started_at) > STALE_MS
-// The page was closed while it was still planning: what was planned (approved and sent to the importer) is worked on
-export const isAbandonedPlan = (r: PipelineRun | null) =>
-  !!r && r.phase === "planning" && Date.now() - Date.parse(r.heartbeat || r.started_at) > 15 * 60_000
+  !!r && isActive(r) && Date.now() - Date.parse(r.heartbeat || r.started_at) > (r.phase === "planning" && !r.active_round ? NO_ROUND_MS : STALE_MS)
 
 // The failed listings of a finished run go back in the queue; doItem writes each one again on its own listing, so none is
 // made twice. Listings of the same stores that failed on the Claude key outside the run (Add a batch, the Product
@@ -162,12 +169,13 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
 export async function workRound(origin: string, auth: string): Promise<{ done: number; left: number; phase: string }> {
   const t0 = Date.now()
   let r = await loadRun()
-  if (!r || r.phase !== "working") return { done: 0, left: 0, phase: r?.phase || "none" }
+  if (!r || !isActive(r)) return { done: 0, left: 0, phase: r?.phase || "none" }
   if (r.active_round && Date.now() - Date.parse(r.heartbeat || r.started_at) < STALE_MS) return { done: 0, left: -1, phase: "busy" }
   const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   r.active_round = token
   r.heartbeat = now()
   r.round = (r.round || 0) + 1
+  if (r.phase === "planning") { await saveRun(r); return planRound(origin, auth, token, t0) }
   // Items a cut-off round left on "writing": back to waiting (doItem finds the job by its link)
   for (const it of r.items) if (it.state === "writing" && Date.now() - Date.parse(it.at || r.started_at) > STALE_MS) it.state = "waiting"
   await saveRun(r)
@@ -222,12 +230,77 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
   }
   if (blocked) r.heartbeat = handOver()
   await saveRun(r)
-  if (left && r.phase === "working" && !blocked && (await kick(origin, auth)) === 508) {
-    // The next round itself was blocked, so nothing works on the run now
-    await withRun(async (cur) => { if (cur && !cur.active_round && cur.phase === "working") { cur.heartbeat = handOver(); await saveRun(cur) } })
-  }
+  if (left && r.phase === "working" && !blocked && (await kick(origin, auth)) === 508) await handRunOver()
   return { done, left, phase: r.phase }
 }
+// Plans the stores one by one. Every change is only saved while this round still has the run (not stopped, not taken over).
+async function planRound(origin: string, auth: string, token: string, t0: number): Promise<{ done: number; left: number; phase: string }> {
+  const chain = { blocked: false }
+  const api = ownApi(origin, `${SESSION_COOKIE}=${await createSession("owner")}`, chain)
+  const change = <T>(fn: (cur: PipelineRun) => T | Promise<T>) => withRun(async (cur) => {
+    if (!cur || cur.phase !== "planning" || cur.active_round !== token) return null
+    const out = await fn(cur)
+    cur.heartbeat = now()
+    await saveRun(cur)
+    return out
+  })
+  let done = 0
+  while (!chain.blocked && Date.now() - t0 < PLAN_MS) {
+    const next = await change((cur) => {
+      // Not planned yet, the fewest tries first: one that failed comes back after the others
+      const st = cur.stores.filter((s) => !cur.plan[s]).sort((x, y) => (cur.tries?.[x] || 0) - (cur.tries?.[y] || 0))[0]
+      if (!st) return null
+      const tries = (cur.tries?.[st] || 0) + 1
+      if (cur.coming?.[st] == null || tries > PLAN_TRIES) {
+        cur.plan[st] = { picked: 0, error: cur.coming?.[st] == null ? "Started before an update of the dashboard. Run it again." : `Its planning was cut off ${PLAN_TRIES} times. Run it again.` }
+        return { st: "", run: cur }
+      }
+      cur.tries = { ...cur.tries, [st]: tries }
+      cur.step = `${storeLabel(st)}: reading our products and Product Ideas…`
+      return { st, run: structuredClone(cur) }
+    })
+    if (!next) break
+    if (!next.st) continue
+    const { st, run } = next
+    const sentIds = Object.values(run.sent || {}).flat()
+    const res = await planStore({
+      store: st, coming: run.coming![st], batches: run.batches, api, chain, last: run.tries![st] >= PLAN_TRIES,
+      mine: run.sent?.[st] || [], tried: sentIds,
+      // In this run for another store: it may go in this one too, on the same quote
+      shared: new Map(run.items.filter((i) => i.store !== st && sentIds.includes(i.opp_id)).map((i) => [i.opp_id, i.url])),
+      step: (text) => { change((cur) => { cur.step = `${storeLabel(st)}: ${text}` }).catch(() => null) },
+      picked: async (ids) => {
+        if ((await change((cur) => { cur.sent = { ...cur.sent, [st]: Array.from(new Set([...(cur.sent?.[st] || []), ...ids])) }; return true })) !== true) throw new Error("Stopped")
+      },
+    }).catch((e) => ({ failed: e instanceof Error ? e.message : String(e) }))
+    await change((cur) => {
+      if (chain.blocked) { cur.tries![st]--; return } // not the store's fault: it is planned again
+      if ("failed" in res && cur.tries![st] >= PLAN_TRIES) { cur.plan[st] = { picked: 0, error: res.failed.slice(0, 400) }; return }
+      if ("failed" in res) { cur.step = `${storeLabel(st)}: ${res.failed.slice(0, 160)}. It is tried once more…`; return }
+      cur.items.push(...res.items.map((i) => ({ ...i, title: i.title.slice(0, 200), store: st, state: "waiting" as const })))
+      cur.plan[st] = res.plan
+      if (res.warn) cur.warn = [...(cur.warn || []), res.warn]
+      done++
+    })
+  }
+  const end = await change((cur) => {
+    cur.active_round = null
+    cur.blocked = chain.blocked && !done ? (cur.blocked || 0) + 1 : 0
+    if (cur.blocked >= MAX_BLOCKED) { for (const s of cur.stores) cur.plan[s] ||= { picked: 0, error: "Vercel blocked the planning 3 times in a row (HTTP 508). Run it again later." }; cur.blocked = 0 }
+    const left = cur.stores.filter((s) => !cur.plan[s]).length
+    if (!left) {
+      delete cur.step
+      cur.phase = cur.items.some((i) => !DONE.includes(i.state)) ? "working" : "done"
+      if (cur.phase === "done") cur.finished_at = now()
+    }
+    return { left, phase: cur.phase, kick: cur.phase !== "done" && !chain.blocked }
+  })
+  if (!end) return { done, left: -1, phase: "taken over" }
+  if (end.phase !== "done" && (!end.kick || (await kick(origin, auth)) === 508)) await handRunOver()
+  return { done, left: end.left, phase: end.phase }
+}
+// Nobody works on the run now and Vercel blocks this chain: the page's check or the cron starts the next round
+const handRunOver = () => withRun(async (cur) => { if (cur && !cur.active_round && isActive(cur)) { cur.heartbeat = handOver(); await saveRun(cur) } })
 // Counts as stalled at once, so the page's check or the cron starts the next round
 const handOver = () => new Date(Date.now() - STALE_MS - 60_000).toISOString()
 

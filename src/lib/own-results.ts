@@ -1,5 +1,5 @@
 // What this store's own Google results say about a new product: its type (men and women apart) and its price. One rule
-// for the first pick (UploadPlanner: Full process, Refill, plan a batch) and for the order on Product Launch
+// for the first pick (upload-plan.ts: Full process, Refill, plan a batch) and for the order on Product Launch
 // (launch-rank.ts). Before, each had its own numbers: the pick took types that lose money here ×0.8, and the launch list
 // then put the same products at the bottom in red (owner, 29 Dec 2026: "the top 10 should be automatically the best …
 // overall and not per batch. also that it filters out products that are not as optimal. but that should already be done

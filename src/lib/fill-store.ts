@@ -4,7 +4,7 @@
 //     another store; approving kept that other store, so it was sent there and this store came up short.
 //   - a product that drops out after all (gone at the competitor) is replaced by the next best one, until none drops out.
 //   - what is said about a product that wasn't sent is the server's own reason, never a guess.
-import type { PlannerOpp } from "@/components/UploadPlanner"
+import type { PlannerOpp } from "@/lib/upload-plan"
 
 export type SentLink = { id: number; url: string }
 type Post = (url: string, body: unknown) => Promise<{ error?: string; results?: { id: number; ok: boolean; error?: string }[]; byStore?: Record<string, SentLink[]> }>
@@ -21,6 +21,7 @@ export async function fillStore(a: {
   shared?: Map<number, string> // picked for an earlier store of the run: idea → its product link, no new approval
   tried: Set<number> // every idea picked in this run is added: never picked twice
   step?: (text: string) => void
+  ready?: (ids: number[]) => Promise<void> // told which ideas will be approved, before it happens; throws = don't
 }): Promise<Filled> {
   const { store } = a
   const step = a.step || (() => {})
@@ -42,6 +43,7 @@ export async function fillStore(a: {
     out.reused += reuse.length
     let got: SentLink[] = []
     if (fresh.length) {
+      try { await a.ready?.(fresh.map((p) => p.id)) } catch (e) { fail(e instanceof Error ? e.message : String(e)); break }
       step(`${round ? "replacing" : "approving"} ${fresh.length}…`)
       const ap = await a.post("/api/opportunities/bulk", { ids: fresh.map((p) => p.id), to: "approved", target_store: store, move: true })
       if (!Array.isArray(ap.results)) { fail(`Not approved: ${ap.error || "no answer"}`); break }

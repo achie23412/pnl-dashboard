@@ -178,7 +178,9 @@ export default function ProductLaunchPage() {
 
   const load = useCallback(async () => {
     try {
-      const get = (u: string) => fetch(u, { cache: "no-store" }).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { throw new Error(`${u} answered ${r.status}`) } })
+      // A connection that drops for a moment is asked once more before the page says anything (owner, 1 Jan 2027)
+      const ask = (u: string) => fetch(u, { cache: "no-store" }).catch(() => new Promise((ok) => setTimeout(ok, 2500)).then(() => fetch(u, { cache: "no-store" })))
+      const get = (u: string) => ask(u).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { throw new Error(`${u} answered ${r.status}`) } })
       const [lw, us, ti, fw] = await Promise.all([get("/api/listing-workflow"), get("/api/upload-schedule").catch((e) => ({ error: String(e?.message || e) })), get("/api/opportunities/to-importer").catch((e) => ({ error: String(e?.message || e) })), get("/api/feed-watch").catch(() => null)])
       setFeed((fw?.room || {}) as Record<string, Room>)
       if (lw.error) throw new Error(lw.error)
@@ -193,7 +195,7 @@ export default function ProductLaunchPage() {
       if (!ti?.error) setWaiting(ti?.waiting || {})
       setErr(null)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      setErr(e instanceof TypeError ? "no connection with the dashboard just now" : e instanceof Error ? e.message : String(e))
     }
     setLoaded(true)
   }, [])

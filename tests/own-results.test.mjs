@@ -12,7 +12,7 @@ stub("@/lib/opportunity-db", ["setStatus"])
 const O = await load("src/lib/own-results.ts")
 const R = await load("src/lib/competitor-rules.ts")
 const { rankLaunch, mixedByRank } = await load("src/lib/launch-rank.ts")
-const { makePlan, pickChecked } = await load("src/components/UploadPlanner.tsx")
+const { makePlan, pickChecked } = await load("src/lib/upload-plan.ts")
 const { holidayWindow, seasonFit } = await load("src/lib/launch-fit.ts")
 
 const S = "Walsh & Farley"

@@ -8,7 +8,7 @@ stub("@/lib/supabase", ["getServiceClient"])
 const { fillStore, notSentText } = await load("src/lib/fill-store.ts")
 const bulk = await load("src/app/api/opportunities/bulk/route.ts")
 const send = await load("src/app/api/opportunities/to-importer/route.ts")
-const { sentBefore, makePlan } = await load("src/components/UploadPlanner.tsx")
+const { sentBefore, makePlan } = await load("src/lib/upload-plan.ts")
 const { bestsellerLine } = await load("src/lib/competitor-rules.ts")
 const WF = "Walsh & Farley", CC = "Carter & Collins", HD = "Helen Downey"
 const line = bestsellerLine(3, "grow.com", { visits: 93000, before: 1400 })

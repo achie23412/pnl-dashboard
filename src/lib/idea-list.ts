@@ -5,7 +5,7 @@ import { isStrongPick } from "@/lib/competitor-rules"
 
 export type ScanNow = { running?: boolean; error?: string | null } | null
 
-// The same ideas the planner may pick (makePlan in UploadPlanner.tsx): open, and a validated competitor's bestseller
+// The same ideas the planner may pick (makePlan in upload-plan.ts): open, and a validated competitor's bestseller
 export const hasIdeas = (list: { status: string; priority_reason?: string | null }[]) =>
   list.some((o) => (o.status === "new" || o.status === "under_review") && isStrongPick(o.priority_reason))
 

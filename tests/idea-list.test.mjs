@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { load } from "./helpers/app.mjs"
 const { hasIdeas, emptyListText } = await load("src/lib/idea-list.ts")
 const { bestsellerLine, NOT_STRONG } = await load("src/lib/competitor-rules.ts")
-const { makePlan } = await load("src/components/UploadPlanner.tsx")
+const { makePlan } = await load("src/lib/upload-plan.ts")
 const line = bestsellerLine(3, "grow.com", { visits: 93000, before: 1400 })
 
 test("only an open bestseller of a validated competitor counts as something to pick", () => {
