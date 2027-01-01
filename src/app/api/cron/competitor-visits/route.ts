@@ -17,7 +17,9 @@ async function run(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {
-    return NextResponse.json(await visitHours() ? snapshotCompetitorVisits({ budgetMs: 50000 }) : checkCompetitorGoogleAds())
+    // Waited for before the answer goes out: Vercel stops a run as soon as it has answered (1 Jan 2027: the first run did nothing)
+    const result = visitHours() ? await snapshotCompetitorVisits({ budgetMs: 50000 }) : await checkCompetitorGoogleAds()
+    return NextResponse.json(result)
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

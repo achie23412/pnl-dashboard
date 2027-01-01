@@ -205,11 +205,31 @@ test("one cron, two jobs: visits from 04:00 to 09:45 UTC, the Google ads check i
   for (const [time, job] of [["03:45", "competitor-google-ads"], ["04:00", "competitor-visits"], ["09:45", "competitor-visits"], ["10:00", "competitor-google-ads"]]) {
     mock.timers.enable({ apis: ["Date"], now: new Date(`2027-01-02T${time}:30Z`) })
     try {
-      const w = world([], trendtrack({}, {}))
-      assert.equal((await GET(new NextRequest("https://x.test/api/cron/competitor-visits", { headers: { authorization: "Bearer test-cron" } }))).status, 200)
+      const google = job === "competitor-google-ads"
+      const w = world(google ? [{ domain: "plain.com", notes: "" }] : [], trendtrack({}, {}))
+      const call = () => GET(new NextRequest("https://x.test/api/cron/competitor-visits", { headers: { authorization: "Bearer test-cron" } }))
+      const res = await call()
+      // The work is done before the answer goes out: Vercel stops a run as soon as it has answered
+      const saved = w.tables.sync_status.find((r) => r.key === job)?.result
+      assert.equal(res.status, 200)
+      assert.ok(saved, `${time}: nothing saved yet when it answered`)
+      assert.equal((await res.json()).ok, saved.ok, time)
+      if (google) assert.ok(googleAdsOf(notes(w, "plain.com")).checked)
       assert.deepEqual(w.tables.sync_status.map((r) => r.key).filter((k) => k.startsWith("cron:")), [`cron:${job}`], time)
       assert.ok(CRON_JOBS.some((j) => j.key === job))
       assert.equal((await GET(new NextRequest("https://x.test/api/cron/competitor-visits"))).status, 401)
     } finally { mock.timers.reset() }
   }
+})
+
+test("a check that breaks is a failed run on Automations, not a good one", async () => {
+  const { GET } = await load("app/api/cron/competitor-visits/route.ts")
+  mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-02T12:00:30Z") })
+  try {
+    const w = fakeWorld({ tables: { competitors: [], sync_status: [] }, hosts: {}, fail: (t) => (t === "competitors" ? "down" : null) })
+    const res = await GET(new NextRequest("https://x.test/api/cron/competitor-visits", { headers: { authorization: "Bearer test-cron" } }))
+    assert.equal(res.status, 500)
+    assert.match((await res.json()).error, /down/)
+    assert.equal(w.tables.sync_status.find((r) => r.key === "cron:competitor-google-ads").ok, false)
+  } finally { mock.timers.reset() }
 })
