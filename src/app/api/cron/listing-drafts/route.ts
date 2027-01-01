@@ -6,6 +6,7 @@ import { draftsToPrice } from "@/lib/draft-finish"
 import * as listing from "@/lib/listing-workflow"
 import { SORT_PER_RUN } from "@/lib/collection-pick"
 import { selectAll } from "@/lib/opportunity-db"
+import { resumeRuns } from "@/lib/live-run-server"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -19,6 +20,7 @@ export const dynamic = "force-dynamic"
 // same step as Resync sale price, drafts only, read back. ?only=prices = just that, started when USAdrop answers.
 // Then the drafts without their gender or category collection are sorted (owner, 31 Dec 2026: "always already auto sort
 // them in the right collections when importing"): the step a new draft gets, for the ones it didn't work for then.
+// A Put live the owner started that stopped half-way goes on from here too (lib/live-run.ts, owner, 1 Jan 2027).
 async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -28,6 +30,7 @@ async function run(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const now = Date.now()
   const onlyPrices = req.nextUrl.searchParams.get("only") === "prices"
+  const liveProblem = onlyPrices ? null : await resumeRuns(req.nextUrl.origin).then(() => null, (e) => (e instanceof Error ? e.message : String(e)))
   const rows = (onlyPrices ? [] : data || []) as { id: number; store: string; updated_at: string; error: string | null }[]
   // A job whose draft was made but not saved on the job is never drafted again here (a second draft): the owner archives
   // that draft in Shopify and clicks Put in Shopify as draft (audit review, 20 Dec 2026)
@@ -62,7 +65,7 @@ async function run(req: NextRequest) {
   const cols = onlyPrices ? null : await sortDrafts(now)
   const notSet = priced.filter((x) => x.error)
   const priceProblem = priceError ? `Draft prices not checked: ${priceError}` : notSet.length ? `${notSet.length} draft price${notSet.length === 1 ? "" : "s"} not set: ${notSet[0].store}: ${notSet[0].error}` : null
-  const problem = [priceProblem, cols?.problem].filter(Boolean).join(" · ") || null
+  const problem = [liveProblem, priceProblem, cols?.problem].filter(Boolean).join(" · ") || null
   return NextResponse.json({ ok: !problem, ...(problem ? { error: problem } : {}), approved: rows.length, tried: out.length, made: out.filter((o) => o.ok).length, results: out, priced, prices_left: left, ...(cols ? { sorted: cols.sorted, no_collection: cols.none, sort_left: cols.left } : {}) })
 }
 

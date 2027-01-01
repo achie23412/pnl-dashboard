@@ -45,6 +45,7 @@ class Query {
   eq(c, v) { return this.where((r) => get(r, c) === v) }
   neq(c, v) { return this.where((r) => get(r, c) !== v) }
   is(c, v) { return this.where((r) => get(r, c) === v) }
+  like(c, v) { return this.where((r) => String(get(r, c)).startsWith(v.replace(/%$/, ""))) } // only "text%"
   in(c, l) { return this.where((r) => l.includes(get(r, c))) }
   gt(c, v) { return this.where((r) => get(r, c) > v) }
   gte(c, v) { return this.where((r) => get(r, c) !== null && get(r, c) >= v) }
