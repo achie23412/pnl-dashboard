@@ -58,6 +58,7 @@ async function run(req: NextRequest) {
     catalog(daysAgo(13), daysAgo(7)), // the 7 days before the last 7
     catalog(daysAgo(7), daysAgo(1)), // 7 and 14 whole days, without today: the coach's rule "7 and 14 days red" (31 Dec 2026)
     catalog(daysAgo(14), daysAgo(1)),
+    catalog(daysAgo(30), daysAgo(1)), // the product check on Insights shows these 30 next to them: an older copy had less ad spend than the 7 days (1 Jan 2027)
     catalog(daysAgo(59), daysAgo(0)), // 60 days
     catalog(LIFE_FROM, daysAgo(0)), // since live
     // Supplier order costs per day (Home's default 30 days, Daily Report's today / yesterday / 7 days), in the

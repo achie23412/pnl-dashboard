@@ -300,4 +300,6 @@ test("the hourly warm-up builds every period both pages open with", async () => 
   const warm = new Set(asked.map((k) => (k === "null null" ? `${ago(29)} ${ago(0)}` : k))) // no dates = the last 30 days
   assert.equal(opened.size, 9)
   assert.deepEqual(Array.from(opened).filter((k) => !warm.has(k)), [])
+  // And the three the product check on Insights shows, so its 30 days are never older than its 7 (1 Jan 2027)
+  assert.deepEqual([7, 14, 30].map((n) => `${ago(n)} ${ago(1)}`).filter((k) => !warm.has(k)), [])
 })
