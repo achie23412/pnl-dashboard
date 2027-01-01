@@ -32,6 +32,8 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
     lateFix: "Supabase's scheduler (job pnl-slack-cases) stopped calling the case run. In Supabase open the SQL editor and run supabase/slack-cases.sql again (safe to run again). Until then the suppliers' answers, reminders and new case messages wait.",
   },
   { key: "competitor-visits", label: "Competitor visits", when: "every 15 min, 05:00-10:45", href: "/competitors", maxGapH: 21, todo: true },
+  // Which competitors run Google ads (owner, 1 Jan 2027: "confirm all competitors are google advertisers"); same cron
+  { key: "competitor-google-ads", label: "Google ads check (Competitors)", when: "every 15 min, 11:00-04:45", href: "/competitors", maxGapH: 9, todo: true },
   // Approved listings get their Shopify draft (owner, 17 Dec 2026: "do all of it")
   { key: "listing-drafts", label: "Shopify drafts, their quote price and collections", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
   // Every live product's sizes against the product it was copied from (owner, 19 Dec 2026: "make it so this never goes wrong again")

@@ -1,8 +1,9 @@
 "use client"
 import Link from "next/link"
 import { FINDER_MARKETS } from "@/lib/keyword-coverage"
+import { googleAdsOf, GOOGLE_LABEL, type GoogleState } from "@/lib/competitor-google"
 import { isFastGrower, FAST_MIN, FAST_FROM, VISIT_BRACKETS, NO_VISITS, bracketOf } from "@/lib/competitor-rules"
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useMemo } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
 import { fetchLatestEurRates } from "@/lib/currency"
@@ -84,7 +85,11 @@ function momPct(last: number | null, prior: number | null): number | null {
 const shortMonth = (ym: string, back = 0) => { const d = new Date(`${ym}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - back); return d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) }
 const monthName = (ym: string) => new Date(`${ym}-01T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
 
-type SyncInfo = { month: string; hasKey: boolean; last: { ran_at: string; ok: boolean; result: { refreshed?: number; remaining?: number; waiting?: number; rateLimited?: boolean; errors?: string[]; month?: string; historySkipped?: string } | null } | null }
+type SyncInfo = { month: string; hasKey: boolean; last: { ran_at: string; ok: boolean; result: { refreshed?: number; remaining?: number; waiting?: number; rateLimited?: boolean; errors?: string[]; month?: string; historySkipped?: string } | null } | null; google?: { ran_at: string; result: { left?: number; stopped?: string } | null } | null }
+
+const GOOGLE_STATES: GoogleState[] = ["running", "earlier", "none", "unknown"]
+const GOOGLE_TONE = { running: "green", earlier: "amber", none: "red", unknown: "grey" } as const
+const longDay = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
 
 export default function CompetitorsPage() {
   const [competitors, setCompetitors] = useState<Competitor[]>([])
@@ -96,6 +101,7 @@ export default function CompetitorsPage() {
   const [countryFilter, setCountryFilter] = useState<FilterValue>(EMPTY_FILTER)
   const [nicheFilter, setNicheFilter] = useState<FilterValue>(EMPTY_FILTER)
   const [cssFilter, setCssFilter] = useState<FilterValue>(EMPTY_FILTER)
+  const [googleFilter, setGoogleFilter] = useState<FilterValue>(EMPTY_FILTER)
   const [search, setSearch] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null)
@@ -109,7 +115,7 @@ export default function CompetitorsPage() {
   // 100 rows at a time: all ~5,900 at once built ~210,000 page elements, took ~9 s and slowed the whole computer
   // (dashboard check, 16 Dec 2026). Filters, search and sorting still cover every store.
   const [limit, setLimit] = useState(100)
-  useEffect(() => { setLimit(100) }, [statusFilter, countryFilter, nicheFilter, cssFilter, search, fastOnly, bracketFilter, sortBy, sortDir])
+  useEffect(() => { setLimit(100) }, [statusFilter, countryFilter, nicheFilter, cssFilter, googleFilter, search, fastOnly, bracketFilter, sortBy, sortDir])
   const [coverageSums, setCoverageSums] = useState<Record<string, CoverageSum>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
   const [covProducts, setCovProducts] = useState<CpProduct[]>([])
@@ -277,12 +283,21 @@ export default function CompetitorsPage() {
   competitors.forEach((c) => cssOf(c).forEach((x) => cssCounts.set(x, (cssCounts.get(x) || 0) + 1)))
   const allCss = Array.from(cssCounts.keys()).sort((a, b) => (a === CSS_UNKNOWN ? 1 : b === CSS_UNKNOWN ? -1 : (cssCounts.get(b) || 0) - (cssCounts.get(a) || 0)))
 
+  // Google ads per store, from its notes (owner, 1 Jan 2027: "confirm all competitors are google advertisers")
+  const googleCounts = useMemo(() => {
+    const n: Record<GoogleState, number> = { running: 0, earlier: 0, none: 0, unknown: 0 }
+    competitors.forEach((c) => { n[googleAdsOf(c.notes).state]++ })
+    return n
+  }, [competitors])
+  const googleLeft = syncInfo?.google?.result
+
   const visitsOf = (c: Competitor) => c.last_full_month_visits ?? c.monthly_visits
   const preBracket = competitors
     .filter((c) => passes(statusFilter, c.status))
     .filter((c) => passesAny(countryFilter, Array.isArray(c.markets) ? c.markets.map((m) => m.toUpperCase()) : []))
     .filter((c) => passes(nicheFilter, c.niche))
     .filter((c) => passesAny(cssFilter, cssOf(c)))
+    .filter((c) => !googleFilter.values.length || passes(googleFilter, googleAdsOf(c.notes).state))
     .filter((c) => !fastOnly || isFastGrower(c))
     .filter((c) => !search || c.domain.toLowerCase().includes(search.toLowerCase()) || (c.store_name || "").toLowerCase().includes(search.toLowerCase()) || (c.niche || "").toLowerCase().includes(search.toLowerCase()))
   const filtered = preBracket.filter((c) => passes(bracketFilter, bracketOf(visitsOf(c))))
@@ -341,14 +356,14 @@ export default function CompetitorsPage() {
     <PageShell
       title="Competitors"
       breadcrumb="Front End → Competitors"
-      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself every morning: every store's active ads and monthly visits (free lookups; the new month comes in when TrendTrack's free number switches, usually days to weeks after the 1st). A store still on the old month from the 10th also gets TrendTrack's paid traffic data (1 credit, at most every 3 days) when credits are left. Visits = the last full month, Last month visits = the month before. When the next month comes in, Visits moves over to Last month visits (grey = the new month isn't in from TrendTrack yet for that store). MoM % = change between them.`}
+      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. Google ads = whether TrendTrack sees Google ads of the store now, before or never; every store is checked once by itself. Meta ads = their active Facebook and Instagram ads. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself every morning: every store's active ads and monthly visits (free lookups; the new month comes in when TrendTrack's free number switches, usually days to weeks after the 1st). A store still on the old month from the 10th also gets TrendTrack's paid traffic data (1 credit, at most every 3 days) when credits are left. Visits = the last full month, Last month visits = the month before. When the next month comes in, Visits moves over to Last month visits (grey = the new month isn't in from TrendTrack yet for that store). MoM % = change between them.`}
       // Tiles are numbers only (owner, 17 Dec 2026): Status, Show (fast growers) and Sort are in the filter row
       stats={[
         { label: "Tracked", value: String(competitors.length) },
         { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
         { label: "Watching", value: String(watchingCount), color: "var(--accent)" },
         { label: "Fast growers", value: String(fastCount), color: "var(--green)", sub: `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled` },
-        { label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
+        { label: "Meta ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
       ]}
       // one place: Refresh and Add competitor sit right above the list; Find Competitors is in the step bar (owner, 17 Dec 2026)
       actions={<Button href="/opportunities?fast=1" title="Products the fast growers sell that we don't">Products from fast growers</Button>}
@@ -365,6 +380,20 @@ export default function CompetitorsPage() {
             {lastRun ? `Last check ${new Date(lastRun.ran_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}${lastRun.result?.refreshed != null ? ` · ${lastRun.result.refreshed} refreshed` : ""}${lastRun.result?.remaining ? ` · ${lastRun.result.remaining} to go (continues by itself)` : ""}${lastRun.result?.waiting ? ` · ${lastRun.result.waiting} waiting for TrendTrack's new month` : ""}${lastRun.result?.historySkipped ? ` · TrendTrack credits used up: new-month visits go on by themselves when credits are back (${lastRun.result.historySkipped})` : ""}` : "No automatic check has run yet"}
           </span>
           {lastErr && <span style={{ color: "var(--red)" }}>Error: {lastErr}</span>}
+        </div>
+      )}
+      {competitors.length > 0 && (
+        <div className="mb-3 text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1" title="Which stores run Google ads, from TrendTrack. Every store is checked once by itself, nothing is removed. Not now = had Google ads before, none live.">
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: googleLeft?.left === 0 ? "var(--green)" : "var(--orange)" }} />
+          <span className="font-medium" style={{ color: "var(--text)" }}>Google ads</span>
+          {GOOGLE_STATES.map((g) => (
+            <button key={g} type="button" className="hover:underline" style={{ color: "var(--text-muted)" }} onClick={() => setGoogleFilter({ mode: "include", values: [g] })}>
+              <b className="tabular-nums" style={{ color: "var(--text)" }}>{googleCounts[g].toLocaleString()}</b> {GOOGLE_LABEL[g].toLowerCase()}
+            </button>
+          ))}
+          <span style={{ color: "var(--text-dim)" }}>
+            {googleLeft?.stopped ? `Check stopped: ${googleLeft.stopped}` : googleLeft?.left ? `${googleLeft.left.toLocaleString()} still to check (goes on by itself)` : googleLeft ? "All checked" : "Check starts by itself"}
+          </span>
         </div>
       )}
       <div id="competitor-list" />
@@ -391,6 +420,7 @@ export default function CompetitorsPage() {
         <FilterSelect label="Visits" options={[...VISIT_BRACKETS.map((b) => ({ value: b.key as string, label: `${b.label} (${bracketCounts.get(b.key) || 0})` })), { value: NO_VISITS, label: `No visits data (${bracketCounts.get(NO_VISITS) || 0})` }]} value={bracketFilter} onChange={setBracketFilter} />
         <FilterSelect label="Niche" options={allNiches.map((n) => String(n))} value={nicheFilter} onChange={setNicheFilter} />
         <FilterSelect label="CSS" options={allCss} value={cssFilter} onChange={setCssFilter} />
+        <FilterSelect label="Google ads" options={GOOGLE_STATES.map((g) => ({ value: g as string, label: `${GOOGLE_LABEL[g]} (${googleCounts[g].toLocaleString()})` }))} value={googleFilter} onChange={setGoogleFilter} />
         <PillSelect
           label="Sort"
           value={`${sortBy}:${sortDir}`}
@@ -404,8 +434,8 @@ export default function CompetitorsPage() {
             { value: "mom_pct:asc", label: "MoM %: low → high" },
             { value: "growth_30d:desc", label: "Growth: high → low" },
             { value: "growth_30d:asc", label: "Growth: low → high" },
-            { value: "active_ads:desc", label: "Ads: most → least" },
-            { value: "active_ads:asc", label: "Ads: least → most" },
+            { value: "active_ads:desc", label: "Meta ads: most → least" },
+            { value: "active_ads:asc", label: "Meta ads: least → most" },
             { value: "products_count:desc", label: "Products: most → least" },
             { value: "products_count:asc", label: "Products: least → most" },
             { value: "est_monthly_revenue:desc", label: "Revenue: high → low" },
@@ -416,8 +446,8 @@ export default function CompetitorsPage() {
             { value: "tp_rating:asc", label: "TP rating: low → high" },
           ]}
         />
-        {(statusFilter.values.length > 0 || countryFilter.values.length > 0 || nicheFilter.values.length > 0 || cssFilter.values.length > 0 || search) && (
-          <Button variant="ghost" size="sm" onClick={() => { setStatusFilter(EMPTY_FILTER); setCountryFilter(EMPTY_FILTER); setNicheFilter(EMPTY_FILTER); setCssFilter(EMPTY_FILTER); setSearch("") }}>
+        {(statusFilter.values.length > 0 || countryFilter.values.length > 0 || nicheFilter.values.length > 0 || cssFilter.values.length > 0 || googleFilter.values.length > 0 || search) && (
+          <Button variant="ghost" size="sm" onClick={() => { setStatusFilter(EMPTY_FILTER); setCountryFilter(EMPTY_FILTER); setNicheFilter(EMPTY_FILTER); setCssFilter(EMPTY_FILTER); setGoogleFilter(EMPTY_FILTER); setSearch("") }}>
             Clear filters
           </Button>
         )}
@@ -458,7 +488,8 @@ export default function CompetitorsPage() {
                 <ThSort label="30d growth" field="growth_30d" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-center`}>Markets</th>
                 <th className={`${TH} text-left`} title="Shopping partner on their Google ads (the name after 'By' or 'Van')">CSS</th>
-                <ThSort label="Ads" field="active_ads" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
+                <th className={`${TH} text-left`} title="Do they run Google ads? From TrendTrack; hover a store for the date">Google ads</th>
+                <ThSort label="Meta ads" field="active_ads" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="Products" field="products_count" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-right`} title="How many Find Competitors keywords (Seasons keywords + the top searches in its market) this store sells. More = a store worth studying. Hover for the biggest ones.">Keywords</th>
                 <ThSort label="TP" field="tp_reviews" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
@@ -525,6 +556,14 @@ function CompetitorVisitorTypes() {
   )
 }
 
+function GoogleCell({ c }: { c: Competitor }) {
+  const g = googleAdsOf(c.notes)
+  if (g.state === "unknown") return <span style={{ color: "var(--text-muted)" }} title={g.checked ? `TrendTrack has no Google numbers for this store (checked ${longDay(g.checked)})` : "Not checked yet, goes by itself"}>—</span>
+  const when = g.checked ? `checked ${longDay(g.checked)}` : c.created_at ? `seen when the store was added, ${longDay(c.created_at)}` : "seen when the store was added"
+  const what = g.state === "running" ? (g.active ? `${g.active.toLocaleString()} Google ads live` : "Runs Google ads") : g.state === "earlier" ? "Had Google ads before, none live" : "TrendTrack never saw a Google ad of this store"
+  return <Badge tone={GOOGLE_TONE[g.state]} title={`${what} (TrendTrack, ${when})`}>{g.state === "running" && g.active ? `${fmt(g.active)} live` : GOOGLE_LABEL[g.state]}</Badge>
+}
+
 function CompetitorRow({
   lfmYm, kw, c, mom, cov, isExpanded, usdPerEur, onToggleExpand, onUpdateStatus, onRemove,
   covProducts, covMap, covLoading, autoMatchLoading, onAutoMatch, onVerify, onSetStatus,
@@ -585,6 +624,7 @@ function CompetitorRow({
         <td className={`${TD} whitespace-nowrap`} style={{ color: c.css_partners?.length ? "var(--text)" : "var(--text-muted)" }}>
           {c.css_partners?.length ? c.css_partners.join(", ") : "—"}
         </td>
+        <td className={TD}><GoogleCell c={c} /></td>
         <td className={`${TD} text-right tabular-nums`}>{c.active_ads != null ? fmt(c.active_ads) : "—"}</td>
         <td className={`${TD} text-right tabular-nums`}>{fmt(c.products_count)}</td>
         <td className={`${TD} text-right tabular-nums`}>
@@ -639,7 +679,7 @@ function CompetitorRow({
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={14} style={{ padding: 0, background: "rgba(255,255,255,0.02)" }}>
+          <td colSpan={15} style={{ padding: 0, background: "rgba(255,255,255,0.02)" }}>
             <CoverageDetail
               domain={c.domain}
               products={covProducts}
