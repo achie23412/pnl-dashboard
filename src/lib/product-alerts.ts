@@ -57,8 +57,13 @@ export interface AlertInput {
   // (the coach's rule "7 and 14 days red", r14). d7 and d14 above have today in them. Not loaded = that rule doesn't run.
   red7?: RedWindow | null
   red14?: RedWindow | null
+  // How the owner drafts, learned from his own drafts (patternRule in draft-pattern.ts). Not read = no such lines
+  pattern?: PatternHint | null
   incomplete?: Set<string> // stores whose sales or ad spend could not all be read: no advice for them (incompleteStores)
 }
+
+// fits: numbers in €. text = the limits in words, seen = what they are based on
+export interface PatternHint { fits: (n: { units30: number; spend30: number; spend14: number; roas14: number; roas7: number }) => boolean; text: string; seen: string[] }
 
 export interface RedWindow { from: string; to: string; read_at?: string; products: WindowProduct[] }
 
@@ -84,6 +89,8 @@ export const PRICE_WAIT_DAYS = 7
 export const SEASON_RULE = "Season over (Kevin)"
 export const RED_RULE = "Coach rule: 7 and 14 days red"
 export const WAIT_RULES: ReadonlySet<string> = new Set([SEASON_RULE, RED_RULE])
+// The owner's own pattern (draft-pattern.ts): always his click, so it doesn't wait for a price test. The line says it runs
+export const PATTERN_RULE = "Fits how you draft"
 
 export interface SeasonHint { category: string; status: string; growth: number } // growth: next month's searches vs this month
 
@@ -425,7 +432,8 @@ const DAY = 86_400_000
 // Drafting SOP (Ascend, ~/.claude/skills/drafting-system) + Coach Kevin (9 Dec 2026). Hard rules 1–5 first (always
 // draft), then Kevin's drafts (season over, 7 and 14 days red), then his 1.9 line (sells under 1.9 = price change or
 // duplicate, not a draft), then review rules 6, 7, 9 and 10 as checks only (Kevin keeps 30-day ROAS 1.9+ live). Nothing
-// else: only the SOP and Kevin decide (owner, 14 Dec 2026).
+// else: only the SOP and Kevin decide (owner, 14 Dec 2026). Next to them, since 1 Jan 2027, the owner's own pattern as an
+// offer he ticks himself (r15): it never decides anything.
 export function buildAlerts(input: AlertInput): Alert[] {
   const alerts: Alert[] = []
   const i14 = index(input.d14)
@@ -596,39 +604,71 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // days and the 14 days each need the store's threshold (€30) in ad spend too. Under it: no draft, no price-test wait, only
     // the rules below, which say why it isn't a draft yet (tooLittle).
     const reds = spend >= th && roas30 != null // the cheap check first: most products stop here
-    const w7 = reds ? byIds(p, input.red7?.products) : undefined, w14 = reds ? byIds(p, input.red14?.products) : undefined, now7 = reds ? byIds(p, input.d7) : undefined
-    const bothRed = !!w7 && !!w14 && isRed(w7) && isRed(w14) && isRed(now7)
+    const offer = !!input.pattern && p.units_sold >= SELLS_MIN_UNITS
+    const w7 = reds || offer ? byIds(p, input.red7?.products) : undefined, w14 = reds || offer ? byIds(p, input.red14?.products) : undefined, now7 = reds || offer ? byIds(p, input.d7) : undefined
+    const bothRed = reds && !!w7 && !!w14 && isRed(w7) && isRed(w14) && isRed(now7)
     const enough = (w7?.ad_spend ?? 0) >= th && (w14?.ad_spend ?? 0) >= th
     const tooLittle = bothRed && !enough
       ? `7 and 14 days are red, but that is not enough data yet to draft it: ${money(w7!.ad_spend ?? 0, cur)} ad spend in 7 days and ${money(w14!.ad_spend ?? 0, cur)} in 14 days. Both need ${money(th, cur)} (€30).`
       : null
     const notYet = tooLittle ? [tooLittle] : []
+    // Every number of these drafts, and where it is from
+    const span = (w: RedWindow) => `${dayLabel(Date.parse(w.from))} to ${dayLabel(Date.parse(w.to))}`
+    const line = (w: WindowProduct | undefined) => `${money(w?.ad_spend ?? 0, cur)} ad spend, ${w?.units_sold ?? 0} sold, ROAS ${x(roasOf(w))}`
+    const redNumbers = () => [
+      `Last 7 days (${span(input.red7!)}): ${line(w7)}. With today in it: ROAS ${x(roasOf(now7))}`,
+      `Last 14 days (${span(input.red14!)}): ${line(w14)}`,
+      `Last 30 days, with today: ${line(p)}`,
+    ]
+    const redSource = () => {
+      const read = [input.red7!.read_at, input.red14!.read_at].filter(Boolean).sort()[0] // the oldest of the two
+      return `Shopify orders and Google ad spend, whole days, ${span(input.red7!)} and ${span(input.red14!)}${read ? `, read ${new Date(read).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}.`
+    }
+    const DRAFT_CHANGE = "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
+    let redShown = false
     if (bothRed && enough && w7 && w14 && roas30 != null) {
       const ownerDecides = roas30 >= KEVIN_ROAS
-      const span = (w: RedWindow) => `${dayLabel(Date.parse(w.from))} to ${dayLabel(Date.parse(w.to))}`
-      const line = (w: WindowProduct) => `${money(w.ad_spend ?? 0, cur)} ad spend, ${w.units_sold} sold, ROAS ${x(roasOf(w))}`
-      const numbers = [
-        `Last 7 days (${span(input.red7!)}): ${line(w7)}. With today in it: ROAS ${x(roasOf(now7))}`,
-        `Last 14 days (${span(input.red14!)}): ${line(w14)}`,
-        `Last 30 days, with today: ${line(p)}`,
-      ]
+      const numbers = redNumbers()
       const said = `Red = ROAS under 1 on ad spend, with ${money(th, cur)} (€30) or more ad spend in both periods (your rule, 1 Jan 2027). Kevin, 22 Dec 2026, on products with 7 and 14 days red: "Maar ik zou ze draften".`
       const wait = !!changedAt || !!input.priceChangesUnread
       if (wait && !ownerDecides) { holdDraft("7 and 14 days red", [...numbers, said]); continue }
       if (!wait) {
-        const read = [input.red7!.read_at, input.red14!.read_at].filter(Boolean).sort()[0] // the oldest of the two
+        redShown = true
         alerts.push({
           ...base, id: id("r14"), severity: ownerDecides ? "info" : "warning", rule: RED_RULE,
           label: `Draft: 7 and 14 days red${ownerDecides ? `, 30 days ${x(roas30)}` : ""}`,
           issue: `ROAS ${x(roasOf(w7))} over 7 days and ${x(roasOf(w14))} over 14 days, 30 days ${x(roas30)}`,
-          change: "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts.",
+          change: DRAFT_CHANGE,
           why: [ownerDecides ? `${said} But its 30 days are ${x(roas30)}, and Kevin, 9 Dec 2026: "Roas 1.9+ niet draften". So you decide.` : said, ...numbers],
-          source: `Shopify orders and Google ad spend, whole days, ${span(input.red7!)} and ${span(input.red14!)}${read ? `, read ${new Date(read).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}.`,
+          source: redSource(),
           fix: "Draft the product.",
           caveat: ownerDecides ? "Not ticked by itself: the 30-day ROAS is 1.9 or higher." : null,
           ...(ownerDecides ? { optional: true } : {}),
         })
         if (!ownerDecides) continue
+      }
+    }
+    // The owner's own pattern (1 Jan 2027: "learn from the data what we drafted and why and find that pattern so you can learn
+    // it to do this automatic"): numbers like the products he drafted himself. Most of those had under €30 ad spend in 7 days,
+    // which is "not enough data yet" by his own rule, so it is an offer under Optional and never a verdict. Whole days, and
+    // with today in the 7 days too, so a sale today takes it off. The product's own fix stays next to it.
+    if (offer && !redShown && input.red7 && input.red14) {
+      const at = (w: WindowProduct | undefined) => { const s = w?.ad_spend ?? 0, r = w?.sales_revenue ?? 0; return s > 0 ? r / s : r > 0 ? Infinity : 0 }
+      const n = { units30: p.units_sold, spend30: spend / eur, spend14: (w14?.ad_spend ?? 0) / eur, roas14: at(w14), roas7: at(w7) }
+      if (input.pattern!.fits(n) && input.pattern!.fits({ ...n, roas7: at(now7) })) {
+        // Kevin's rule for it (r8 below) is the price, not a draft. This line takes that one's place on the page, so it says it
+        const kevin = spend >= th && roas30 != null && roas30 < KEVIN_ROAS ? ` Kevin's advice while it sells and its 30-day ROAS is under ${KEVIN_ROAS.toFixed(1)}: change the price first, don't draft.` : ""
+        const price = changedAt ? ` Its price changed on ${dayLabel(Date.parse(changedAt))}, so that price is still being tested.` : input.priceChangesUnread ? " Its price changes couldn't be read, so a price test may be running." : ""
+        alerts.push({
+          ...base, id: id("r15"), severity: "info", rule: PATTERN_RULE, label: PATTERN_RULE,
+          issue: `ROAS ${at(w7).toFixed(2)}x over 7 days and ${at(w14).toFixed(2)}x over 14 days, 30 days ${x(roas30)}`,
+          change: DRAFT_CHANGE,
+          why: [`How you draft: ${input.pattern!.text}.`, ...redNumbers(), ...input.pattern!.seen.map((t) => `${t}.`)],
+          source: redSource(),
+          fix: "Draft the product if you would do it yourself. Keep it = do nothing, or Mark done so it leaves the list.",
+          caveat: `Not ticked by itself: a sure draft is 7 and 14 days red on ${money(th, cur)} (€30) or more ad spend in both (your rule, 1 Jan 2027).${kevin}${price}`,
+          optional: true,
+        })
       }
     }
     if (p.units_sold >= SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS) {
@@ -769,8 +809,8 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 }
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
-const DRAFT_RULES = /\|(r1|r2|r3|r5|r12|r13|r14)$/ // r8 (sells, ROAS under 1.9) = price change or duplicate, not a draft (Kevin, 14 Dec 2026)
-// The coach's draft the owner decides on himself (r14 at 30-day ROAS 1.9+): listed, never a verdict and never ticked by itself
+const DRAFT_RULES = /\|(r1|r2|r3|r5|r12|r13|r14|r15)$/ // r8 (sells, ROAS under 1.9) = price change or duplicate, not a draft (Kevin, 14 Dec 2026)
+// A draft the owner decides on himself (r14 at 30-day ROAS 1.9+, and r15, his own pattern): listed, never a verdict and never ticked by itself
 const optionalDraft = (a: Alert) => !!a.optional && actionOf(a) === "draft"
 // Only what's really needed goes into a batch (owner, 11 Dec 2026: "most critical first and not really needed then
 // don't put it"). Needed: Google rejections, broken live prices, loses-money raises, drafts, due ladder steps and

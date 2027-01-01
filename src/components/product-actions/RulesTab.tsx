@@ -10,6 +10,7 @@ import { More } from "@/components/Section"
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
+import { patternRule, type SavedPattern } from "@/lib/draft-pattern"
 import { buildAlerts, incompleteStores, incompleteText, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts, type SeasonHint } from "@/lib/product-alerts"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
@@ -182,8 +183,10 @@ export function RulesTab() {
           .catch(() => ({ sts, categories: null })))),
       red(7),
       red(14),
+      // How the owner drafts, so a product has the same line here as in To do (1 Jan 2027). Not read = no such lines
+      fetch("/api/product-actions/draft-pattern", { cache: "no-store" }).then(async (r) => { const j = await r.json(); return r.ok && j?.limits ? patternRule(j as SavedPattern) : null }).catch(() => null),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges, seasons, red7, red14]) => {
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges, seasons, red7, red14, pattern]) => {
         const seasonOf = new Map(seasons.flatMap((s) => s.sts.map((st) => [st, s.categories] as const)))
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -192,7 +195,7 @@ export function RulesTab() {
         }
         const noSeason = seasons.filter((s) => !s.categories).flatMap((s) => s.sts)
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90, red7, red14], d30.stores.map((s) => s.store))
-        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges, season, red7, red14 } as unknown as Partial<AlertInput>
+        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges, season, red7, red14, pattern } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
         setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...(noSeason.length ? [`Season data of ${noSeason.map(storeLabel).join(", ")} didn't load: "season over → draft" is not checked there now.`] : [])])

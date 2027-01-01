@@ -1,14 +1,15 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { productStatusMap } from "@/lib/feed-watch"
 import { feedRoomToday, type FeedRoom } from "@/lib/gmc-health"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { evaluateRules, noSalesIn30Days, twoReds, type DraftingCandidate } from "@/lib/drafting-rules"
 import { scoreChange } from "@/lib/change-priority"
-import { cronLogged } from "@/lib/cron-health"
+import { cronLogged, recordRun } from "@/lib/cron-health"
+import { learnPattern } from "@/lib/draft-pattern-server"
 import { reasonOf } from "@/lib/reason-of"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+export const maxDuration = 120 // the morning run also checks how the owner drafts (about 60 s at most, side by side)
 
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
@@ -91,5 +92,13 @@ async function run() {
   })
 }
 
+// Every morning, next to the list: the owner's newest drafts against what he kept (owner, 1 Jan 2027: "keep learning"). Its own
+// line on Automations, and it never stops the list. Only for the scheduler: opening the page doesn't start it.
+async function learn(req: NextRequest) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return
+  const error = await learnPattern().then(() => null, (e: unknown) => reasonOf(e))
+  await recordRun("draft-pattern", !error, error).catch(() => {})
+}
+
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
-export const GET = cronLogged("drafting-products", run)
+export const GET = cronLogged("drafting-products", async (req: NextRequest) => (await Promise.all([run(), learn(req)]))[0])

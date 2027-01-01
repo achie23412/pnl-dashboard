@@ -16,6 +16,8 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "gmc", label: "GMC run + approved feed changes", when: "07:55", href: "/gmc-health", maxGapH: 26, todo: true },
   { key: "opportunities", label: "Competitor scan + Product Ideas", when: "06:30", href: "/opportunities", maxGapH: 26, todo: true },
   { key: "drafting-products", label: "Drafting list", when: "07:15", href: "/drafting-system", maxGapH: 26, todo: true },
+  // The owner's own drafts against what he kept (owner, 1 Jan 2027: "keep learning"); runs inside the Drafting list's run
+  { key: "draft-pattern", label: "Learning how you draft", when: "07:15, with the Drafting list", href: "/product-actions", maxGapH: 26, todo: true },
   { key: "price-advance", label: "Price Ladder steps", when: "07:45", href: "/price-ladder", maxGapH: 26, todo: true },
   { key: "refund-check", label: "Refund check", when: "08:00", href: "/refunds", maxGapH: 26, todo: true },
   { key: "qc-check", label: "QC check", when: "every 2 h, 08:30-20:30", href: "/quality-checks", maxGapH: 14, todo: true },
