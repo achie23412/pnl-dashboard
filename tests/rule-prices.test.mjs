@@ -110,9 +110,12 @@ test("a draft's price is an item to approve that takes nothing of the 15% and st
   // Being a draft doesn't close it; the owner's own Done does
   const facts = { [`${CC}|1`]: { status: "draft", since: "2026-12-23" } }
   assert.equal(alertState(list[0], new Set(), facts).state, "open")
-  // Back live waits until its price is right
-  const back = { ...list[0], id: `back-live|${CC}|1`, apply: { kind: "republish" } }
+  // A copy goes live when its price is right
+  const back = { ...list[0], id: `dup-live|${CC}|1`, apply: { kind: "republish", dup_live: true } }
   assert.deepEqual(onePerProduct([back, list[0]]).keep.map((a) => a.id), [list[0].id])
+  // Being a draft doesn't close it either: it's done once the copy is live
+  const copy = (status) => alertState(back, new Set(), { [`${CC}|1`]: { status, since: null } }).state
+  assert.deepEqual([actionOf(back), copy("draft"), copy("active")], ["republish", "open", "done"])
 })
 
 test("Approve and apply on a draft: looked at first, then changed through Check all quotes", async () => {

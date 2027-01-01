@@ -19,7 +19,7 @@ let db, prices, set, sent
 app.cronLogged = (_n, f) => f
 process.env.ROLE_SECRET = "test-only"
 const f = await load("src/lib/draft-finish.ts")
-const { ladderAlerts, waitingLadders, backLiveAlerts, batchTier, batchNeeded } = await load("src/lib/product-alerts.ts")
+const { ladderAlerts, waitingLadders, batchTier, batchNeeded } = await load("src/lib/product-alerts.ts")
 const { buildShopifyPayload } = await load("src/lib/shopify-import.ts")
 
 const job = (id, o = {}) => ({ id, store: WF, source_url: `u${id}`, status: "in_shopify", shopify_product_id: gid(id), published_at: null, notes: null, price: 39.95, ...o })
@@ -67,7 +67,7 @@ test("the hourly job sets those prices, says what it couldn't set, and ?only=pri
   assert.deepEqual([r.ok, r.error], [false, "Draft prices not checked: busy"])
 })
 
-test("Back live: USAdrop's price first; no price known = as it is; not readable = stays a draft", async () => {
+test("A copy going live: USAdrop's price first; no price known = as it is; not readable = stays a draft", async () => {
   prices = { 1: 29.95, 2: 49.95 }
   assert.equal(await f.priceBeforeLive(WF, "1"), null)
   app.loadRulePrices = async () => ({ rows: [{ store: WF, product_id: "1", price_usd: 15 }, { store: WF, product_id: "2", price_usd: 15 }, { store: WF, product_id: "3", price_usd: 15 }, { store: SA, product_id: "4", price_usd: 15 }], error: null })
@@ -108,16 +108,6 @@ test("a step held because orders dropped is a fix to decide on; other holds aren
 test("ladders in their 7 days are under Waiting with the next price and the morning it goes", () => {
   const w = waitingLadders([ladder({ ready_at: "2026-12-29T06:45:00.000Z" }), ladder({ id: 2, product_name: "Dress", next_price: 84.95, ready_at: "2026-12-27T06:45:00.000Z" }), ladder({ id: 3, ready_at: "2026-12-20T06:45:00.000Z" }), ladder({ id: 4, can_advance: true, ready_at: "2026-12-29T06:45:00.000Z" }), ladder({ id: 5 })], eur, "2026-12-24T12:00:00Z")
   assert.deepEqual(w.map((x) => [x.product, x.up, x.change, x.ladder]), [["Dress", false, "€89.95 → €84.95", true], ["Coat", true, "€89.95 → €94.95", true]])
-})
-
-test("Back live names the whole 28-32% price, not the first ladder step", () => {
-  const at = "2026-12-20T10:00:00Z"
-  const change = { store: WF, product_id: "1", product: "Coat", kind: "draft", at, by: "Product Actions", reason: "Product Actions: ROAS under 1.9" }
-  const sold = { product_name: "Coat", store: WF, product_ids: ["1"], units_sold: 3, roas: 1.2, ad_spend: 50, sales_revenue: 60 }
-  const s = { product_name: "Coat", store: WF, product_ids: ["1"], current_price: 89.95, suggested_price: 94.95, target_price: 119.95, change_pct: 5.6, rule: "r", rule_id: "cogs_target", reason: "", priority: "high", cooldown_until: null, metrics: {} }
-  const [a] = backLiveAlerts([change], [sold], [s], eur)
-  assert.match(a.issue, /Back live at €119\.95/)
-  assert.equal(a.apply.new_price, 119.95)
 })
 
 test("the listing's own quote first, else this store's own USAdrop price; no rate or price = nothing to set", () => {

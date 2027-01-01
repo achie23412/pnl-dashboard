@@ -101,25 +101,28 @@ test("draft: already off in Shopify counts as done, a real failure still fails",
   assert.equal((await draft(off, { product_id: "12", status: "failed", error: "Shopify 503" })).ok, false)
 })
 
-test("Back live and a copy going live: the price is checked while it is a draft; not readable = stays a draft (24 Dec 2026)", async () => {
+test("a copy going live: the price is checked while it is a draft; not readable = stays a draft (24 Dec 2026)", async () => {
   Object.assign(app, { fixDraftType: async () => null, pricedText: (p) => `price ${p.from} → ${p.to}`, priceBeforeLive: async () => { did.push("price check"); return { from: 49.95, to: 64.95, pct: 30, usd: 20 } }, shopifyGql: async () => ({}) })
   app.requestChanges = async () => { did.push("live"); return [{ status: "applied" }] }
   const mod = await load("src/lib/apply-items.ts")
   const go = (item) => mod.applyOne({ origin: "https://dash.test", auth: {} }, { id: "x", store: STORE, product: "Test Coat", product_ids: ["11"], ...item })
   const sizesOk = () => { app.gql = async () => ({ product: { status: "DRAFT", title: "Test Coat", options: [], variants: { nodes: [] } } }); app.checkSource = async () => ({ ok: true }); app.productSources = async () => new Map(); app.sizeTodoFor = async () => null; app.relabelChart = async () => "" }
   sizesOk()
-  const r = await go({ kind: "republish" })
+  app.liveState = async () => (did.includes("live") ? { status: "ACTIVE", channels: ["Online Store"] } : { status: "DRAFT", channels: [] })
+  const r = await go({ kind: "republish", dup_live: true })
   assert.deepEqual([r.ok, did], [true, ["price check", "live"]], r.msg)
-  assert.match(r.msg, /^Price 49\.95 → 64\.95.*live again/)
-  assert.deepEqual([saved.at(-1)?.old_price, saved.at(-1)?.new_price], [49.95, 64.95])
+  assert.match(r.msg, /^Price 49\.95 → 64\.95.*live on Online Store/)
+  // Any other draft is the owner's own (1 Jan 2027): nothing is touched, also from a page that was still open from before
+  did = []; saved = []
+  const own = await go({ kind: "republish", old_price: 49.95, new_price: 64.95 })
+  assert.deepEqual([own.ok, did, saved], [false, [], []])
+  assert.match(own.msg, /^Left as a draft/)
   did = []
   app.priceBeforeLive = async () => { throw new Error("USAdrop's price couldn't be read") }
-  for (const item of [{ kind: "republish" }, { kind: "republish", dup_live: true }]) {
-    app.liveState = async () => ({ status: "DRAFT", channels: [] })
-    const bad = await go(item)
-    assert.deepEqual([bad.ok, did], [false, []], bad.msg)
-    assert.match(bad.msg, /Not put live: USAdrop's price couldn't be read/)
-  }
+  app.liveState = async () => ({ status: "DRAFT", channels: [] })
+  const bad = await go({ kind: "republish", dup_live: true })
+  assert.deepEqual([bad.ok, did], [false, []], bad.msg)
+  assert.match(bad.msg, /Not put live: USAdrop's price couldn't be read/)
 })
 
 // 31 Dec 2026: asked with the original's id, an original that already changed today let its copy through on a full day

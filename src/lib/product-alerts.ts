@@ -745,8 +745,8 @@ export type AlertState =
 // or someone marked it done. A done alert never goes back to open.
 export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts): AlertState {
   const ids = a.product_ids || []
-  // "Back live" is about a drafted product: it's done once the product is live again, not because it's a draft
-  if (a.id.startsWith("back-live|") || a.id.startsWith("dup-live|")) {
+  // A copy going live is about a draft: it's done once the product is live, not because it's a draft
+  if (a.id.startsWith("dup-live|")) {
     const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
     if (st.length && st.every((f) => f.status === "active")) return { state: "done", how: "marked" }
     return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
@@ -809,7 +809,7 @@ export const batchTier = (a: Alert): number => {
   const k = actionOf(a)
   if (fillsRoom(a)) return k === "ptype" ? 8.7 : 8.6
   if (k === "fix") return 0
-  if (k === "republish") return 1 // a product that sells but is offline loses sales every day
+  if (k === "republish") return 1 // the copy of a bestseller that is still a draft
   if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
   if (k === "exclude") return 5.4 // the same reason as the next one, without a feed change (31 Dec 2026)
   if (k === "variants") return 7
@@ -836,7 +836,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("draft-price|") ? "draft_price"
   : a.id.startsWith("exclude|") ? "exclude"
   : a.id.startsWith("ptype|") ? "ptype"
-  : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
+  : a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
@@ -846,7 +846,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Out of stock", exclude: "Exclude from ads", draft_price: "Draft price", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", ptype: "Product type", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Put live", stock: "Out of stock", exclude: "Exclude from ads", draft_price: "Draft price", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -1052,70 +1052,11 @@ export function duplicateLiveAlerts(changes: DraftedChange[], liveIds: Set<strin
 // A logged Product Actions change (drafts, publishes, prices)
 export interface DraftedChange { at: string; store: string; product: string; product_id: string; kind: string; reason: string; by: string; old_value?: string | null; new_value?: string | null }
 
-// "Back live" (owner, 18 Dec 2026: "he said to not draft it ... undo that rule drafting under roas 1.9. push those
-// products live again to product actions"). Kevin (Slack, 14 Dec 2026, on products with sales under ROAS 1.9): "Ik zou
-// die op beginnende stores niet draften / En je kan duplicaten / En of prijs aanpassen mits mogelijk". A Google product
-// whose last status change is a draft by one of the old ROAS 1.9 rules (Kevin's 9 Dec "Coach rule", the owner's
-// "under 3 sales", or a season-over draft the Seasons page no longer backs) and that still sells (1+ sale in 30 days)
-// gets a "Back live" fix: the 30% COGS price first when there is one, then live again. It reaches Shopify only through
-// Approve and apply, within the feed limit. Never when today's rules would draft it anyway (draftNow), never one that was
-// drafted for 7 and 14 days red (r14, 31 Dec 2026: a rule that still counts, not one of the old ones), and never a product
-// drafted by hand in Shopify (owner, 14 Dec 2026: "if i manually put it in draft dont turn it live again").
-const ROAS_RULE_DRAFT = /coach rule|under 3 sales|roas too low|roas under 1\.9/i
-const NEVER_BACK_LIVE = new Set(["11459633185110"]) // S&A Women's Chicken Print Pajama Set: drafted by the owner (14 Dec)
-export function backLiveAlerts(
-  changes: DraftedChange[], d30: WindowProduct[], suggestions: PriceSuggestionInput[], sign: (store: string) => string,
-  opt: { season?: (store: string, title: string) => SeasonHint | null; draftNow?: Set<string>; now?: string } = {},
-): Alert[] {
-  const GOOGLE = new Set(["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"])
-  const last = new Map<string, DraftedChange>()
-  for (const c of changes) {
-    if ((c.kind !== "draft" && c.kind !== "publish") || !c.product_id) continue
-    const k = `${c.store}|${c.product_id}`
-    const b = last.get(k)
-    if (!b || c.at > b.at) last.set(k, c)
-  }
-  const nowIso = opt.now || new Date().toISOString()
-  const out: Alert[] = []
-  for (const c of Array.from(last.values())) {
-    if (c.kind !== "draft" || !GOOGLE.has(c.store) || NEVER_BACK_LIVE.has(c.product_id)) continue
-    if (/outside dashboard/i.test(c.by || "") || /changed in shopify|hourly check|by hand/i.test(c.reason || "")) continue
-    const reason = c.reason || ""
-    if (reason.includes(RED_RULE)) continue // it has "coach rule" in its name too
-    const seasonDraft = /season over/i.test(reason)
-    if (!seasonDraft && !ROAS_RULE_DRAFT.test(reason)) continue
-    const p = d30.find((x) => x.store === c.store && (x.product_ids || []).includes(c.product_id))
-      || d30.find((x) => x.store === c.store && x.product_name.toLowerCase() === (c.product || "").toLowerCase())
-    if (!p || !(p.units_sold >= SELLS_MIN_UNITS)) continue // no sale in 30 days: not a seller, stays a draft
-    if (seasonDraft && seasonOver(opt.season?.(c.store, p.product_name))) continue // its season is still over (Kevin)
-    if (opt.draftNow?.has(`${c.store}|${c.product_id}`)) continue // today's rules (SOP hard rules) would draft it again
-    const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === p.product_name.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
-    const to = s ? s.target_price ?? s.suggested_price : 0 // still a draft: the whole way at once, no ladder steps (24 Dec 2026)
-    const cur = sign(c.store)
-    const day = c.at.slice(0, 10)
-    const roas = p.roas != null ? p.roas.toFixed(2) : "–"
-    const was = reason.replace(/^Product Actions:\s*/i, "").replace(/^Owner:\s*/i, "")
-    out.push({
-      id: `back-live|${c.store}|${c.product_id}`,
-      severity: (p.roas ?? 0) >= KEVIN_ROAS ? "critical" : "warning",
-      store: c.store,
-      product: p.product_name,
-      product_ids: [c.product_id],
-      rule: "Drafted while selling (Kevin)",
-      issue: s ? `Back live at ${cur}${to} (28-32% COGS): drafted ${day}, sold ${p.units_sold} in 30 days` : `Back live: drafted ${day}, sold ${p.units_sold} in 30 days`,
-      why: [
-        `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${day}: ${was}.`,
-        "Kevin (14 Dec): \"Ik zou die op beginnende stores niet draften\". A product that sells gets a price change and/or a duplicate instead.",
-      ],
-      fix: s
-        ? `Tick it and click Approve and apply: every variant goes to ${cur}${to} first (28-32% COGS, compare-at moves with it), then the product goes live again. You can also duplicate it (Kevin).`
-        : "Tick it and click Approve and apply: the product goes live again. With a USAdrop price it gets the 28-32% COGS price first; without one the price stays as it is. You can also duplicate it (Kevin).",
-      caveat: null,
-      apply: s ? { kind: "republish", old_price: s.current_price, new_price: to, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
-    })
-  }
-  return out
-}
+// There is no "Back live" advice any more (owner, 1 Jan 2027: "back live i put manuall drafted since their 7 14 days roas is
+// bad"). It offered products the old ROAS 1.9 rules had drafted (18 Dec 2026), but every draft is the owner's own click, here
+// or in Shopify, and a product the owner drafted stays a draft (owner, 14 Dec 2026: "if i manually put it in draft dont turn
+// it live again"). Putting one live again is done by hand. tests/draft-rules.test.mjs keeps it that way.
+
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 // The draft the owner decides on himself (r14 at 30-day ROAS 1.9+) stands next to the product's own fix: it never hides one

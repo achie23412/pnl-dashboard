@@ -9,7 +9,7 @@ import { open, textOf } from "./helpers/page.mjs"
 const S = "Carter & Collins", LUME = "LUMEGLASSES"
 stub("@/lib/live", ["useLiveReload", "fireLive", "isChangeRequest"])
 Object.assign(app, { useLiveReload: () => null, fireLive() {}, isChangeRequest: () => false })
-const { buildAlerts, onePerProduct, productStatuses, incompleteStores, batchNeeded, batchTier, planToday, alertState, alertDoneKey, markedDone, backLiveAlerts, priceAlerts, excludeAlerts, productTypeAlerts, chartLabelAlerts, actionOf, RED_RULE, WAIT_RULES } = await load("src/lib/product-alerts.ts")
+const { buildAlerts, onePerProduct, productStatuses, incompleteStores, batchNeeded, batchTier, planToday, alertState, alertDoneKey, markedDone, priceAlerts, excludeAlerts, productTypeAlerts, chartLabelAlerts, actionOf, RED_RULE, WAIT_RULES } = await load("src/lib/product-alerts.ts")
 
 const NOW = "2026-12-31T10:00:00Z"
 const stores = [{ store: S, revenue: 0, ad_spend: 0, roas: null, be_roas: null, product_level_spend: true, spend_threshold: 26, currency: "GBP" }]
@@ -194,15 +194,6 @@ test("'Mark done' on the owner's choice doesn't hide the real draft later", () =
   assert.equal(alertState(real, new Set(), { [`${S}|1`]: { status: "draft", since: null } }).state, "done")
 })
 
-test("Back live never offers what this rule drafted or would draft; the old coach rule's drafts still come back", () => {
-  const change = (reason) => [{ at: "2026-12-28T10:00:00Z", store: S, product: "Men's Wool Coat", product_id: "1", kind: "draft", reason, by: "Product Actions (approved)" }]
-  const back = (reason, opt) => backLiveAlerts(change(reason), [set.d30], [], () => "£", { now: NOW, ...opt }).length
-  assert.equal(back(`Product Actions: ${RED_RULE}`), 0) // the reason saved with the draft
-  assert.equal(back("Product Actions: Coach rule"), 1)
-  const draftNow = new Set(run().filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
-  assert.equal(back("Product Actions: Coach rule", { draftNow }), 0)
-})
-
 // ---- The pages: which periods they ask for, and what they show. One product per kind, the same answer in both lists
 globalThis.setInterval = () => 0
 const later = globalThis.setTimeout
@@ -218,17 +209,17 @@ const catalogs = () => ({
   [`${ago(29)} ${ago(0)}`]: both([60, 2, 90], [60, 4, 190]), [`${ago(13)} ${ago(0)}`]: both([41, 1, 25], [41, 1, 25]), [`${ago(6)} ${ago(0)}`]: both([28, 0, 0], [28, 0, 0]),
   [`${ago(13)} ${ago(7)}`]: both([26, 1, 25], [26, 1, 25]), [`${ago(7)} ${ago(1)}`]: both([27, 0, 0], [27, 0, 0]), [`${ago(14)} ${ago(1)}`]: both([40, 1, 25], [40, 1, 25]),
 })
-let asked = [], broken = null, sent = [], changed = []
+let asked = [], broken = null, sent = [], changed = [], log = [], sellers = []
 globalThis.fetch = async (url, init) => {
   const u = new URL(String(url), "https://dash.test")
   if (init?.method === "POST" && u.pathname.endsWith("/job")) { sent.push(JSON.parse(init.body)); return Response.json({ ok: true, total: 1 }) }
-  if (u.pathname === "/api/product-actions/changes") return Response.json({ rows: [] })
+  if (u.pathname === "/api/product-actions/changes") return Response.json({ rows: log })
   if (u.pathname === "/api/product-actions/run") return Response.json({ runs: [], changed: { [S]: changed }, drafts: {} })
   if (u.pathname !== "/api/product-catalog") return Response.json({})
   const k = `${u.searchParams.get("from")} ${u.searchParams.get("to")}`
   asked.push(k)
   if (k === broken) return Response.json({ error: "timeout" }, { status: 500 })
-  return Response.json({ products: catalogs()[k] || both([200, 9, 500], [200, 9, 700]), stores, errors: [], incomplete_sales: [], generated_at: "2026-12-31T09:20:00Z" })
+  return Response.json({ products: [...(catalogs()[k] || both([200, 9, 500], [200, 9, 700])), ...sellers], stores, errors: [], incomplete_sales: [], generated_at: "2026-12-31T09:20:00Z" })
 }
 const { AlertsTab } = await load("src/components/product-actions/AlertsTab.tsx")
 const { RulesTab } = await load("src/components/product-actions/RulesTab.tsx")
@@ -261,6 +252,19 @@ test("a size name changed today doesn't make a draft 'applied', a draft does", a
   const gone = await show(AlertsTab)
   assert.equal(pick(gone, "Red Coat") || pick(gone, "Good Coat"), undefined)
   changed = []
+})
+
+// Owner, 1 Jan 2027: "back live i put manuall drafted since their 7 14 days roas is bad". Every draft is the owner's own click
+test("a product the owner drafted never comes back as a fix, whatever the reason was and however well it sold", async () => {
+  const reasons = ["Season over (Kevin)", "Coach rule", "Under 3 sales, ROAS too low", "Owner: under 3 sales in 30 days, ROAS under 1.9", "Drafting SOP rule 4", RED_RULE]
+  sellers = reasons.map((_, i) => row(10 + i, `Sold Coat ${i}`, 20, 3, 150))
+  log = reasons.map((r, i) => ({ at: "2026-12-21T12:44:00Z", store: S, product: `Sold Coat ${i}`, product_id: String(10 + i), kind: "draft", old_value: "active", new_value: "draft", reason: `Product Actions: ${r}`, by: "Product Actions (approved)" }))
+  const page = await show(AlertsTab)
+  assert.ok(pick(page, "Red Coat")) // the page did load its fixes
+  const all = textOf(page.all((p) => p["aria-label"] === `${S}: today's batch`)[0].children)
+  assert.doesNotMatch(all, /back live|live again|Sold Coat/i)
+  assert.equal(page.all((p) => /^Select "Sold Coat/.test(p.label || "")).length, 0)
+  log = []; sellers = []
 })
 
 test("All products gives the same answer: Draft and Review", async () => {

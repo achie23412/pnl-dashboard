@@ -25,13 +25,12 @@ import { stepAsked } from "@/lib/price-ladder-check"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
-import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
 import { stepAllowed } from "@/lib/sale-cap"
 import { RECHECK_CODES, RIGHT_NUMBER, WAIT_RULES, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON, TYPE_REASON } from "@/lib/backcheck-rules"
 import { typeFix, typeFromTitle } from "@/lib/product-type"
-import { fixDraftType, priceBeforeLive, pricedText, type Priced } from "@/lib/draft-finish"
+import { priceBeforeLive, pricedText, type Priced } from "@/lib/draft-finish"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
@@ -175,8 +174,6 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
   }
 
-  // Back live (drafted while still selling): USAdrop's 28-32% COGS price first when there is one, then status → active.
-  // Google stores go through requestChanges, so the 15%/20% feed rule counts the publish.
   // A bestseller duplicate that was made as a draft → live on every channel (owner, 16 Dec 2026), read back
   if (it.kind === "republish" && it.dup_live) {
     const pid = ids[0]
@@ -200,33 +197,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "publish", old_value: "draft", new_value: "active", reason: "Product Actions: duplicate put live" }, BY).catch(() => {})
     return { id: it.id, ok: true, status: "applied", msg: `${priced ? `P${pricedText(priced).slice(1)} · l` : "L"}ive on ${st.channels.join(", ")}` }
   }
-  if (it.kind === "republish") {
-    const pid = ids[0]
-    let note = ""
-    // Wrong sizes are put right while it is still a draft (19 Dec 2026): no extra feed change, never live with them again
-    const sz = await fixDraftSizes(it.store, pid, it.product || null, true)
-    if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
-    // USAdrop priced it: the 28-32% COGS price first, in one change and whatever the page showed (owner, 24 Dec 2026: "if we
-    // have usadrop quote we always need to reprice the product before putting it live"). It is still a draft, so there are no
-    // steps, no 7-day wait and no feed change for the price; the going live is the one feed change.
-    if (google) {
-      let priced: Priced | null
-      try { priced = await priceBeforeLive(it.store, pid) } catch (e) { return { id: it.id, ok: false, status: "failed", msg: `Not put live: ${errText(e)}` } }
-      if (priced) note = `P${pricedText(priced).slice(1)}${await savePrice(ctx, { product_name: it.product, store: it.store, product_id: pid, price_live: true, old_price: priced.from, new_price: priced.to, change_pct: Math.round(((priced.to - priced.from) / priced.from) * 1000) / 10, rule: "back_live" })}`
-      await fixDraftType(it.store, pid).catch(() => null)
-    }
-    if (google) {
-      const r = await requestChanges([{ store: it.store, product_id: pid, title: it.product, kind: "publish" as const, reason: "Product Actions: back live (drafted while selling)" }], BY)
-      const bad = r.find((x) => x.status === "failed")
-      if (bad) return { id: it.id, ok: false, status: "failed", msg: `${note ? `${note} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
-      if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${note ? `${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
-      if (feedOutcome(r) === "waiting") return { id: it.id, ok: true, status: "queued", msg: `${note ? `${note}; ` : ""}live again: already queued, goes when there is feed room` }
-    } else {
-      // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
-      await publishEverywhere(it.store, pid)
-    }
-    return { id: it.id, ok: true, status: "applied", msg: `${note ? `${note} · ` : ""}live again` }
-  }
+  // Any other draft stays a draft: the owner drafted it (1 Jan 2027). The page doesn't offer "Back live" any more; this is for
+  // a page that was still open from before
+  if (it.kind === "republish") return { id: it.id, ok: false, status: "failed", msg: "Left as a draft: products you drafted aren't put live again from here" }
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
   if (it.kind === "product_type") return setProductType(it, ids[0], google)

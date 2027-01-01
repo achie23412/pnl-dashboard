@@ -47,7 +47,7 @@ export function scoreChange(i: PriorityInput): Priority {
     eur = spend * 0.25
     reasons.push(`€${r0(spend)} spend, only ${units} sale${units === 1 ? "" : "s"}: a lower price may sell more (uncertain)`)
   } else if (i.action === "republish") {
-    // Back live: a product that sold is a draft now, so those sales stop while it stays offline
+    // A product that isn't live: no sales while it stays offline
     eur = rev || spend
     reasons.push(rev ? `€${r0(rev)} sales in the last 30 days, none while it's a draft` : `€${r0(spend)} ad spend in 30 days`)
   } else {
@@ -58,7 +58,7 @@ export function scoreChange(i: PriorityInput): Priority {
   // Trend (needs the 7-day facts and enough spend to mean something)
   let mult = 1
   let trend: Priority["trend"] = null
-  // (not for Back live: its 7 days are low because it was offline)
+  // (not for one that isn't live: its 7 days are low because it was offline)
   if (m && i.action !== "republish" && m.spend_7d >= 10 && m.roas_30d > 0) {
     if (m.roas_7d < m.roas_30d * 0.85) { mult *= 1.3; trend = "worse"; reasons.push(`getting worse: ROAS 7d ${x2(m.roas_7d)} vs 30d ${x2(m.roas_30d)}`) }
     else if (m.roas_7d > m.roas_30d * 1.15) { mult *= i.action === "draft" ? 0.6 : 0.9; trend = "better"; reasons.push(`improving: ROAS 7d ${x2(m.roas_7d)} vs 30d ${x2(m.roas_30d)}`) }

@@ -25,7 +25,7 @@ import { isRecrawl, isStockChange, isTypeChange } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
 import { insightsHref } from "@/lib/insights"
 import type { ExcludeInput } from "@/lib/scaling-marks"
-import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, excludeAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, draftPriceAlerts, type DraftPriceInput, stockAlerts, excludeAlerts, type StockInput, incompleteStores, incompleteText, LIFE_FROM, batchNeeded, batchPlaces, batchTier, productTypeAlerts, roomNow, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, waitingLadders, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -168,7 +168,6 @@ export function AlertsTab() {
   // A "Fix variant prices" alert comes from the live store check (mixed prices or over 70% off), so a change logged
   // today never counts as done for it: it closes by itself once the store really has one price
   // A draft duplicate's "put it live" only counts as done when it was really put live (made-as-draft today doesn't count)
-  // "Back live" only counts as done today when the product was put live today: the draft that made it (also today) doesn't count
   // A price fix is only done by a price change (or a draft) of that product today. A size rename or "put live" on the
   // same product today left its price fix open under "Applied today" (owner, 18 Dec 2026: "why are the fixes not being
   // showed": C&C Crew Neck Knit Sweater, S&A Mock Neck Blouse, C&C Lace Up Ankle Boots). A second change to a product
@@ -209,7 +208,6 @@ export function AlertsTab() {
     if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`
     if (ap.kind === "recheck") return "Re-check with Google: every flagged variant's page is opened on the live store first (must load, stay on the product, be in stock). Only if all work, the product is sent to Google again so it re-crawls the page (no price, title or photo change). If a page fails, nothing is sent and you see why."
     if (ap.kind === "republish" && ap.dup_live) return "Goes LIVE: draft → active on every sales channel (Online Store, Google & YouTube…), read back from Shopify. With a USAdrop price it gets the 28-32% COGS price first. Counts as 1 feed change."
-    if (ap.kind === "republish" && !(ap.new_price && ap.old_price)) return "Goes live again: draft → active. With a USAdrop price it gets the 28-32% COGS price first, else the price stays as it is. Counts as 1 feed change."
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -346,7 +344,6 @@ export function AlertsTab() {
     // (owner, 31 Dec 2026). Failed = no advice at all until it is read (incompleteStores), like the ones above
     const red = (n: number) => { const from = day(n), to = day(1); return loadWindow(from, to).then((w) => ({ ...w, from, to, read_at: w.generated_at })).catch(() => null) }
     // Price changes of the last 30 days: a product changed after its store data was read isn't offered a variant fix again.
-    // They also give "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026).
     // null = the list couldn't be read (never "no changes": review-rule drafts are held then, audit 20 Dec 2026)
     // Never the last good list: a change made since then would be missing
     const changes = loadPart<DraftedChange[] | null>({ failed: parts.failed, last: new Map() }, "price changes", get("/api/product-actions/changes?days=30"), (j) => (Array.isArray(j.rows) ? j.rows : null), null)
@@ -407,10 +404,8 @@ export function AlertsTab() {
         // Half the sales = no advice: a store Shopify didn't answer fully for waits (owner, 19 Dec 2026)
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90, red7, red14], d30.stores.map((s) => s.store))
         const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead, red7, red14 })
-        // Products today's rules would draft: never offered "Back live"
-        const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && (waitUnknown || waiting.has(waitKey(a.store, a.product)) || a.product_ids.some((id) => waiting.has(`${a.store}#${id}`))))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...excludeAlerts(excl.items.filter((x) => !incomplete.has(x.store)), d30.products, d30.stores, { from: day(29), to: day(0) })])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...draftPriceAlerts(draftPrices.items, signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...productTypeAlerts(li.filter((l) => !typedSince(l))), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items), ...excludeAlerts(excl.items.filter((x) => !incomplete.has(x.store)), d30.products, d30.stores, { from: day(29), to: day(0) })])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         const liveIds = new Set(li.map((l) => `${l.store}|${l.id}`))
