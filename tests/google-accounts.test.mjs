@@ -7,7 +7,7 @@ import { NextRequest } from "next/server.js"
 import { load, fakeWorld, testEnv, json } from "./_fake-world.mjs"
 
 const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
-const HD = "5145197445", CC = "4500572056"
+const HD = "8455878333", CC = "4500572056"
 const NAMES = { "Carter & Collins": CC, "Walsh & Farley": "8598830443", "Susan & Allen": "7876383349", "Helen Downey": HD }
 // accounts: { id: status | currency }; every other account spends 10 euros at noon yesterday
 const google = (accounts = {}, seen = []) => (url, body) => {

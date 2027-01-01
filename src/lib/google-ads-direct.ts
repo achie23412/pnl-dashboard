@@ -13,7 +13,7 @@
 // Then the Owner clicks "Connect Google Ads" in Store Settings: the refresh token is stored server-side
 // in app_secrets (or set GOOGLE_ADS_REFRESH_TOKEN instead). Optional overrides:
 //   GOOGLE_ADS_LOGIN_CUSTOMER_ID = manager (MCC) account id (default: the Keano MCC below)
-//   GOOGLE_ADS_ACCOUNTS          = "<customer id>=<account name>", comma-separated (default: the 3 stores below).
+//   GOOGLE_ADS_ACCOUNTS          = "<customer id>=<account name>", comma-separated (default: the 4 stores below).
 //                                  Names must match WINDSOR_ACCOUNT_MAP, so daily_spend rows stay the same as Windsor's.
 //   GOOGLE_ADS_DEVELOPER_TOKEN   = only sent if set (Google ignores it now)
 //   GOOGLE_ADS_API_VERSION       = e.g. "v25" (otherwise the newest of a few versions that answers)
@@ -31,7 +31,7 @@ const env = (k: string) => (process.env[k] || "").trim()
 
 // Not secrets: the Google Ads customer ids, as listed under the Keano manager account
 const DEFAULT_LOGIN_CUSTOMER_ID = "4164788797"
-const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen,5145197445=Helen Downey"
+const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen,8455878333=Helen Downey"
 export const GOOGLE_ADS_SCOPE = "https://www.googleapis.com/auth/adwords"
 export const REFRESH_TOKEN_KEY = "google_ads_refresh_token"
 
