@@ -489,7 +489,8 @@ export default function GoogleScalingPage() {
       breadcrumb="Front End → Google Ads Scaling"
       description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. Exclude and Draft work from this page; every other change you make in Google Ads yourself."
       stats={s ? [
-        { label: "Stage", value: s.stage || "—", color: s.losing ? "var(--red)" : undefined, sub: s.stageStep ? `${s.losing ? "Last 14 full days, fees included · " : ""}SOP step ${s.stageStep} of 8${s.breakEvenUnread ? " · break-even not known" : ""}` : undefined },
+        // Losing money: the numbers go under it, so a phone shows them whole
+        { label: "Stage", value: (s.losing ? s.stage.split(": ")[0] : s.stage) || "—", color: s.losing ? "var(--red)" : undefined, sub: s.stageStep ? `${s.losing ? `${s.stage.split(": ")[1]} · last 14 full days, fees included · ` : ""}SOP step ${s.stageStep} of 8${s.breakEvenUnread ? " · break-even not known" : ""}` : undefined },
         { label: "Main budget", value: s.main?.budget != null ? `€${Math.round(s.main.budget)}/day` : "—", sub: s.main?.nextBudget ? `Next step: €${s.main.nextBudget}` : undefined },
         { label: "On-target days", value: s.main ? `${s.main.streak} of 2–3` : "—", sub: "ROAS 2.5 or more, in a row", color: s.main && s.main.streak >= 2 ? "var(--green)" : undefined },
         { label: "Spend / day", value: `€${Math.round(s.avgSpend3)}`, sub: "3-day average" },
