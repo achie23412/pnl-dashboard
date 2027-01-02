@@ -45,7 +45,7 @@ const open = async () => {
 
 test("only Lumé, said in the title, and where USAdrop's orders are", async () => {
   const ui = await open()
-  assert.equal(title, "Fulfillment Risks: Lumé")
+  assert.equal(title, "Fulfillment Risks") // = the name in the menu (STYLE.md)
   assert.match(ui.text(), /Only Lumé still ships through ShipGoods\. Problems with USAdrop orders are on Supplier Chats\./)
   assert.match(ui.stores(), /^Lumé42/)
   assert.doesNotMatch(ui.stores(), /Walsh|Carter|Blinky|Healthy/)

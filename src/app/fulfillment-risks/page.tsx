@@ -157,7 +157,7 @@ export default function FulfillmentRisksPage() {
 
   return (
     <PageShell
-      title="Fulfillment Risks: Lumé"
+      title="Fulfillment Risks"
       breadcrumb="Supply Chain → Fulfillment Risks"
       description="What may cause shipping problems at ShipGoods: Lumé glasses to restock, wrong addresses and stuck orders. Only Lumé still ships through ShipGoods."
       stats={[
