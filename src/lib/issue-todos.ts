@@ -31,7 +31,7 @@ export type IssueInput = {
   disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; evidence_sent?: boolean }[] | null
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
-  gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
+  gmcIssues?: { store: string; offer_id: string; product_id?: string | null; account?: boolean; title: string | null; issue_code: string; description: string | null }[] | null
   priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null; product_ids?: string[]; current_price?: number; suggested_price?: number }[] | null
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean; product_id?: string }[] | null
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
@@ -483,14 +483,24 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Google Merchant Center: products Google turned down ----
   for (const [store, xs] of Array.from(byStore(input.gmcIssues || []))) {
-    const products = Array.from(new Set(xs.map((i) => i.title || i.offer_id)))
+    // One product = one Shopify product, as GMC Health counts them (owner, 2 Jan 2027: "Fix 123 products" were the
+    // colours and sizes of 11). Google's title is "Name, Colour / Size": only the name is shown
+    const names = new Map<string, string>()
+    for (const i of xs) {
+      const id = i.product_id || i.offer_id
+      if (!names.has(id)) names.set(id, (i.title || "").replace(/ \/ [^/]*$/, "|").replace(/(,[^,]*)?\|$/, "").trim() || i.offer_id)
+    }
+    const products = Array.from(names.values())
     // Every product turned down for the same account-level reason (e.g. Helen Downey, 11 Dec 2026: all 9,340 for
     // "misrepresentation") = Google suspended the account. Fixing products one by one does nothing then.
     const codes = new Map<string, number>()
     for (const i of xs) codes.set(i.issue_code, (codes.get(i.issue_code) || 0) + 1)
     const [topCode, topN] = Array.from(codes.entries()).sort((a, b) => b[1] - a[1])[0] || ["", 0]
     const ACCOUNT = /misrepresentation|suspend|policy_violation|account/i
-    if (ACCOUNT.test(topCode) && topN >= 0.9 * xs.length && products.length >= 50) {
+    // 50 real products, or GMC Health's own mark for it: 20+ products and half of the store's feed. It was 50 colours and
+    // sizes, so 7 products with one policy problem already read as "account suspended"
+    const wide = products.length >= 50 || xs.some((i) => i.issue_code === topCode && i.account)
+    if (ACCOUNT.test(topCode) && topN >= 0.9 * xs.length && wide) {
       out.push({
         key: keyOf("gmc-account", store, [topCode]),
         title: `${store}: Google suspended the Merchant Center account (${topCode.replace(/_/g, " ")})`,
