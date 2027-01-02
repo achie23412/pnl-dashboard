@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { checkChannels } from "@/lib/slack-channels"
 import { getServiceClient } from "@/lib/supabase"
 import { buildIssueTodos, settleIssueTicks, type IssueInput } from "@/lib/issue-todos"
+import { beingFixed, cogsToFix, FIXING_KEY } from "@/lib/cogs-open"
 import { loadAsks } from "@/lib/slack-asks"
 import { WEEK_TODO_HOURS } from "@/lib/cost-week-text"
 import { loadCostWeek } from "@/lib/cost-week"
@@ -95,7 +96,7 @@ export async function GET(req: NextRequest) {
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
     doneIssueKeys(db),
-    pageData<IssueInput["supplier"]>(origin, cookie, "/api/supplier-data", 40000, fresh),
+    pageData<NonNullable<IssueInput["supplier"]> & { usadrop_unread?: Record<string, string | null> }>(origin, cookie, "/api/supplier-data", 40000, fresh),
     pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000, fresh),
     pageData<DisputesPage>(origin, cookie, "/api/disputes", 45000, fresh, (d) => !notChecked({ disputes: d, reads: [], stopped }).length),
     pageData<InboxPage>(origin, cookie, "/api/inbox", 20000, fresh, (d) => !notChecked({ inbox: d, reads: [] }).length),
@@ -123,6 +124,10 @@ export async function GET(req: NextRequest) {
 
   const stockToRead = await db.from("slack_cases").select("id,supplier,store,title,updated_at,supplier_replied_at,data").eq("kind", "stock").is("closed_at", null).eq("needs_look", true).limit(200)
 
+  // Supplier Costs: only what nothing is fixing. The menu's number uses the same list (api/supplier-data), so it is saved
+  const fixing = beingFixed(ladders?.ladders, suggestions?.suggestions)
+  if (fixing) await db.from("sync_status").upsert({ key: FIXING_KEY, ran_at: new Date().toISOString(), ok: true, result: { fixing } }, { onConflict: "key" }).then(() => null, () => null)
+
   const toCancel = await toCancelRead
   const auto = buildIssueTodos({
     refundsToCancel: toCancel?.orders.filter((o) => needsYou(o.refunded_at)) || null, // the rest goes by itself, in minutes
@@ -130,6 +135,7 @@ export async function GET(req: NextRequest) {
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,
     supplier,
+    cogsToFix: supplier && fixing ? cogsToFix(supplier.products, fixing) : null,
     slackMissing: slack && !slack.error ? slack.missing : null,
     slackCheckError: slack?.error || null,
     addressSent: addressSent.error ? null : (addressSent.data || []).map((r) => String(r.auto_key).slice("slack:address:".length)),
@@ -178,7 +184,8 @@ export async function GET(req: NextRequest) {
   // A ticked group stays ticked while its items only go away; it opens again when an item the tick didn't cover
   // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
   const settled = settleIssueTicks(auto, todos.data)
-  const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder",
+  // A store that couldn't be read and has no older lines: its products are missing (owner, 2 Jan 2027)
+  const missing = [!supplier && "Supplier Costs", ...Object.entries(supplier?.usadrop_unread || {}).filter(([, at]) => !at).map(([s]) => `Supplier Costs (${storeLabel(s)})`), !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder",
     ...(toCancel ? toCancel.unread.map((s) => `Refunded orders to cancel (${storeLabel(s)})`) : ["Refunded orders to cancel"]),
     ...notChecked({ disputes, inbox, stopped, reads: [
       { name: "Refunds", result: refunds }, { name: "Refunds", result: shopRefunds }, { name: "Refunds", result: logged },

@@ -5,6 +5,8 @@ import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { cogsHighTodos, cogsHighProducts, COGS_LIST_SKIP } from "@/lib/issue-todos"
+import { beingFixed, changeRuns, changeWho, cogsToFix, ladderRuns, ladderWho, productWho } from "@/lib/cogs-open"
+import { sameProduct, type Who } from "@/lib/product-match"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
@@ -49,6 +51,8 @@ interface SupplierProduct {
   cogs_source?: "usadrop" | "none" | "unread" | "shipgoods" // unread = USAdrop's prices couldn't be read this time
   price_now?: number // shop currency: live price (Google stores) or average sold
   price_now_live?: boolean
+  not_live?: boolean // Google: not on sale in the store now, so no COGS%
+  product_ids?: string[]
   price_alert: string | null
   negotiation_alert: string | null
   cogs_alert: string | null
@@ -147,32 +151,35 @@ export default function SupplierCostsPage() {
   // Product Actions link (owner, 13 Dec 2026: "this links automatic to the product actions right? if not do it"):
   // each COGS alert shows the price change Product Actions has for that product. Google stores: Product Actions works
   // from the USAdrop price (owner: only USAdrop prices are Google COGS), so it can differ from this ShipGoods cost.
-  type PaSug = { product_name: string; store: string; current_price: number; suggested_price: number; rule: string; rule_id?: string; cooldown_until: string | null }
-  const [paSugs, setPaSugs] = useState<Map<string, PaSug> | null>(null)
-  const [paError, setPaError] = useState("")
+  type PaSug = { product_name: string; store: string; current_price: number; suggested_price: number; rule: string; rule_id?: string; cooldown_until: string | null; product_ids?: string[] }
+  const [paSugs, setPaSugs] = useState<PaSug[] | null>(null) // null = not read (yet), also for the ladders
+  const [paFailed, setPaFailed] = useState<string[]>([])
   const [udPrices, setUdPrices] = useState<Map<string, number>>(new Map())
   // Active Price Ladders (owner, 18 Dec 2026: "are they being fixed are they in price ladder in batch? make them then
   // orange if there getting worked on"): a product on a ladder gets no new Product Actions card, the ladder steps it
-  type PaLadder = { store: string; product_name: string; status: string; current_price: number; next_price: number | null; target_price: number | null; is_last: boolean; can_advance: boolean }
-  const [paLadders, setPaLadders] = useState<Map<string, PaLadder>>(new Map())
+  type PaLadder = { store: string; product_name: string; status: string; current_price: number; next_price: number | null; target_price: number | null; is_last: boolean; can_advance: boolean; product_id?: string }
+  const [paLadders, setPaLadders] = useState<PaLadder[] | null>(null)
+  const readOk = (name: string, ok: boolean) => setPaFailed((xs) => [...xs.filter((x) => x !== name), ...(ok ? [] : [name])])
   // Read again with the live reload too (they stayed as they were when the page opened). silent = live reload: a failed
   // read keeps what's on the page and shows no message (audit, 22 Dec 2026)
   const loadStatus = useCallback((silent = false) => Promise.all([
     fetch("/api/price-ladder", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => { if (Array.isArray(j.ladders)) setPaLadders(new Map((j.ladders as PaLadder[]).filter((l) => l.status === "active" && !l.is_last).map((l) => [paKey(l.store, l.product_name), l]))) })
-      .catch(() => {}),
+      .then((j) => {
+        if (j.error || !Array.isArray(j.ladders)) throw new Error("no list")
+        setPaLadders((j.ladders as PaLadder[]).filter(ladderRuns))
+        readOk("Price Ladder", true)
+      })
+      .catch(() => { if (!silent) readOk("Price Ladder", false) }),
     fetch("/api/price-suggestions", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j.error || !Array.isArray(j.suggestions)) throw new Error(String(j.error || "no list"))
-        const m = new Map<string, PaSug>()
         // Raises and cuts (a cut: COGS under 28% on a quote from 18 Dec on)
-        for (const sg of j.suggestions as PaSug[]) if (sg.suggested_price !== sg.current_price) m.set(paKey(sg.store, sg.product_name), sg)
-        setPaSugs(m)
-        setPaError("")
+        setPaSugs((j.suggestions as PaSug[]).filter(changeRuns))
+        readOk("Product Actions", true)
       })
-      .catch((e) => { if (!silent) setPaError(e instanceof Error ? e.message : String(e)) }),
+      .catch(() => { if (!silent) readOk("Product Actions", false) }),
     fetch("/api/usadrop-prices", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => { if (Array.isArray(j.prices)) setUdPrices(new Map((j.prices as { store: string; title: string | null; price_usd: number }[]).filter((r) => r.title).map((r) => [paKey(r.store, r.title!), Number(r.price_usd)]))) })
@@ -209,6 +216,14 @@ export default function SupplierCostsPage() {
   }
   // High-COGS products (for the store page links in the issue titles)
   const highProducts = useMemo(() => cogsHighProducts(products).filter((p) => !COGS_LIST_SKIP.has(p.store)), [products])
+  // The ladder and the price change of a product: found by its Shopify id, so a renamed product keeps them (cogs-open.ts)
+  const fixOf = (who: Who) => ({ ld: paLadders?.find((l) => sameProduct(ladderWho(l), who)), sg: paSugs?.find((x) => sameProduct(changeWho(x), who)) })
+  const fixes = useMemo(() => new Map(highProducts.map((p) => [p.key, fixOf(productWho(p))])), [highProducts, paLadders, paSugs]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The ones nothing is fixing: the number in the title, in the menu and on the to-do list. null = not known yet
+  const toFix = useMemo(() => {
+    const fixing = beingFixed(paLadders, paSugs)
+    return fixing && new Set(cogsToFix(products, fixing).map((t) => t.key))
+  }, [products, paLadders, paSugs])
   // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
   // Remembered for a day in this browser (owner, 17 Dec 2026 "more smooth": every visit looked up ~50 links in Shopify)
   const [links, setLinks] = useState<Record<string, string>>({})
@@ -243,12 +258,14 @@ export default function SupplierCostsPage() {
   }, [products])
   // "Carter & Collins (14:05)": stores that couldn't be read now, with the time of the lines shown
   const oldLines = Object.entries(unread).flatMap(([s, at]) => (at ? [`${storeLabel(s)} (${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})`] : []))
-  const openIssues = issues.filter((i) => !doneKeys.has(i.key))
+  // What nobody is fixing comes first: that is what the title counts
+  const openIssues = issues.filter((i) => !doneKeys.has(i.key)).sort((a, b) => Number(!!toFix?.has(b.key)) - Number(!!toFix?.has(a.key)))
+  const openToFix = toFix && openIssues.filter((i) => toFix.has(i.key)).length
   const doneIssues = issues.filter((i) => doneKeys.has(i.key))
   // The sidebar shows this same number (owner, 18 Dec 2026: list said 32, sidebar 37)
   useEffect(() => {
-    if (!loading) window.dispatchEvent(new CustomEvent("supplier-cogs-count", { detail: openIssues.length }))
-  }, [loading, openIssues.length])
+    if (!loading && openToFix != null) window.dispatchEvent(new CustomEvent("supplier-cogs-count", { detail: openToFix }))
+  }, [loading, openToFix])
   const showIssue = (store: string) => {
     setFilterStore({ mode: "include", values: [store] })
     setFilterAlerts({ mode: "include", values: ["cogs"] })
@@ -311,7 +328,7 @@ export default function SupplierCostsPage() {
           be in one line"): % · product · store · where its fix is · Show. The details (variants, prices) are on hover. */}
       {(issues.length > 0 || unquoted.length > 0) && (
         <Panel
-          title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
+          title={openToFix ? `${openToFix} ${openToFix === 1 ? "product" : "products"} above 32% COGS that nothing is fixing` : openToFix == null ? "COGS above 32%" : openIssues.length ? "COGS above 32%: every product is being fixed" : "COGS above 32%: all done"}
           sub="Product Actions raises each to 28-32% COGS (Kevin's steps). Hover a line for details."
           className="mb-4"
         >
@@ -324,15 +341,18 @@ export default function SupplierCostsPage() {
               <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>: no COGS% yet, so no raise. Hover to see them.
             </div>
           )}
-          {paSugs && openIssues.length > 0 && (() => {
+          {paFailed.length > 0 && openToFix == null && (
+            <div className="py-1 text-[12.5px]" style={{ color: "var(--orange)" }}>{paFailed.join(" and ")} didn&apos;t load, so it isn&apos;t known what is being fixed. Reload to try again.</div>
+          )}
+          {openToFix != null && openIssues.length > 0 && (() => {
             const google = openIssues.filter((i) => i.store && !COGS_LIST_SKIP.has(i.store))
             const when = new Map<string, number>()
-            let now = 0, none = 0, onLadder = 0
+            const none = openToFix
+            let now = 0, onLadder = 0
             for (const i of google) {
-              const k = paKey(i.store!, i.title.replace(/^COGS [\d.]+%:\s*/, ""))
-              if (paLadders.has(k)) { onLadder++; continue }
-              const sg = paSugs.get(k)
-              if (!sg) { none++; continue }
+              const { ld, sg } = fixes.get(i.key) || {}
+              if (ld) { onLadder++; continue }
+              if (!sg) continue
               const d = sg.cooldown_until && new Date(sg.cooldown_until) > new Date() ? sg.cooldown_until.slice(0, 10) : null
               if (!d) now++
               else when.set(d, (when.get(d) || 0) + 1)
@@ -352,8 +372,7 @@ export default function SupplierCostsPage() {
               const name = i.title.replace(/^COGS [\d.]+%:\s*/, "")
               const pct = (i.title.match(/^COGS ([\d.]+)%/) || [])[1] || ""
               const ik = i.store ? paKey(i.store, name) : ""
-              const sg = paSugs?.get(ik)
-              const ld = paLadders.get(ik)
+              const { sg, ld } = fixes.get(i.key) || {}
               const ud = udPrices.get(ik)
               // Orange = being fixed: on a Price Ladder, or a raise lined up in Product Actions (ready or waiting its 7 days)
               const fixing = !!i.store && (!!ld || !!sg)
@@ -362,7 +381,7 @@ export default function SupplierCostsPage() {
               const wait = sg?.cooldown_until && new Date(sg.cooldown_until) > new Date() ? new Date(sg.cooldown_until).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null
               const google = !!i.store && ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].includes(i.store)
               const status = ld ? `Ladder: now ${ld.current_price.toFixed(2)}${ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}`
-                : paSugs === null ? (paError ? "Product Actions didn't load" : "loading…")
+                : paSugs === null || paLadders === null ? (paFailed.length ? `${paFailed[0]} didn't load` : "loading…")
                 : sg ? `${sg.current_price.toFixed(2)} → ${sg.suggested_price.toFixed(2)} · ${wait ? `ready ${wait}` : "ready now"}`
                 : google ? (ud ? "no raise at today's price" : "no USAdrop price") : "no price rule"
               return (
@@ -478,7 +497,7 @@ export default function SupplierCostsPage() {
 
       {feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so break-even ROAS is without it.</Notice>}
 
-      {usadropErrors.length > 0 && <Notice tone="warning">USAdrop not fully read: {usadropErrors.join("; ")}. {oldLines.length ? `Shown from the last good read: ${oldLines.join(", ")}.` : ""} {oldLines.length < Object.keys(unread).length || !oldLines.length ? "Products or prices may be missing." : ""}</Notice>}
+      {usadropErrors.length > 0 && <Notice tone="warning">Not read: {usadropErrors.join("; ")}. {oldLines.length ? `Shown from the last good read: ${oldLines.join(", ")}.` : ""} {oldLines.length < Object.keys(unread).length || !oldLines.length ? "Products or prices may be missing." : ""}</Notice>}
 
       {loading && products.length === 0 && <Loading>Loading supplier costs…</Loading>}
 
@@ -557,7 +576,7 @@ export default function SupplierCostsPage() {
                     <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(p.store)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
-                      {(p.price_now ?? p.sale_price) > 0 ? `${shopSign(p.sale_currency)}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}
+                      {p.not_live ? <span style={{ color: "var(--text-dim)" }} title="Not on sale in the store now, so it has no COGS%">not live</span> : (p.price_now ?? p.sale_price) > 0 ? `${shopSign(p.sale_currency)}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}
                       {p.price_now_live && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>live</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
@@ -579,8 +598,7 @@ export default function SupplierCostsPage() {
                         {/* Where the COGS fix is (owner, 18 Dec 2026: "are all these automatic being pushed to product
                             actions?"): orange = being fixed (Price Ladder steps, or a Product Actions card), red = nothing yet */}
                         {p.cogs_alert && (() => {
-                          const ik = paKey(p.store, p.title)
-                          const ld = paLadders.get(ik), sg = paSugs?.get(ik)
+                          const { ld, sg } = fixOf({ store: p.store, name: p.title, ids: p.product_ids || [] })
                           if (ld) return <Link href="/price-ladder"><Badge tone="amber" title={`Price Ladder: now ${ld.current_price.toFixed(2)}${ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}${ld.target_price != null ? `, ends at ${ld.target_price.toFixed(2)}` : ""}`}>Ladder</Badge></Link>
                           if (sg) return <Link href="/product-actions?tab=prices"><Badge tone="amber" title={`${sg.rule}: ${sg.current_price.toFixed(2)} → ${sg.suggested_price.toFixed(2)}${sg.cooldown_until && new Date(sg.cooldown_until) > new Date() ? `, ready ${sg.cooldown_until.slice(0, 10)}` : ", ready now"}`}>Product Actions</Badge></Link>
                           return <Badge tone="red" title={p.cogs_action || p.cogs_alert}>COGS</Badge>

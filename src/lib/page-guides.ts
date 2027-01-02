@@ -1002,7 +1002,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "What we pay the supplier per product (COGS) against the sale price. Google stores use the USAdrop price, Lumé the ShipGoods average. Goal: COGS is 28–32% of the sale price. Open it to see which products cost too much and whether they are being fixed.",
     steps: [
       "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). To see only COGS% on target, set Show in the filter row; the Alerts filter shows the other groups.",
-      "Read the box \"… products with COGS above 32%\": one line per product with its COGS%, its store and what happens to it. Hover a line for the variants and prices. Nothing to do by hand: Product Actions raises each price to 28–32% COGS in steps (Kevin), and USAdrop is asked for a lower price in the daily PRICES list. Prices with COGS under 28% are lowered there too.",
+      "Read the box \"… products above 32% COGS that nothing is fixing\": that number is also in the menu and on the to-do list. Under it every product above 32%, the ones nothing is fixing first: its COGS%, its store and what happens to it. Hover a line for the variants and prices. Product Actions raises prices to 28–32% COGS in steps (Kevin) and lowers the ones under 28%. Nothing is fixing it? Start a ladder on Price Ladder (New ladder).",
       "The end of a line says where the fix is: \"Ladder: now …, next …\" or the old → the new price (\"ready now\" or the day). Click it to open that page. \"No raise at today's price\" or \"no USAdrop price\" means nothing is lined up yet.",
       "Handled a product yourself? Tick its line. It is also ticked on the To-do list.",
       "Click Show at the end of a line to see that store's products with a COGS% alert in the table.",
@@ -1015,7 +1015,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         title: "The columns",
         steps: [
           "Units (30 days): units in the last 30 days, ShipGoods and USAdrop orders together. Each order counts once.",
-          "Sale price: in the store's own currency (\"live\" = today's price in the store). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
+          "Sale price: in the store's own currency (\"live\" = today's price in the store, \"not live\" = a Google product that isn't on sale now, so it has no COGS%). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
           "COGS%: green at 28–32%, orange just outside (25–28% or 32–35%), red further out.",
           "BE ROAS: the ROAS where the product makes no profit. Your ROAS must be higher.",
           "Status: OK, High (above 32%) or Low (below 28%). Action: COGS, Price (above the quote) or Discount (volume).",

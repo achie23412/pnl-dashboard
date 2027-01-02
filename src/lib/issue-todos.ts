@@ -12,9 +12,10 @@ export type IssueInput = {
   refundsToCancel?: RefundToCancel[] | null // refunded in full, supplier not asked to cancel (refund-cancel.ts); null = not read
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
-    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean }[]
+    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean; product_ids?: string[] }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
+  cogsToFix?: AutoTodo[] | null // products above 32% COGS that nothing is fixing (cogs-open.ts)
   overchargePosted?: string[] | null // ShipGoods invoice ids on a "Supplier credits" message that is in Slack
   creditsSync?: { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null // last credits run (case-sources.ts)
   slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
@@ -31,8 +32,8 @@ export type IssueInput = {
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
   gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
-  priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
-  priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
+  priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null; product_ids?: string[]; current_price?: number; suggested_price?: number }[] | null
+  priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean; product_id?: string }[] | null
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
   // Supplier cases past their deadline after the one reminder (slack-cases.ts tickDeadlines, owner 20 Dec 2026)
   overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string; asked?: string }[] | null
@@ -138,8 +139,8 @@ export function cogsSupplierMessage(items: CogsHighProduct[], links: Record<stri
   ].join("\n")
 }
 
-// One issue per product with COGS above 32%.
-// Used by the Calendar to-do list and the Supplier Costs page, so both show the same issues and the same tick.
+// One issue per product with COGS above 32%: Supplier Costs' whole list. The to-do list and the numbers only take the
+// ones nothing is fixing (cogs-open.ts), with the same key, so a tick counts in both.
 // Lumé left out of the list and the to-dos (owner, 17 Dec 2026: "all for lumeglasses can be filtered out"): its COGS
 // has no fix here (no Product Actions price rule for Lumé). Its ShipGoods price-request cases (case-costs.ts) stay.
 export const COGS_LIST_SKIP = new Set(["LUMEGLASSES"])
@@ -157,17 +158,16 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
       return {
         key,
         title: `COGS ${pct}%: ${top.title.trim()}`,
-        group: "# products with COGS above 32%",
+        group: "# products above 32% COGS that nothing is fixing",
         why: `${vs.length === 1 ? "Variant" : `${vs.length} variants`}: ${list(variants, 4)}. Target is 28–32%.`,
         source: "Supplier Costs: COGS target 28–32%",
         priority: pct > 40 ? "high" : "normal",
         store: top.store,
-        // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price
-        fix: "Nothing to do by hand. Product Actions raises the price to 28-32% COGS (ends in 4.95 or 9.95) in steps of at most 10% (Kevin: small steps, wait, not too fast): you approve the first step, every next step goes by itself after 7 days if orders held. No sales: one change. 70%+ COGS: one change to 32% (Kevin). USAdrop is also asked for a lower price in the daily PRICES list in Slack. Paying more than the quote or the agreed price is posted in Slack by itself.",
-        // Owner, 18 Dec 2026: "these products get pushed to Product Actions to get the pricing fixed right?" → yes, so
-        // the to-do points there and says it's automatic
-        href: "/product-actions",
-        hrefLabel: "Product Actions",
+        // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price.
+        // The to-do is only about products without a ladder or a price change (owner, 2 Jan 2027), so it says how to start one
+        fix: "No Price Ladder and no price change in Product Actions is running for it. 1. Open Price Ladder and click New ladder. 2. Pick the product and type the price that gives 28-32% COGS. The next steps go by themselves after 7 days if orders held.",
+        href: "/price-ladder",
+        hrefLabel: "Price Ladder",
       } as AutoTodo
     })
 }
@@ -345,10 +345,8 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     }
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
-    // COGS above 32%: fixed with our own price (no supplier ask since 13 Dec 2026); products still in a price
-    // conversation on Price Deductions are left out
-    const cogsOpen = cogsHighProducts(input.supplier.products).filter((p) => !asked.has(`${p.store}|${p.title.toLowerCase()}`)).map((p) => p.key)
-    out.push(...cogsHighTodos(input.supplier.products).filter((t) => cogsOpen.includes(t.key)))
+    // COGS above 32% that nothing is fixing: the same list as the menu's number and Supplier Costs (cogs-open.ts)
+    out.push(...(input.cogsToFix || []))
     const qty = new Map<string, { store: string; title: string; qty: number }>()
     for (const p of ours(input.supplier.products)) {
       const k = `${p.store}|${p.title.trim().toLowerCase()}`
