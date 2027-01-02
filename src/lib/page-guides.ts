@@ -454,7 +454,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Every order or product problem that is with a supplier. The buttons here update the supplier's Slack message for you, so you never type a format in Slack.",
     steps: [
       "Start with the tab Needs us: those wait for you. Email the customer, fill in the correct address, resend or refund.",
-      "Then look at Overdue at supplier: they should have answered already.",
+      "Then look at Overdue at supplier: they should have answered already. Lower prices are one line under the orders: they go on Monday's list, so you don't chase them here.",
       "Use the buttons on a case. The supplier sees the change in the case's own Slack thread.",
       "Read the supplier's answer on the case itself. It comes in from Slack by itself.",
       "Out of stock goes by itself: that colour or size is turned off in the store, the supplier is asked again after 7 days, and a yes turns it on again. Back in stock and Still out are only for when you know it yourself, or the bot couldn't read the answer. Close = it stays off and nobody is asked again.",

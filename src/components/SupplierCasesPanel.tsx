@@ -9,6 +9,8 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { SlidingTabs, PickLine, UndoToast, type Toast } from "@/components/motion"
 import { tidyDay } from "@/lib/tidy-number"
 import { sentText, type SentAnswer } from "@/lib/supplier-sent"
+import { FoldLine } from "@/components/Section"
+import { isLowerPrice, overdueAtSupplier } from "@/lib/case-rules"
 
 const STORES = Object.keys(SHOPIFY_STORES).filter((s) => !STOPPED_STORES[s])
 
@@ -68,12 +70,14 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
     const open = r?.open || []
     return {
       us: open.filter((c) => US.has(c.status) || c.needs_look),
-      overdue: open.filter((c) => c.overdue && !US.has(c.status)),
-      supplier: open.filter((c) => !c.overdue && !US.has(c.status) && !c.needs_look),
+      overdue: open.filter(overdueAtSupplier),
+      supplier: open.filter((c) => !overdueAtSupplier(c) && !isLowerPrice(c) && !US.has(c.status) && !c.needs_look),
       closed: r?.closed || [],
     }
   }, [r])
   const list = lists[tab]
+  // Lower prices that are with the supplier: one line under the orders of their tab, not in its number (case-rules.ts)
+  const lower = (r?.open || []).filter((c) => isLowerPrice(c) && !US.has(c.status) && (tab === "overdue" ? c.overdue : tab === "supplier" && !c.overdue && !c.needs_look))
   const cs = csProp || r?.role === "cs"
 
   const buttons = (c: Case) => {
@@ -145,9 +149,17 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
             <div key={i} className="mx-6 mb-3 callout text-[12.5px]"><span aria-hidden className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: "var(--orange)" }} /><span style={{ color: "var(--text)" }}>{SUP[h.supplier] || h.supplier} holiday {tidyDay(h.from)} – {tidyDay(h.to)}</span>{h.note ? `: ${h.note.replace(/\.$/, "")}` : ""}. Deadlines are paused these days.</div>
           ))}
           <div className="px-6 pb-4"><SlidingTabs label="Supplier chats" value={tab} onChange={setTab} tabs={[{ value: "us", label: "Needs us", count: lists.us.length }, { value: "overdue", label: "Overdue at supplier", count: lists.overdue.length }, { value: "supplier", label: "Waiting on supplier", count: lists.supplier.length }, { value: "closed", label: "Closed, 7 days", count: lists.closed.length }]} /></div>
-          {!list.length && <div className="px-6 pb-5 text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div>}
+          {!list.length && !lower.length && <div className="px-6 pb-5 text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div>}
           <div>
-            {list.slice(0, 150).map((c) => (
+            {/* The orders first, the lower prices in one line under them; both lists draw a case the same way */}
+            {((rows: (cases: Case[]) => React.ReactNode) => <>
+              {rows(list)}
+              {lower.length > 0 && (
+                <FoldLine key={tab} className="[&>button]:px-6" title={<span title="One list per supplier goes out on Monday, with the products that sold most in the last 30 days. Nobody has to chase these one by one.">
+                  {lower.length} lower price{lower.length === 1 ? "" : "s"} <span style={{ color: "var(--text-dim)" }}>· {r.paused ? "the weekly list waits until Slack posting is on" : "the best sellers go on Monday's list"}</span>
+                </span>}>{rows(lower)}</FoldLine>
+              )}
+            </>)((cases) => cases.slice(0, 150).map((c) => (
               <div key={c.id} className="px-6 py-3.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13.5px] font-medium" style={{ color: "var(--text)" }}>{c.title}</span>
@@ -180,7 +192,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                 )}
                 <div className="mt-2 flex flex-wrap items-end gap-1.5">{buttons(c)}</div>
               </div>
-            ))}
+            )))}
           </div>
           {!cs && <Extras r={r} act={act} busy={busy} />}
         </>

@@ -122,3 +122,12 @@ export function refundedLines<L extends { title: string; variant_title?: string 
   const byTitle = exact.length ? exact : lines.filter((l) => names.some((n) => n === l.title.toLowerCase() || n.startsWith(`${l.title.toLowerCase()} (`)))
   return byTitle.length ? byTitle : lines
 }
+
+// ---- The tabs on Supplier Chats (owner, 2 Jan 2027: "go fix all") ----
+// 49 of the 66 lines on "Overdue at supplier" were requests for a lower price, with the 12 customer orders hidden between
+// them. Lower prices are asked on one list a week (cost-week.ts), nobody chases them one by one: they are one line on the
+// page and not in the tab's number. The To-do list counts the same cases: its database read (api/todos/issues) asks for
+// open + overdue + waiting_supplier and leaves the lower prices out with isLowerPrice.
+export const isLowerPrice = (c: { kind: string }): boolean => c.kind === "price" || c.kind === "cost"
+export const overdueAtSupplier = (c: { kind: string; status: string; overdue: boolean; closed_at?: string | null }): boolean =>
+  c.overdue && c.status === "waiting_supplier" && !c.closed_at && !isLowerPrice(c)

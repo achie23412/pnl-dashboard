@@ -9,6 +9,7 @@ import { mount } from "./helpers/ui.mjs"
 stub("@/components/ui", ["Button", "Badge"])
 stub("@/components/PillSelect", ["PillSelect"])
 stub("@/components/motion", ["SlidingTabs", "PickLine", "UndoToast"])
+stub("@/components/Section", ["FoldLine"])
 stub("@/lib/supabase", ["getServiceClient"])
 stub("@/lib/auth-role", ["getRole"])
 stub("@/lib/coach-report", ["slackPaused", "setSlackPaused"])
