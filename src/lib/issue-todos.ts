@@ -43,8 +43,10 @@ export type IssueInput = {
   // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
   slackAsks?: { key: string; chat: string; at: string; link: string; from: string; text: string; forWho: string }[] | null
   waitingOnUs?: { kind: "case" | "issue"; id: number; reply?: string; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
+  // "<store>|<product id>" of the live products on USAdrop's To quote list (Ready for Quotation); null = not known
+  toQuote?: string[] | null
   usadrop?: {
-    sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
+    sheet: string | null; missing: { store: string; product_id?: string | null; handle: string; title: string; variant: string; qty: number }[]
     // Orders USAdrop said in Slack it cancelled (supplier-cancels.ts) that Shopify still shows as not cancelled
     orders?: { store: string; order: string; date: string; supplier_cancelled?: boolean; financial?: string | null; shopify_id?: string | null }[]
   } | null
@@ -585,11 +587,29 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   }
 
   // ---- USAdrop: products sold without a quote (counted at $0) ----
-  for (const [store, xs] of Array.from(byStore(input.usadrop?.missing || []))) {
-    out.push({
-      key: keyOf("usadrop-quote", store, xs.map((m) => `${m.handle}|${m.variant}`)),
-      title: `Add the USAdrop price for ${plural(xs.length, "product")}`,
-      why: `Sold without a USAdrop price, so the P&L counts their cost as $0: ${list(xs.map((m) => m.title))}.`,
+  // One line per product, not per size. A live one is on USAdrop's own To quote list already, so there is nothing to type;
+  // typing is only for what USAdrop won't quote there: not on sale any more, or USAdrop said no (owner, 2 Jan 2027: "go fix all")
+  for (const [store, sizes] of Array.from(byStore(input.usadrop?.missing || []))) {
+    const products = new Map(sizes.map((m) => [m.product_id || m.handle || m.title, m.title]))
+    const waits = new Set((input.toQuote || []).filter((k) => k.startsWith(`${store}|`)).map((k) => k.slice(store.length + 1)))
+    const ids = Array.from(products.keys())
+    const waiting = ids.filter((id) => waits.has(id)), type = ids.filter((id) => !waits.has(id))
+    const names = (xs: string[]) => list(xs.map((id) => products.get(id)!))
+    if (waiting.length) out.push({
+      key: keyOf("usadrop-wait", store, waiting),
+      title: `Waiting for USAdrop's price for ${plural(waiting.length, "product")}`,
+      why: `Sold without a USAdrop price, so the P&L counts their cost as $0 until it is in: ${names(waiting)}.`,
+      source: "USAdrop quotes (Ready for Quotation)",
+      priority: "normal",
+      store,
+      fix: "Nothing to type: they are on USAdrop's list in Ready for Quotation. The price comes in by itself when USAdrop quotes the product or bills the order.",
+      href: "/quotations",
+      hrefLabel: "Ready for Quotation",
+    })
+    if (type.length) out.push({
+      key: keyOf("usadrop-quote", store, type),
+      title: `Add the USAdrop price for ${plural(type.length, "product")}`,
+      why: `Sold without a USAdrop price, so the P&L counts their cost as $0${input.toQuote ? ". Not on sale now, or USAdrop said no, so it isn't on USAdrop's list" : ""}: ${names(type)}.`,
       source: "USAdrop quotes (USAdrop dashboard)",
       priority: "normal",
       store,

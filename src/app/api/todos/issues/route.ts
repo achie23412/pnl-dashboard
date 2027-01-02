@@ -18,6 +18,7 @@ import { withoutReason } from "@/lib/refund-rows"
 import { refundsToCancel } from "@/lib/refund-cancel"
 import { needsYou } from "@/lib/refund-cancel-rules"
 import { latest } from "@/lib/case-rules"
+import { loadSavedLive } from "@/lib/live-quote-rows"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
 type InboxPage = { rows?: NonNullable<IssueInput["inbox"]>; pending?: number; errors?: string[] }
@@ -103,7 +104,7 @@ export async function GET(req: NextRequest) {
     pageData<{ issues?: PackedIssues }>(origin, cookie, "/api/gmc-health", 45000, fresh),
     pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000, fresh),
     pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000, fresh),
-    pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000, fresh),
+    pageData<NonNullable<IssueInput["usadrop"]> & { errors?: string[] }>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000, fresh),
     db.from("todos").select("auto_key").like("auto_key", "slack:address:%").limit(5000),
     // Slack's channel list, at most once every 10 minutes per server (it used to be read on every call, with the bot
     // token the case system posts with; audit, 20 Dec 2026)
@@ -127,6 +128,9 @@ export async function GET(req: NextRequest) {
   // Supplier Costs: only what nothing is fixing. The menu's number uses the same list (api/supplier-data), so it is saved
   const fixing = beingFixed(ladders?.ladders, suggestions?.suggestions)
   if (fixing) await db.from("sync_status").upsert({ key: FIXING_KEY, ran_at: new Date().toISOString(), ok: true, result: { fixing } }, { onConflict: "key" }).then(() => null, () => null)
+
+  // The live products USAdrop still has to quote, as last saved by Ready for Quotation or the quotation alert (every 2 hours)
+  const toQuote = await loadSavedLive().then((rows) => rows && rows.filter((r) => r.status === "needs_quote").map((r) => `${r.store}|${r.id}`), () => null)
 
   const toCancel = await toCancelRead
   const auto = buildIssueTodos({
@@ -152,6 +156,7 @@ export async function GET(req: NextRequest) {
     priceSuggestions: suggestions?.suggestions || null,
     priceLadders: ladders?.ladders || null,
     usadrop: usadrop?.missing ? usadrop : null,
+    toQuote,
     slackAsks: await loadAsks().catch(() => null),
     overdueCases: await db.from("slack_cases").select("id,kind,supplier,store,order_number,title,opened_at,supplier_replied_at,data").is("closed_at", null).eq("overdue", true).eq("status", "waiting_supplier").limit(500)
       .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; supplier_replied_at: string | null; data: { posted_at?: string; base_at?: string; last_reply_at?: string; value?: string } | null }[])
@@ -185,7 +190,7 @@ export async function GET(req: NextRequest) {
   // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
   const settled = settleIssueTicks(auto, todos.data)
   // A store that couldn't be read and has no older lines: its products are missing (owner, 2 Jan 2027)
-  const missing = [!supplier && "Supplier Costs", ...Object.entries(supplier?.usadrop_unread || {}).filter(([, at]) => !at).map(([s]) => `Supplier Costs (${storeLabel(s)})`), !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder",
+  const missing = [!supplier && "Supplier Costs", ...Object.entries(supplier?.usadrop_unread || {}).filter(([, at]) => !at).map(([s]) => `Supplier Costs (${storeLabel(s)})`), !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder", (!usadrop?.missing || !!usadrop.errors?.length) && "USAdrop prices", !toQuote && "Ready for Quotation",
     ...(toCancel ? toCancel.unread.map((s) => `Refunded orders to cancel (${storeLabel(s)})`) : ["Refunded orders to cancel"]),
     ...notChecked({ disputes, inbox, stopped, reads: [
       { name: "Refunds", result: refunds }, { name: "Refunds", result: shopRefunds }, { name: "Refunds", result: logged },

@@ -34,7 +34,8 @@ export async function shipgoodsBilledOrders(from: string, to: string): Promise<S
   return out
 }
 
-export type UsadropMissing = { store: string; handle: string; title: string; variant: string; qty: number }
+// Only from orders that count them at $0: an order with a bill or its own quote has its real cost (owner, 2 Jan 2027)
+export type UsadropMissing = { store: string; product_id: string | null; handle: string; title: string; variant: string; qty: number }
 export type UsadropLine = {
   product_id: string | null // Shopify product id
   handle: string
@@ -272,11 +273,6 @@ export async function usadropOrderCosts(from: string, to: string): Promise<Order
             if (quote != null) { cost += quote * qty; quoted += qty; items.push({ ...line, cost_usd: r2(quote * qty), quoted: true }); continue }
             unquoted += qty
             items.push({ ...line, cost_usd: 0, quoted: false })
-            if (cancelledThere) continue
-            const mk = `${store}|${handle}|${norm(variant)}`
-            const m = missing.get(mk) || { store, handle, title: li.title, variant, qty: 0 }
-            m.qty += qty
-            missing.set(mk, m)
           }
           const ful = o.displayFulfillmentStatus || null
           const shipped = ful === "FULFILLED" || ful === "PARTIALLY_FULFILLED"
@@ -297,7 +293,15 @@ export async function usadropOrderCosts(from: string, to: string): Promise<Order
               const f = cost > 0 ? oq.amount_usd / cost : 0
               const lines = items.map((li) => ({ ...li, cost_usd: r2(cost > 0 ? li.cost_usd * f : oq.amount_usd / Math.max(1, items.length)), quoted: true }))
               orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(oq.amount_usd), quoted: quoted + unquoted, unquoted: 0, quote_order: true, ...(oq.paid_at ? { invoiced: true, paid_quote: true } : {}), estimate_usd: r2(cost), items: lines, fulfillment: ful, shipped })
-            } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped, needs_quote: unquoted > 0 })
+            } else {
+              for (const li of items.filter((x) => !x.quoted)) {
+                const mk = `${store}|${li.handle || li.title}|${norm(li.variant)}`
+                const m = missing.get(mk) || { store, product_id: li.product_id, handle: li.handle, title: li.title, variant: li.variant, qty: 0 }
+                m.qty += li.qty
+                missing.set(mk, m)
+              }
+              orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped, needs_quote: unquoted > 0 })
+            }
           }
         }
         if (!data.orders.pageInfo.hasNextPage) break

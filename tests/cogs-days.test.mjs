@@ -169,3 +169,18 @@ test("the older days never hold up the run: after 50 seconds it stops with an er
   assert.match(r?.errors.join(), /older than 30 days: no answer within/)
   assert.deepEqual(saved(db), { [`${WF} ${ago(35)}`]: 20, [`${WF} ${ago(3)}`]: 20 })
 })
+
+// ── Sold without a USAdrop price (the to-do list) ──
+test("only orders that count an item at $0 are on the list of missing prices, not the ones with a bill or their own quote", async () => {
+  const { usadropOrderCosts } = await import("../src/lib/usadrop-cogs.ts")
+  reset({
+    usadrop_invoice_orders: [{ store: WF, order_key: "1201", order_name: "#1201", billed_usd: 33, uploaded_at: ago(0), file: "a.xlsx" }],
+    sync_status: [{ key: "usadrop-order-quotes", result: { orders: [{ store: WF, order_key: "1202", amount_usd: 25, quoted_at: ago(1) }] } }],
+  }, START)
+  const two = { lineItems: { nodes: [line(11), line(12)] } } // 11 has a price, 12 hasn't
+  shop.orders = { [SHOPIFY_STORES[WF].domain]: [order(1201, ago(3), two), order(1202, ago(3), two), order(1203, ago(3), two), order(1204, ago(2), two)] }
+  const { orders, missing } = await usadropOrderCosts(ago(5), ago(0))
+  assert.deepEqual(missing.map((m) => [m.product_id, m.variant, m.qty]), [["12", "S", 2]]) // 1203 and 1204
+  // What the Daily Report and Profit & Loss count with is the same as before
+  assert.deepEqual(orders.map((o) => [o.order, o.cogs_usd, o.unquoted, !!o.needs_quote]), [["#1201", 33, 0, false], ["#1202", 25, 0, false], ["#1203", 20, 1, true], ["#1204", 20, 1, true]])
+})
