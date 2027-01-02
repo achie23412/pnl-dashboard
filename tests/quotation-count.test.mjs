@@ -97,6 +97,45 @@ test("a listing deleted after the saved list: its live product still needs a quo
   assert.equal((await count()).to_quote, 4)
 })
 
+// Owner, 2 Jan 2027 ("go fix all"): products you drafted leave USAdrop's list
+test("a product that was live and is a draft again is not asked: page, Excel and menu; its answered price stays", async () => {
+  const items = db.tables.sync_status[0].result.items
+  items.push(quote("drafted"), quote("old"), quote("both"), quote("byhand"), quote("answered", { status: "quoted", unit_usd: 12 }))
+  const job = (id, n, o = {}) => ({ id, store: WF, source_url: `${comp(n)}?variant=1`, shopify_product_id: `x${id}`, status: "in_shopify", published_at: null, notes: null, ...o })
+  db.tables.listing_jobs.push(
+    job(2, "new"), // a new draft that was never live: still asked
+    job(3, "drafted", { published_at: "2026-12-10T09:00:00Z" }),
+    job(4, "old", { notes: "Back to draft in Shopify. (sync)" }), // from before the date was kept
+    job(5, "both", { published_at: "2026-12-10T09:00:00Z" }), job(6, "both", { status: "approved" }), // listed again: still asked
+    job(7, "answered", { published_at: "2026-12-10T09:00:00Z" }),
+  )
+  const ui = mount((await load("src/app/quotations/page.tsx")).default)
+  await ui.settle()
+  assert.equal(ui.all((e) => e.type === "tab" && e.props.id === "quote")[0].props.count, 6) // a, b, l1 + new, both, byhand
+  assert.equal((await count()).to_quote, 6)
+  for (const role of ["owner", "supplier"]) {
+    app.getRole = async () => role
+    const j = await (await ask("")).json()
+    assert.deepEqual(j.items.map((i) => i.title).sort(), ["answered", "both", "byhand", "done", "l1", "new"])
+    assert.equal(j.waiting, 4)
+  }
+  assert.equal(items.length, 9) // nothing is removed from what is saved
+  // Live again: the live product is asked, its old question doesn't come twice
+  feed["walshandfarley.com"].push("x3")
+  Object.assign(db.tables.listing_jobs.find((j) => j.id === 3), { status: "published" })
+  await ask("?live=1")
+  assert.equal((await count()).to_quote, 7)
+})
+
+test("the listings can't be read: an error on the page and in the count, never another number", async () => {
+  await ask("?live=1")
+  db.fail = (q) => (q.table === "listing_jobs" ? "timeout" : null)
+  for (const search of ["?count=1", ""]) {
+    const r = await ask(search)
+    assert.deepEqual([r.status, (await r.json()).error], [500, "Which products are a draft again couldn't be read: listing_jobs: timeout"])
+  }
+})
+
 test("no saved list yet: the new listings that wait, as before", async () => {
   assert.deepEqual(await count(), { status: 200, to_quote: 2 })
 })

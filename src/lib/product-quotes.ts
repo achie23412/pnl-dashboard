@@ -14,7 +14,8 @@ import { selectUsadropPrices } from "@/lib/usadrop-prices"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { launchCompareAt, cogsPrice, near495 } from "@/lib/sale-cap"
 import { quoteBase, mergeQuoteChanges } from "@/lib/quote-merge"
-export { quoteBase }
+import { quoteKey } from "@/lib/quote-key"
+export { quoteBase, quoteKey }
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -88,18 +89,6 @@ export function shareCountryPrices(items: ProductQuote[]): string[] {
     out.push(`${q.store} · ${q.title} $${price} (from ${donor.store}'s quote)`)
   }
   return out
-}
-
-export function quoteKey(store: string, url: string): string {
-  try {
-    const u = new URL(url.trim())
-    const parts = u.pathname.split("/")
-    const i = parts.indexOf("products")
-    const handle = i >= 0 ? (parts[i + 1] || "").replace(/\.(json|js)$/, "") : ""
-    return `${store}|${u.origin.toLowerCase()}/products/${handle.toLowerCase()}`
-  } catch {
-    return `${store}|${url.trim().toLowerCase()}`
-  }
 }
 
 export async function loadQuotes(): Promise<ProductQuote[]> {

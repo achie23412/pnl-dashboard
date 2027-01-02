@@ -28,6 +28,7 @@ import { addToQuoteSheet, importSheetQuotes, STORE_COUNTRY, type SheetImport } f
 import { quotationText } from "./slack-words"
 import { liveQuoteRows } from "./live-quote-rows"
 import { toQuote } from "./to-quote"
+import { withoutDrafted } from "./drafted-quotes"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 import { costCaseChecked } from "./supplier-guards"
 import { loadLinks, saveToSearch, type ToSearch } from "./links-1688"
@@ -321,14 +322,15 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const st = (alertRow?.result || {}) as { date?: string; keys?: string[] }
   const items = await loadQuotes()
   const base = quoteBase(items) // the save writes only alerted_at (audit, 20 Dec 2026: the sheet and Slack are slow)
-  const waiting = items.filter((q) => q.status === "waiting")
+  const open = await withoutDrafted(items) // a product that is a draft again isn't asked (owner, 2 Jan 2027)
+  const waiting = open.filter((q) => q.status === "waiting")
   const fresh = waiting.filter((q) => !q.alerted_at)
   const seen = new Set(st.keys || [])
   const newUrgent = urgent.filter((u) => !seen.has(u.key))
   // Not read = which live products need a quote isn't known (without prices every product looks unquoted): only the new
   // listings go in the sheet and nothing is posted; the next run tries again
   const read = await liveQuoteRows("owner").catch((e) => ({ rows: [], price_error: e instanceof Error ? e.message : String(e) }))
-  const list = toQuote(read.price_error ? [] : read.rows, items)
+  const list = toQuote(read.price_error ? [] : read.rows, open)
   const liveKey = (r: { store: string; id: string }) => `live:${r.store}|${r.id}`
   const newLive = list.live.filter((x) => !seen.has(liveKey(x.row)))
   // Into USAdrop's sheet: every new listing waiting for a quote, then the live products that sold (most sales first), then

@@ -115,6 +115,22 @@ test("the daily message counts live first and new listings second, once a day, a
   assert.equal(w.posts.length, 2)
 })
 
+test("a product that is a draft again isn't in the message, its number or the sheet (2 Jan 2027)", async () => {
+  const db = world()
+  const off = quote("drafted", { id: `${WF}|${comp("drafted")}` })
+  w.quotes.push(off)
+  db.tables.listing_jobs.push(job(4, "drafted", "off1", { status: "in_shopify", published_at: "2026-12-10T09:00:00Z" }))
+  const r = await quotationAlert("https://x.test", [])
+  assert.deepEqual([r.posted, r.total], [true, 5]) // as without it
+  assert.match(w.posts[0], /new listings: Walsh & Farley 1\n/)
+  assert.ok(!w.sheet.some((x) => x.link === comp("drafted")))
+  // The listings can't be read: nothing is sent
+  const bad = world()
+  bad.fail = (t) => (t === "listing_jobs" ? "timeout" : null)
+  await assert.rejects(quotationAlert("https://x.test", [], true), /couldn't be read: listing_jobs: timeout/)
+  assert.deepEqual([w.posts, w.sheet], [[], []])
+})
+
 test("USAdrop's prices can't be read: no message, and no live product goes in the sheet", async () => {
   world(); w.priceError = "timeout"; w.prices = []
   for (const force of [false, true]) {
