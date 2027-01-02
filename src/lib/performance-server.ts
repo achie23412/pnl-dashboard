@@ -15,10 +15,11 @@ import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
 import { loadFeeSettings } from "./fee-settings-server"
 import { mediaBuyerRateNow } from "./fee-settings"
 import { getServiceClient } from "./supabase"
-import { buildRows, buildVariants, cleanPreset, ranges, type PerfRow, type PerfVariant, type Preset, type Ranges, type ShopItem } from "./performance"
+import { buildRows, buildVariants, cleanPreset, cogsShare, ranges, type BuildInput, type CogsShare, type PerfRow, type PerfVariant, type Preset, type Ranges, type ShopItem } from "./performance"
 
 export type StorePerformance = {
   store: string; currency: string; ranges: Ranges; rows: PerfRow[]
+  cogs: CogsShare | null // COGS on what was paid and on the shop price, whole store; null = not known
   fees: { txn: number; mb: number } | null // for the BER of the filtered products together; null = the media buyer fee wasn't read
   threshold: number // the Drafting SOP's €30, in the store's currency
   errors: string[]; read_at: string
@@ -85,15 +86,15 @@ async function readPerformance(store: string, from: string, to: string, today: s
   ])
   if (prices.error) errors.push(`USAdrop's prices not read, so products have no BER: ${prices.error}`)
   const fees = feeSet ? { txn: TRANSACTION_FEE_RATE[store] ?? 0.035, mb: mediaBuyerRateNow(feeSet, store) } : null
-  const rows = buildRows({
+  const input: BuildInput = {
     google: google.filter((g) => g.store === store), copy, shop, ranges: r, perEur: a.perEur,
     cogsOf: (id, handle) => {
       const usd = usadropPriceOf(prices.map, store, [id]) ?? (sheet && handle ? usadropQuoteForHandle(sheet, store, handle) : null)
       return usd == null ? null : usd * a.usdToStore
     },
     be: (ratio) => { if (!fees) return null; const b = breakEvenRoas(ratio, fees.txn, fees.mb); return Number.isFinite(b) ? b : null },
-  })
-  return { store, currency: a.cur, ranges: r, rows, fees, threshold: Math.round(30 * a.perEur * 100) / 100, errors, read_at: new Date().toISOString() }
+  }
+  return { store, currency: a.cur, ranges: r, rows: buildRows(input), cogs: cogsShare(input), fees, threshold: Math.round(30 * a.perEur * 100) / 100, errors, read_at: new Date().toISOString() }
 }
 
 // Kept 10 minutes. "listings" = emptied after every change the dashboard makes in Shopify (Approve and apply, drafts).
@@ -103,7 +104,7 @@ const whole = unstable_cache(async (store: string, from: string, to: string, tod
   const x = await readPerformance(store, from, to, today)
   if (x.errors.length) throw new Half(x)
   return x
-}, ["product-performance-v2"], { revalidate: 600, tags: ["performance", "listings"] })
+}, ["product-performance-v3"], { revalidate: 600, tags: ["performance", "listings"] })
 
 export async function storePerformance(store: string, from: string, to: string, fresh: boolean): Promise<StorePerformance> {
   if (from < LIFE_FROM) throw new Error(`The dashboard's numbers start on ${LIFE_FROM}: pick a later start`)

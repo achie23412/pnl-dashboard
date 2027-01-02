@@ -1036,7 +1036,7 @@ export function waitingLadders(list: LadderInput[], sign: (store: string) => str
       change: `${money2(sign(l.store), l.current_price)} → ${money2(sign(l.store), Number(l.next_price))}`, ready: l.ready_at!,
       why: l.by_hand
         ? `Next Price Ladder step. It comes in To apply after this wait and doesn't go by itself: ${l.by_hand}.`
-        : "Next Price Ladder step. It goes to Shopify by itself at 07:45 if orders held; if they dropped 15% or more it comes in To apply.",
+        : "Next Price Ladder step. It goes to Shopify by itself at 07:45 if orders held; if they dropped 15% or more (from 3 orders on the step before) it comes in To apply.",
     }))
     .sort((x, y) => x.ready.localeCompare(y.ready))
 }

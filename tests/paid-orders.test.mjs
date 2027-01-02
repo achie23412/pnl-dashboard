@@ -136,7 +136,7 @@ test("Product Performance is right from the first load, also on an old copy, and
   assert.equal(row("12").p.sales / row("12").p.cost, 5) // the refund is not taken off it
   assert.ok(!p.errors.some((e) => /refund/i.test(e)), JSON.stringify(p.errors))
   assert.equal(w.seen.urls.filter((u) => !u.searchParams.has("updated_at_min")).length, 1) // one full read
-  assert.ok(Array.from(globalThis.__cache.keys()).some((k) => k.startsWith("product-performance-v2|"))) // never an answer kept from before
+  assert.ok(Array.from(globalThis.__cache.keys()).some((k) => k.startsWith("product-performance-v3|"))) // never an answer kept from before
   // its sizes add up to the same numbers
   assert.equal((await productVariants(STORE, "12", day(7), day(1))).reduce((n, v) => n + v.p.units, 0), 1)
 })

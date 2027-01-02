@@ -10,12 +10,16 @@ import { syncGoogleLadders } from "@/lib/google-ladder"
 import { selectAll } from "@/lib/opportunity-db"
 
 export const maxDuration = 300
+// No new step after this: Vercel stops the run at 300 seconds, also halfway a step (price changed in Shopify, the ladder not
+// moved). What's left stays ready and goes the next morning (2 Jan 2027)
+const LAST_STEP_MS = 240_000
 
 // Daily (06:45 UTC = 07:45 Amsterdam in winter), before anything else that day, so ladder steps take their
 // feed room first. After 7 full days on a step it compares orders per day with the step before (coach Kevin,
 // 10 Dec 2026: "afwachten, niet te snel"). Drop under 15% (or up) = ready → the next step goes to Shopify by
 // itself, within the store's 15% target (never the 20% maximum; no room → tried again next morning).
-// Bigger drop = wait: stays on this price. Pause a ladder on the page to stop it.
+// Bigger drop = wait: stays on this price. Pause a ladder on the page to stop it. Under 3 orders on the step before is too
+// few to call it a drop (LADDER_MIN_ORDERS, 2 Jan 2027), so more ladders can be ready on one morning.
 // Google ladders too since 18 Dec 2026 (owner: "these steps should be done automatically the usual way every 7 days"),
 // each first aimed at the 28-32% COGS price from its USAdrop price (lib/google-ladder.ts).
 // Lumé's orders are checked too, but its step is never made here: it would change the US dollar price only (31 Dec 2026).
@@ -25,6 +29,7 @@ async function run(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const started = Date.now()
   const sb = getServiceClient()
 
   const { data: ladders, error: ladErr } = await sb
@@ -57,6 +62,7 @@ async function run(req: NextRequest) {
   const results: { product: string; store: string; status: string; reason: string }[] = []
   const stepped: { product: string; store: string; ok: boolean; msg: string }[] = []
   const notYet: string[] = []
+  const left: string[] = [] // ready, but no time left in this run
   let saveError: string | null = null
 
   // Google ladders step again (owner, 18 Dec 2026), first aimed at the 28-32% COGS price from the USAdrop price
@@ -106,7 +112,8 @@ async function run(req: NextRequest) {
     }
     results.push({ product: ladder.product_name, store: ladder.store, status: check.status, reason: check.reason })
     // Orders held after 7+ days on this step → next step goes to Shopify now (Kevin: wait, not too fast)
-    if (check.status === "ready") {
+    if (check.status === "ready" && Date.now() - started > LAST_STEP_MS) left.push(`${ladder.product_name} (${ladder.store})`)
+    else if (check.status === "ready") {
       const r = await applyLadderStep(ladder, "Price Ladder (automatic)", "target").catch((e: unknown) => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }))
       stepped.push({ product: ladder.product_name, store: ladder.store, ok: r.ok, msg: r.msg })
       // A step that didn't go through shows on the ladder, not "Ready for the next step" (audit, 20 Dec 2026)
@@ -131,6 +138,7 @@ async function run(req: NextRequest) {
     ready: results.filter((r) => r.status === "ready").length,
     wait: results.filter((r) => r.status === "wait").length,
     under_7_days: notYet.length,
+    ...(left.length ? { next_morning: left } : {}),
     results,
     ...(saveError ? { save_error: saveError } : {}),
   })

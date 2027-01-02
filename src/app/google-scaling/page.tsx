@@ -412,8 +412,9 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       )}
 
       {/* 6. Re-check */}
-      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · These had sales and ROAS above 2.5 over 30 days, but no spend in the last 3 days. If one is excluded in the asset group, remove the exclusion." pad={false}>
-        {s.recheck.length ? <ProductTable rows={s.recheck} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to re-check right now.</div>}
+      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · Excluded in Google Ads, but ROAS 2.5 or more over 30 days: remove the exclusion" pad={false}>
+        {s.recheck.length > 0 && <ProductTable rows={s.recheck} />}
+        {(!s.recheck.length || s.recheckNote) && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>{s.recheckNote || "Nothing to re-check right now."}</div>}
       </Panel>
 
       {/* 7. Winners */}
@@ -488,7 +489,7 @@ export default function GoogleScalingPage() {
       breadcrumb="Front End → Google Ads Scaling"
       description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. Exclude and Draft work from this page; every other change you make in Google Ads yourself."
       stats={s ? [
-        { label: "Stage", value: s.stage || "—", sub: s.stageStep ? `SOP step ${s.stageStep} of 8` : undefined },
+        { label: "Stage", value: s.stage || "—", color: s.losing ? "var(--red)" : undefined, sub: s.stageStep ? `${s.losing ? "Last 14 full days, fees included · " : ""}SOP step ${s.stageStep} of 8${s.breakEvenUnread ? " · break-even not known" : ""}` : undefined },
         { label: "Main budget", value: s.main?.budget != null ? `€${Math.round(s.main.budget)}/day` : "—", sub: s.main?.nextBudget ? `Next step: €${s.main.nextBudget}` : undefined },
         { label: "On-target days", value: s.main ? `${s.main.streak} of 2–3` : "—", sub: "ROAS 2.5 or more, in a row", color: s.main && s.main.streak >= 2 ? "var(--green)" : undefined },
         { label: "Spend / day", value: `€${Math.round(s.avgSpend3)}`, sub: "3-day average" },

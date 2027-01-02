@@ -29,7 +29,7 @@ import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { kickPnl } from "@/lib/pnl-refresh"
 import { markOf, withMark, withoutMark, stillMaking } from "@/lib/draft-mark"
-import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive, wasLive } from "@/lib/launch-step"
+import { BACK_TO_DRAFT, WAS_LIVE_REFUSED, mayGoLive, everLive, wasLive } from "@/lib/launch-step"
 import { fixDraftType, pricedText, rightPrice, setRightPrice, type RightPrice } from "@/lib/draft-finish"
 import { loadRulePrices } from "@/lib/rule-prices"
 
@@ -147,11 +147,12 @@ export async function GET(req: NextRequest) {
   // ?brief=1: every job's store, product link, status and source title, without the Shopify sync (Full process: a
   // product picked for one store isn't listed again in a store that already has it in the Product Importer)
   if (req.nextUrl.searchParams.get("brief")) {
-    const brief: { store: string; source_url: string; status: string; title: string | null }[] = []
+    type Brief = { store: string; source_url: string; status: string; title: string | null }
+    const brief: (Brief & { live: boolean })[] = [] // live = live now or before: the planner doesn't count it as on its way
     for (let from = 0; from < 10000; from += 1000) {
-      const { data: page, error } = await db.from("listing_jobs").select("store,source_url,status,title:before->>title").order("id", { ascending: false }).range(from, from + 999)
+      const { data: page, error } = await db.from("listing_jobs").select("store,source_url,status,published_at,notes,title:before->>title").order("id", { ascending: false }).range(from, from + 999)
       if (error) return NextResponse.json({ error: `listing_jobs: ${error.message}` }, { status: 500 })
-      brief.push(...((page || []) as unknown as typeof brief))
+      brief.push(...((page || []) as unknown as (Brief & { published_at: string | null; notes: string | null })[]).map(({ published_at, notes, ...j }) => ({ ...j, live: everLive({ status: j.status, published_at, notes }) })))
       if (!page || page.length < 1000) break
     }
     return NextResponse.json({ jobs: brief })

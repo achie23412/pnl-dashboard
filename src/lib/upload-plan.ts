@@ -114,7 +114,7 @@ export const eur = (n: number) => `€${Math.round(n).toLocaleString("en-IE")}`
 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; list_revenue?: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
-type JobBrief = { store: string; source_url: string; status: string; title: string | null }
+type JobBrief = { store: string; source_url: string; status: string; title: string | null; live?: boolean } // live = live now, or live before
 export const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 
 // The planner's picks for one store, every pick's product page checked live (owner, 17 Dec 2026: "why did you choose
@@ -234,9 +234,13 @@ export function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; t
 
   const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
 
-  // Capacity vs pipeline
+  // Capacity vs pipeline. An idea keeps the status "Ready to publish" for good, so what is live now or was live before is left
+  // out by its listing, else the planner picked 0 because of products that were done (owner, 2 Jan 2027: "go fix all"). The
+  // newest listing of a link decides (they come newest first); a draft that waits for Put live still counts
   const capacity = PUBLISH_PER_DAY * days
-  const pipeline = opps.filter((o) => o.target_store === store && PIPELINE.includes(o.status)).length
+  const listing = new Map<string, JobBrief>()
+  for (const j of a.jobs || []) if (j.store === store && !listing.has(normUrl(j.source_url))) listing.set(normUrl(j.source_url), j)
+  const pipeline = opps.filter((o) => o.target_store === store && PIPELINE.includes(o.status) && !listing.get(normUrl(o.source_url))?.live).length
 
   // Candidates: open, for this store (or unassigned but in its market), not already in the store. Plus the ideas picked
   // for another store in this run (shared) that this store doesn't have yet (same similarity check as Product Ideas,

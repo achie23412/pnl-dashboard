@@ -12,7 +12,7 @@ export interface DraftingCandidate {
   product_title: string
   rule_number: number
   rule_type: "hard" | "review"
-  action: "draft" | "raise_price" | "keep"
+  action: "draft" | "raise_price" | "duplicate" | "keep" // duplicate = the price is right already (drafting-price.ts)
   reason: string
   metrics: ProductMetrics
   // 15% feed rule: fits in today's room, or waits until tomorrow (Google stores)

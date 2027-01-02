@@ -3,6 +3,7 @@ import { productStatusMap } from "@/lib/feed-watch"
 import { feedRoomToday, type FeedRoom } from "@/lib/gmc-health"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { evaluateRules, noSalesIn30Days, twoReds, type DraftingCandidate } from "@/lib/drafting-rules"
+import { priceAdvice, readPriceFacts } from "@/lib/drafting-price"
 import { scoreChange } from "@/lib/change-priority"
 import { cronLogged, recordRun } from "@/lib/cron-health"
 import { learnPattern } from "@/lib/draft-pattern-server"
@@ -46,15 +47,30 @@ async function run() {
   const named = new Set(candidates.map((c) => `${c.store}|${c.product_id}`))
   const reds = rows.filter((r) => !incomplete.has(r.store) && twoReds(r.metrics) && !named.has(`${r.store}|${r.id}`)).map((r) => ({ store: r.store, product_id: r.id, product_title: r.title })).filter(isLive)
   const alreadyDone = candidates.filter((c) => c.action !== "keep" && !isLive(c))
-  const actionable = candidates.filter((c) => c.action !== "keep" && isLive(c))
-  for (const c of actionable) c.priority = scoreChange({ action: c.action === "draft" ? "draft" : "raise", m: c.metrics, changePct: 10 })
+  let actionable = candidates.filter((c) => c.action !== "keep" && isLive(c))
+  // On a Price Ladder or changed in the last 7 days = its price waits, as in Product Actions; at 28-32% COGS = duplicate only
+  // (owner, 2 Jan 2027). Not readable = no price advice at all, and the page says so
+  let waiting: DraftingCandidate[] = []
+  const prices = actionable.filter((c) => c.action === "raise_price")
+  if (prices.length) {
+    try {
+      const facts = await readPriceFacts(prices)
+      waiting = prices.filter((c) => !priceAdvice(c, facts))
+      actionable = actionable.map((c) => priceAdvice(c, facts)).filter((c): c is DraftingCandidate => !!c)
+    } catch (e) {
+      actionable = actionable.filter((c) => c.action !== "raise_price")
+      errors.push(`No price advice for ${prices.length} product${prices.length === 1 ? "" : "s"}: it isn't known which prices are busy or right already (${reasonOf(e)})`)
+    }
+  }
+  // A copy comes in as a draft: no feed change now, and no "+10% on sales" to rank it by
+  for (const c of actionable) if (c.action !== "duplicate") c.priority = scoreChange({ action: c.action === "draft" ? "draft" : "raise", m: c.metrics, changePct: 10 })
   actionable.sort((a, b) => (b.priority?.score || 0) - (a.priority?.score || 0)) // most money at stake first
   actionable.forEach((c, i) => { c.rank = i + 1 })
   // Room left today per store: changed products (15% of the feed) and, for drafts, the daily draft limit
   const left: Record<string, { any: number; drafts: number }> = {}
   for (const c of actionable) {
     const r = room[c.store]
-    if (!r || !r.limit) continue
+    if (!r || !r.limit || c.action === "duplicate") continue
     const l = left[c.store] || (left[c.store] = { any: r.left, drafts: r.draftsLeft })
     const fits = l.any > 0 && (c.action !== "draft" || l.drafts > 0)
     c.when = fits ? "today" : "tomorrow"
@@ -74,6 +90,7 @@ async function run() {
       actionable: actionable.length,
       draft: actionable.filter((c) => c.action === "draft").length,
       raise_price: actionable.filter((c) => c.action === "raise_price").length,
+      duplicate: actionable.filter((c) => c.action === "duplicate").length,
       by_rule: Object.fromEntries(
         [4, 5, 6, 7, 8, 9, 10].map((r) => [r, actionable.filter((c) => c.rule_number === r).length]),
       ),
@@ -83,6 +100,7 @@ async function run() {
     already_done: alreadyDone.map((c) => ({ store: c.store, product_id: c.product_id, product_title: c.product_title, status: facts[`${c.store}|${c.product_id}`]?.status, since: facts[`${c.store}|${c.product_id}`]?.since })),
     no_sales: noSales,
     two_reds: reds,
+    price_waiting: waiting.map((c) => ({ store: c.store, product_id: c.product_id, product_title: c.product_title })),
     all_candidates: candidates,
     errors,
     notes: [

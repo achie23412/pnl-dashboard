@@ -17,6 +17,8 @@ export const BACK_TO_DRAFT = "Back to draft in Shopify."
 // the mark; older rows without that date have the sync's note.
 export const wasLive = (j: Pick<StepJob, "status" | "published_at" | "notes">): boolean =>
   j.status === "in_shopify" && (!!j.published_at || String(j.notes || "").startsWith(BACK_TO_DRAFT))
+// Done for Product Ideas and its planner: live now, or live before (owner, 2 Jan 2027: "go fix all")
+export const everLive = (j: Pick<StepJob, "status" | "published_at" | "notes">): boolean => j.status === "published" || wasLive(j)
 export const WAS_LIVE_REFUSED = "It was live before and was put back to draft. Tick it by hand on Product Launch (Was live before) to put it live again."
 // Put live on the server: only when the request says this product was ticked by hand in its own group
 export const mayGoLive = (j: Pick<StepJob, "status" | "published_at" | "notes"> & { id: number }, handTicked: unknown): boolean =>

@@ -44,6 +44,10 @@ import { productStats30d } from "./gmc-health-stats"
 import { unitsIn30Days, type StatsRead } from "./product-stats"
 import { EXCLUDE_ROAS, excludeAction, LEARNING_DAYS, NOTHING_TODAY, TARGET_ROAS } from "./scaling-marks"
 import { wastedIn } from "./scaling-colours"
+import { LOSS_DAYS, lossOver, lossText, type Costs } from "./scaling-loss"
+import { orderCogsChecked } from "./order-cogs"
+import { loadFeeSettings } from "./fee-settings-server"
+import { withTimeLimit } from "./time-limit"
 import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
@@ -100,6 +104,8 @@ export interface StoreScaling {
   url: string | null
   stage: string
   stageStep: number // SOP step 1–8
+  losing?: boolean // the stage says "Losing money" (scaling-loss.ts)
+  breakEvenUnread?: boolean // the store's COGS or fees weren't read: whether it loses money isn't known
   actions: Action[]
   main: { name: string; budget: number | null; launchDay: string; dayN: number; launchKnown: boolean; streak: number; lastChange: string | null; nextBudget: number | null; plusTwenty: number | null } | null
   campaigns: CampaignInfo[]
@@ -112,7 +118,8 @@ export interface StoreScaling {
   gmc: { lastSync: string | null; error: string | null; disapproved: number }
   exclude: ProductRow[]
   optimise: ProductRow[]
-  recheck: ProductRow[]
+  recheck: ProductRow[] // on the page: only what is excluded in Google Ads (scaling-marks.ts)
+  recheckNote?: string // what Re-check couldn't look at
   winners: ProductRow[]
   winnerReady: boolean
   brandReady: boolean
@@ -164,6 +171,16 @@ export async function buildScaling(): Promise<ScalingData> {
   const from35 = addDays(today, -35)
 
   const unread: GoogleAccountFail[] = [] // accounts whose campaigns or products couldn't be read
+  const sb = getServiceClient()
+  // For "Losing money": supplier costs of the last 14 full days, side by side with the rest (they take 10-20 s). Not read or
+  // too late = no claim, the page still comes
+  const costsRead = withTimeLimit(Promise.all([
+    orderCogsChecked(addDays(today, -LOSS_DAYS - 1), today, true), loadFeeSettings(),
+    sb.from("daily_cogs").select("date,store,cogs").in("store", GMC_STORES).gte("date", addDays(today, -LOSS_DAYS - 1)).lte("date", today).limit(1000),
+  ]), 35_000).then(([o, fees, saved]): Omit<Costs, "rates"> => {
+    if (saved.error) throw new Error(saved.error.message)
+    return { rows: o.rows, failed: o.usadrop_failed, fees, saved: (saved.data || []).map((r) => ({ store: String(r.store), date: String(r.date).slice(0, 10), cogs: num(r.cogs) })) }
+  }).catch((e) => { console.error("Google Ads Scaling, COGS not read:", e instanceof Error ? e.message : String(e)); return null })
   const [rates, campRows, prodRows, shopifyStats] = await Promise.all([
     // Today's ECB rate or an error (audit, 20 Dec 2026): no guessed rate for the SOP's dollar limits; the route then shows
     // the last good build with the error (google-scaling route)
@@ -178,7 +195,6 @@ export async function buildScaling(): Promise<ScalingData> {
   const fromUsd = (x: number) => x / usd
   const th = { excludeSpend: round2(fromUsd(SOP.excludeSpendUsd)), cpcMax: round2(fromUsd(SOP.cpcMaxUsd)), brandSpend: Math.round(fromUsd(SOP.brandSpendUsd)) }
 
-  const sb = getServiceClient()
   // The same numbers as the Daily Report and Main Hub: Shopify revenue and Google spend per STORE day
   // (each store's own timezone), converted to EUR at each day's ECB rate. ROAS = revenue ÷ spend.
   const dashTo = addDays(today, 1)
@@ -279,6 +295,8 @@ export async function buildScaling(): Promise<ScalingData> {
     })
   })
   const wasted = await Promise.all(GMC_STORES.map((store, si) => (shopifyStats.unread.includes(store) ? null : wastedIn(store, itemRows[si], addDays(today, 1)))))
+
+  const read = await costsRead, costs: Costs | null = read && { ...read, rates: dayRates }
 
   const stores = GMC_STORES.map((store, si): StoreScaling => {
     // Every day on this page is the store's own calendar day, same as the Daily Report and Main Hub
@@ -503,6 +521,12 @@ export async function buildScaling(): Promise<ScalingData> {
       }
     }
 
+    // Under its own break-even ROAS over the last 14 full days: the stage says so, whatever the budget did (owner, 2 Jan 2027).
+    // No other advice: the SOP has no step for it
+    const loss = stageStep === 4 ? lossOver(store, Array.from({ length: LOSS_DAYS }, (_, i) => addDays(today, i - LOSS_DAYS)).map((d) => ({ date: d, spend: dd[d]?.spend || 0, revenue: dd[d]?.revenue || 0, orders: dd[d]?.orders || 0 })), costs) : null
+    const losing = loss !== null && loss !== "unknown"
+    if (losing) stage = lossText(loss)
+
     // ---- products (SOP 5, 6, 7) ----
     const list = itemRows[si]
     const strip = (p: (typeof list)[number], reason: string): ProductRow => {
@@ -514,7 +538,8 @@ export async function buildScaling(): Promise<ScalingData> {
     for (const p of list) {
       const r = p.roas30 ?? 0
       if (p.spend30 >= th.excludeSpend && r >= SOP.excludeRoas && r < SOP.optimiseRoas) optimise.push(strip(p, `ROAS ${r.toFixed(2)}: between ${SOP.excludeRoas} and ${SOP.optimiseRoas}, optimise first`))
-      // spent before, nothing in the last 3 days, and back above target: maybe excluded too early
+      // spent before, nothing in the last 3 days, and back above target: maybe excluded too early. scaling-marks.ts looks up
+      // which ones really are and makes the to-do line, so all of them are kept here
       if (p.spendLast3 === 0 && p.spend30 > 0 && r >= SOP.targetRoas && p.conv30 >= 1) recheck.push(strip(p, `No spend in the last 3 days, 30-day ROAS ${r.toFixed(2)}`))
       if ((p.roas14 ?? 0) >= SOP.winnerRoas && p.conv14 >= SOP.winnerConversions) winners.push(strip(p, `ROAS ${(p.roas14 ?? 0).toFixed(2)} over 14 days, ${Math.round(p.conv14)} conversions`))
     }
@@ -528,9 +553,6 @@ export async function buildScaling(): Promise<ScalingData> {
     }
     if (exclude.length) {
       actions.push(excludeAction(exclude.length))
-    }
-    if (recheck.length) {
-      actions.push({ level: "do", title: `Re-check ${recheck.length} item(s) that may be excluded`, detail: "These had sales and are above target over 30 days but got no spend in the last 3 days. If they're on your excluded list, remove the exclusion and let them run again.", rule: "SOP 6: re-check exclusions daily" })
     }
     const winnerReady = avgSpend3 >= SOP.winnerSpendEur
     if (winnerReady && !winnerC && !notRead.length) { // campaigns not read: it may be live already
@@ -549,10 +571,10 @@ export async function buildScaling(): Promise<ScalingData> {
     actions.sort((a, b) => order[a.level] - order[b.level])
 
     return {
-      store, today, url: urls[si], stage, stageStep, actions, main, campaigns, days, budgetHistory,
+      store, today, url: urls[si], stage, stageStep, ...(losing ? { losing } : {}), ...(loss === "unknown" ? { breakEvenUnread: true } : {}), actions, main, campaigns, days, budgetHistory,
       avgSpend3: round2(avgSpend3), avgSpend7: round2(avgSpend7), cpc3,
       tracking: { googleConv, shopifyOrders, convOverClicks }, gmc: gmcInfo,
-      exclude, optimise: optimise.slice(0, 50), recheck: recheck.slice(0, 50), winners: winners.slice(0, 50), winnerReady, brandReady,
+      exclude, optimise: optimise.slice(0, 50), recheck, winners: winners.slice(0, 50), winnerReady, brandReady,
     }
   })
 

@@ -85,14 +85,15 @@ const spent = (variant, euros, conversions = 0) => ({
   campaign: { name: "PMax", advertisingChannelType: "PERFORMANCE_MAX", status: "ENABLED", campaignBudget: "b1" }, campaignBudget: { amountMicros: "50000000" },
   metrics: { costMicros: String(euros * 1e6), clicks: "30", impressions: "100", conversions, conversionsValue: conversions * 40 },
 })
-const wf = async (rows, orders, { failColours = false } = {}) => {
-  testEnv({ GOOGLE_ADS_CLIENT_ID: "x", GOOGLE_ADS_CLIENT_SECRET: "x", GOOGLE_ADS_REFRESH_TOKEN: "x", GOOGLE_ADS_DEVELOPER_TOKEN: "x" })
+const wf = async (rows, orders, { failColours = false, tables = {}, hosts = {}, env = {}, fail } = {}) => {
+  testEnv({ ...env, GOOGLE_ADS_CLIENT_ID: "x", GOOGLE_ADS_CLIENT_SECRET: "x", GOOGLE_ADS_REFRESH_TOKEN: "x", GOOGLE_ADS_DEVELOPER_TOKEN: "x" })
   globalThis.__cache?.clear()
   const asked = []
   const variant = (id, colour) => ({ legacyResourceId: String(id), title: `S / ${colour}`, selectedOptions: [{ name: "Size", value: "S" }, { name: "Colour", value: colour }] })
   fakeWorld({
-    keys: { sync_status: ["key"], google_budget_history: ["store", "campaign", "budget_date"] },
+    tables, fail, keys: { sync_status: ["key"], google_budget_history: ["store", "campaign", "budget_date"] },
     hosts: {
+      ...hosts,
       "myshopify.com": (url, body) => {
         const mine = url.hostname.startsWith("qqs4yc-x4")
         if (url.pathname.endsWith("orders.json")) return json({ orders: mine ? orders : [] })
@@ -140,4 +141,26 @@ test("Shopify's colours not read: nothing is advised, the page says so and tries
   assert.deepEqual(s.exclude, [])
   assert.ok(s.actions.some((a) => a.level === "warn" && a.title === "Shopify sales not read"))
   assert.deepEqual(data.salesUnread, ["Walsh & Farley"])
+})
+
+// 2 Jan 2027: every item without spend for 3 days is kept (none cut off at 50), and the to-do line is made after looking up what
+// is excluded (scaling-marks.ts)
+test("re-check items are all kept and are no to-do by themselves", async () => {
+  const { s } = await wf(Array.from({ length: 60 }, (_, i) => { const r = spent(100 + i, 10, 1); return { ...r, segments: { ...r.segments, date: day(6) } } }), [sale(1, 14)])
+  assert.equal(s.recheck.length, 60)
+  assert.ok(!s.actions.some((a) => /Re-check/.test(a.title)))
+})
+
+// 2 Jan 2027: a store under its own break-even says "Losing money" (scaling-loss.ts), here with the real reads around it. €1 =
+// $1.10: $55 COGS a day = €50 on €150 sales and €100 spend
+test("the stage: Losing money with both numbers; fees not read = the stage as it was, and the page says break-even isn't known", async () => {
+  const days = Array.from({ length: 16 }, (_, i) => day(i)), mine = (o) => days.map((date) => ({ store: "Walsh & Farley", date, ...o }))
+  const tables = () => ({ daily_spend: mine({ channel: "Google", spend: 100 }), daily_revenue: mine({ revenue: 150, orders: 3 }), daily_cogs: mine({ cogs: 55 }) })
+  const ads = days.map((date) => { const r = spent(14, 100, 1); return { ...r, segments: { ...r.segments, date } } })
+  const env = { SHIPGOODS_TOKEN: "x" }, sg = { "shipgoods.eu": () => json({ data: [], meta: { last_page: 1 } }), "docs.google.com": () => new Response("a,b\n") }
+  const { s } = await wf(ads, [sale(1, 14)], { tables: tables(), hosts: sg, env })
+  assert.deepEqual([s.stage, s.stageStep, s.losing, s.breakEvenUnread], ["Losing money: ROAS 1.50, needs 1.65", 4, true, undefined])
+  const un = (await wf(ads, [sale(1, 14)], { tables: tables(), hosts: sg, env, fail: (t) => (t === "store_settings" ? "down" : null) })).s
+  assert.deepEqual([un.stage, un.stageStep, un.losing, un.breakEvenUnread], ["Ready to scale on consistency", 4, undefined, true])
+  assert.deepEqual(un.actions.map((a) => a.title), s.actions.map((a) => a.title)) // no other advice
 })
