@@ -172,7 +172,9 @@ test("the menu, the to-do list and the reports never count a failed read", () =>
   const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
   assert.match(src("components/NavBar.tsx"), /if \(!v\) return[^\n]*\n\s*todosRead = started/)
   assert.doesNotMatch(src("components/NavBar.tsx"), /cogs_out_of_range/)
-  assert.match(src("components/TodoPanel.tsx"), /if \(!today \|\| refreshing \|\| halfList\) return/)
+  // The saved list of the database is a finished one (lib/saved-todos.ts): it counts, but is never kept as today's own read
+  assert.match(src("components/TodoPanel.tsx"), /if \(!today \|\| refreshing \|\| halfList \|\| savedAt\) return\n\s*writeCache\(CACHE_KEY/)
+  assert.match(src("components/TodoPanel.tsx"), /if \(!today \|\| \(refreshing && !savedAt\) \|\| halfList\) return[^\n]*\n\s*const v: TodoPages/)
   assert.match(src("app/workflows/page.tsx"), /fetch\("\/api\/disputes"\)[^\n]*\n\s*if \(d\.error\) throw/)
   assert.match(src("app/api/todos/issues/route.ts"), /since: latest\([^\n]*c\.supplier_replied_at, c\.data\?\.last_reply_at\)/)
   assert.match(src("app/cs-reports/page.tsx"), /withoutReason\(shopify, log\)\) \{\s+if \(row\) continue/)

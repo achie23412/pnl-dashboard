@@ -16,7 +16,7 @@ const MAX_BODY = 4_000_000 // characters; bigger answers are not kept
 const MAX_TOTAL = 24_000_000 // all kept answers together (oldest go first)
 const RECENT = 4_000 // an answer this new is served again (the silent reload right after a background refresh)
 const SKIP_PATH = /^\/api\/(auth|version|live-sync|refresh-now|shopify-order|cs-evidence|cron|db)\b|status|job|progress|download|export|csv|xlsx|pdf|image|photo|file|upload|preview/i
-const SKIP_QUERY = /(^|&)(fresh|preview|nocache|apply|dry)=/i
+const SKIP_QUERY = /(^|&)(fresh|saved|preview|nocache|apply|dry)=/i
 
 export const NET_EVENT = "pnl-net" // detail: number of dashboard requests still running (the top progress bar)
 

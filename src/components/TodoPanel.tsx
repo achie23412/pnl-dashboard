@@ -9,7 +9,7 @@ import { calendarMustDos, groupMustDos, sortMustDos, type MustDo, type TodoArea,
 import { CheckCircle, Fold, ProgressRing, SlidingTabs, UndoToast, spotlight, type Toast } from "@/components/motion"
 import { LineIcon } from "@/components/icons"
 import { Button } from "@/components/ui"
-import { issuesUrl, ownTodoList, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
+import { issuesUrl, savedIssues, ownTodoList, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import { calendarAction } from "@/lib/todo-actions"
 import { couldNotCheck } from "@/lib/dispute-rules"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
@@ -81,6 +81,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   const [issues, setIssues] = useState<MustDo[]>([])
   const [issuesState, setIssuesState] = useState<"loading" | "done" | "error">("loading")
   const [issuesMissing, setIssuesMissing] = useState<string[]>([])
+  const [savedAt, setSavedAt] = useState<string | null>(null) // the issues shown are the saved list of this time (lib/saved-todos.ts)
   const [listMissing, setListMissing] = useState<string[]>([]) // the same for this page's own list (/api/todos)
   // The page check failed and there is no saved list: not saved, and not counted in the menu, as an empty one (audit, 22 Dec 2026)
   const halfList = issuesState !== "done" && issues.length === 0
@@ -90,7 +91,17 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   useEffect(() => {
     const c = readCache<Snapshot>(CACHE_KEY)
     // A list from an earlier day has yesterday's must-dos and ticks: wait for today's list instead
-    if (!c || c.today !== amsterdamDay()) return
+    if (!c || c.today !== amsterdamDay()) {
+      // Meanwhile the last finished page check from the database, with its time
+      const started = Date.now()
+      savedIssues().then((d) => {
+        if (!d || issuesRead.current) return // the new one was faster
+        setIssues(keepTicks(d.auto, started))
+        setIssuesMissing(d.missing)
+        setSavedAt(d.saved_at)
+      })
+      return
+    }
     setToday(c.today)
     setAuto(c.auto)
     setCustom(c.custom)
@@ -154,6 +165,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
           setIssues(keepTicks((d.auto || []) as MustDo[], started))
           setIssuesMissing(d.missing || [])
           setIssuesState("done")
+          setSavedAt(null)
         })
         .catch(() => { if (!silent) setIssuesState("error") })
     },
@@ -167,9 +179,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   useEffect(() => ownTodoList(), [])
   // Save the latest full list for next time
   useEffect(() => {
-    if (!today || refreshing || halfList) return
+    if (!today || refreshing || halfList || savedAt) return
     writeCache(CACHE_KEY, { today, auto, custom: custom.filter((c) => !hidden.has(c.id)), doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
-  }, [today, auto, custom, hidden, doneKeys, issues, issuesMissing, refreshing, halfList])
+  }, [today, auto, custom, hidden, doneKeys, issues, issuesMissing, refreshing, halfList, savedAt])
   useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
   const trackWrite = async <T,>(p: Promise<T>): Promise<T> => {
     writing.current++
@@ -183,11 +195,11 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   // Tell the menu which pages still have open to-dos (grey dots)
   const pageCounts = JSON.stringify(todoPageCounts(mustDos))
   useEffect(() => {
-    if (!today || refreshing || halfList) return
+    if (!today || (refreshing && !savedAt) || halfList) return // the saved list counts too: the menu says what the page shows
     const v: TodoPages = { today, counts: JSON.parse(pageCounts) }
     writeCache(TODO_PAGES_CACHE, v)
     window.dispatchEvent(new CustomEvent(TODO_PAGES_EVENT, { detail: v }))
-  }, [today, refreshing, halfList, pageCounts])
+  }, [today, refreshing, halfList, savedAt, pageCounts])
 
   const setTick = (key: string, done: boolean) => {
     ticked.current.set(key, { done, at: Date.now() })
@@ -389,7 +401,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   const taskRows = taskTab === "open" ? withLeaving(openTasks, "open", (x) => x.task) : doneTasks.map((row) => ({ row, ghost: false }))
   const firstOpen = tab === "done" ? undefined : mustRows.find((r) => !r.ghost)?.row.id
   const notRead = couldNotCheck(issuesState === "error", [...listMissing, ...(issuesState === "error" ? [] : issuesMissing)])
-  const state = issuesState === "loading" ? "Checking the other pages…" : refreshing ? "Updating…" : null
+  const state = savedAt ? `List of ${new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}${issuesState === "loading" ? ", updating…" : ""}`
+    : issuesState === "loading" ? "Checking the other pages…" : refreshing ? "Updating…" : null
 
   const mustRow = ({ row: g, ghost }: { row: TodoGroup; ghost: boolean }, at: number) => {
     const many = g.items.length > 1
@@ -539,7 +552,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
             <section className="glass rounded-2xl spot" {...spotlight} aria-label="Must do">
               <div className={head} style={headStyle}>
                 <h3 className="text-[16px] font-medium tracking-[-0.01em]" style={{ color: "var(--text)" }}>
-                  Must do{state && <span className="ml-2.5 text-[12px] font-normal loading-pulse" style={{ color: "var(--text-dim)" }}>{state}</span>}
+                  Must do{state && <span className={`ml-2.5 text-[12px] font-normal${issuesState === "error" ? "" : " loading-pulse"}`} style={{ color: "var(--text-dim)" }}>{state}</span>}
                 </h3>
                 <SlidingTabs<MustTab> label="Must-dos" value={tab} onChange={(v) => { setMustTab(v); setOpenWhy(undefined) }}
                   tabs={[{ value: "urgent", label: "Urgent", count: rows.urgent.length }, { value: "rest", label: "Also today", count: rows.rest.length }, { value: "done", label: "Done", count: rows.done.length }]} />

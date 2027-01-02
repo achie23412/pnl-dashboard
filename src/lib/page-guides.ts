@@ -104,6 +104,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The list is made fresh every day (Amsterdam time). Most must-dos are for today only: if the problem is still there tomorrow, it comes back.",
       "The same problem in several stores is one row, with the stores behind it (for example W&F · C&C · S&A). Home and the menu count these rows too.",
       "\"Checking the other pages…\": the must-dos from refunds, disputes, suppliers, orders, stock and inbox load a little later.",
+      "\"List of 14:05, updating…\": the last finished list of those must-dos, until the new one is in.",
       "\"Could not check (did not load): …\" means some pages didn't answer. Those must-dos are missing, not done.",
       "A task with a later date shows \"Due …\" in blue and also appears on the Calendar. Red \"Overdue\" means its date has passed.",
       "\"Not saved\" means the tick or delete didn't go through (for example, the coach login can only view). The row comes back.",

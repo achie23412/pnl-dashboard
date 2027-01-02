@@ -3,7 +3,7 @@
 import { calendarMustDos, todoPageCounts, type MustDo } from "@/lib/todo-group"
 import { calendarAction } from "@/lib/todo-actions"
 import { refreshCalendarDaily, savedCalendarEvents } from "@/lib/use-calendar-events"
-import { writeCache } from "@/lib/cached-state"
+import { readCache, writeCache } from "@/lib/cached-state"
 
 export const TODO_PAGES_EVENT = "todo-pages"
 export const TODO_PAGES_CACHE = "cache:todo-pages:v1"
@@ -20,7 +20,14 @@ export const TODO_RELOAD_MS = 10 * 60_000
 // item and its menu dot go at once instead of up to 10 minutes later (audit, 20 Dec 2026).
 let dataChangedAt = 0
 let issuesReadAt = 0
-export const noteDataChange = () => { dataChangedAt = Date.now() }
+const CHANGED_CACHE = "cache:todos-changed:v1" // the same moment for this browser's other tabs and after a reload
+export const noteDataChange = () => { dataChangedAt = Date.now(); writeCache(CHANGED_CACHE, dataChangedAt) }
+// The last finished page check from the database, with the time it was read: for a first open without a list in this browser
+// (owner, 2 Jan 2027: "go fix all", it took 11 seconds). null = none, or something was saved here after it
+export async function savedIssues(): Promise<{ auto: MustDo[]; missing: string[]; saved_at: string } | null> {
+  const d = await fetch("/api/todos/issues?saved=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  return d?.auto && Date.parse(d.saved_at) > (readCache<number>(CHANGED_CACHE) || 0) ? d : null
+}
 // lastRead: when this reader last read it; null = never (then the last read by anyone in this tab counts)
 export function issuesUrl(lastRead: number | null): string {
   const fresh = dataChangedAt > (lastRead ?? issuesReadAt)

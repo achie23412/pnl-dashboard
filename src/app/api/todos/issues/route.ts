@@ -19,6 +19,8 @@ import { refundsToCancel } from "@/lib/refund-cancel"
 import { needsYou } from "@/lib/refund-cancel-rules"
 import { latest } from "@/lib/case-rules"
 import { loadSavedLive } from "@/lib/live-quote-rows"
+import { getRole } from "@/lib/auth-role"
+import { CHANGED_KEY, isFinished, savedKey, usableList } from "@/lib/saved-todos"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
 type InboxPage = { rows?: NonNullable<IssueInput["inbox"]>; pending?: number; errors?: string[] }
@@ -35,18 +37,20 @@ const cache = new Map<string, { at: number; data: unknown }>()
 
 // complete: an answer that misses a part (a store that didn't answer, tickets not read yet) is kept 1 minute instead of
 // 10, so the next load reads the rest (audit, 22 Dec 2026)
-async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number, fresh = false, complete?: (d: T) => boolean): Promise<T | null> {
+// from: told when an answer from memory is used, and how old it is
+async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number, fresh = false, complete?: (d: T) => boolean, from?: (at: number) => void): Promise<T | null> {
   const hit = cache.get(path)
-  if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data as T
-  const old = hit && Date.now() - hit.at < STALE_MAX ? (hit.data as T) : null
+  const kept = () => { from?.(hit!.at); return hit!.data as T }
+  if (!fresh && hit && Date.now() - hit.at < TTL) return kept()
+  const old = () => (hit && Date.now() - hit.at < STALE_MAX ? kept() : null)
   try {
     const res = await fetch(origin + path, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) })
-    if (!res.ok) return old
+    if (!res.ok) return old()
     const data = (await res.json()) as T
     cache.set(path, { at: complete && !complete(data) ? Date.now() - TTL + 60_000 : Date.now(), data })
     return data
   } catch {
-    return old
+    return old()
   }
 }
 
@@ -64,21 +68,44 @@ async function doneIssueKeys(db: ReturnType<typeof getServiceClient>) {
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
+// Waits for all parts of an object at once instead of one after the other
+async function together<T extends object>(x: T): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  const keys = Object.keys(x) as (keyof T)[]
+  const values = await Promise.all(keys.map((k) => x[k]))
+  return Object.fromEntries(keys.map((k, i) => [k, values[i]])) as { [K in keyof T]: Awaited<T[K]> }
+}
+
 export async function GET(req: NextRequest) {
   const origin = new URL(req.url).origin
   const fresh = new URL(req.url).searchParams.get("fresh") === "1"
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
+  const started = Date.now()
+  const role = await getRole().catch(() => null) // null (a job without a login): nothing saved, nothing served
+
+  // ?saved=1: the last finished list of this login at once, with today's ticks (lib/saved-todos.ts). auto null = there is none
+  if (new URL(req.url).searchParams.get("saved") === "1") {
+    const [saved, ticks] = await Promise.all([
+      role ? db.from("sync_status").select("key,ran_at,result").in("key", [savedKey(role), CHANGED_KEY]) : null,
+      doneIssueKeys(db),
+    ])
+    const list = !saved || saved.error || ticks.error ? null : usableList(saved.data, role, Date.now())
+    return NextResponse.json(list ? { ...list, auto: settleIssueTicks(list.auto, ticks.data) } : { auto: null })
+  }
+  // Something was just saved on a page: lists from before this moment are not shown any more
+  const noted = fresh ? db.from("sync_status").upsert({ key: CHANGED_KEY, ran_at: new Date(started).toISOString(), ok: true, result: {} }, { onConflict: "key" }).then(() => null, () => null) : null
+  let oldest = started // the oldest page answer in this list
+  const from = (at: number) => { oldest = Math.min(oldest, at) }
 
   // The refunds these to-dos would show are checked in Shopify first (at most 8 s), so a refund done there a minute
   // ago never shows as a to-do (owner, 17 Dec 2026: "this is already done... should be synced automatically"). Only the
   // read of those refunds waits for it; everything else starts at once (31 Dec 2026: up to 8 s on every load)
-  const open = await db.from("cs_refunds").select("id").gte("refund_date", daysAgo(45)).neq("shopify_status", "refunded")
+  const checked: Promise<unknown> = Promise.resolve(db.from("cs_refunds").select("id").gte("refund_date", daysAgo(45)).neq("shopify_status", "refunded")
     .or("approval_status.eq.flagged,shopify_status.in.(not_refunded,partial,checking,pending)").limit(40)
-  const checked: Promise<unknown> = !open.data?.length ? Promise.resolve() : Promise.race([
+  ).then((open) => !open.data?.length ? null : Promise.race([
     checkRefunds(40, { ids: open.data.map((r) => Number(r.id)), olderThanMin: 5 }).catch(() => null),
     new Promise((r) => setTimeout(r, 8000)),
-  ])
+  ]))
 
   // Shopify's refunds of the last 14 days, and which of those orders the supplier still has to cancel
   const shopRefundsRead = Promise.resolve(db.from("refunds").select("store,order_id,amount,date,reason").eq("source", "shopify").gte("date", daysAgo(14)))
@@ -87,7 +114,7 @@ export async function GET(req: NextRequest) {
     new Promise<null>((r) => setTimeout(() => r(null), 25000)),
   ]).catch(() => null)
 
-  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack, waitCases, waitIssues] = await Promise.all([
+  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack, waitCases, waitIssues, addressCases, stockToRead, toQuote] = await Promise.all([
     // ShipGoods overpays go out on the weekly "Supplier credits" message (case-sources.ts syncCreditCases): posted =
     // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
     db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
@@ -97,14 +124,14 @@ export async function GET(req: NextRequest) {
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
     doneIssueKeys(db),
-    pageData<NonNullable<IssueInput["supplier"]> & { usadrop_unread?: Record<string, string | null> }>(origin, cookie, "/api/supplier-data", 40000, fresh),
-    pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000, fresh),
-    pageData<DisputesPage>(origin, cookie, "/api/disputes", 45000, fresh, (d) => !notChecked({ disputes: d, reads: [], stopped }).length),
-    pageData<InboxPage>(origin, cookie, "/api/inbox", 20000, fresh, (d) => !notChecked({ inbox: d, reads: [] }).length),
-    pageData<{ issues?: PackedIssues; feed_gap?: IssueInput["feedGap"] }>(origin, cookie, "/api/gmc-health", 45000, fresh),
-    pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000, fresh),
-    pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000, fresh),
-    pageData<NonNullable<IssueInput["usadrop"]> & { errors?: string[] }>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000, fresh),
+    pageData<NonNullable<IssueInput["supplier"]> & { usadrop_unread?: Record<string, string | null> }>(origin, cookie, "/api/supplier-data", 40000, fresh, undefined, from),
+    pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000, fresh, undefined, from),
+    pageData<DisputesPage>(origin, cookie, "/api/disputes", 45000, fresh, (d) => !notChecked({ disputes: d, reads: [], stopped }).length, from),
+    pageData<InboxPage>(origin, cookie, "/api/inbox", 20000, fresh, (d) => !notChecked({ inbox: d, reads: [] }).length, from),
+    pageData<{ issues?: PackedIssues; feed_gap?: IssueInput["feedGap"] }>(origin, cookie, "/api/gmc-health", 45000, fresh, undefined, from),
+    pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000, fresh, undefined, from),
+    pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000, fresh, undefined, from),
+    pageData<NonNullable<IssueInput["usadrop"]> & { errors?: string[] }>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000, fresh, undefined, from),
     db.from("todos").select("auto_key").like("auto_key", "slack:address:%").limit(5000),
     // Slack's channel list, at most once every 10 minutes per server (it used to be read on every call, with the bot
     // token the case system posts with; audit, 20 Dec 2026)
@@ -112,6 +139,11 @@ export async function GET(req: NextRequest) {
     // Waiting on us (Slack findings 5 and 8, 17 Dec 2026)
     db.from("slack_cases").select("id,kind,supplier,store,order_number,title,status,data,history,opened_at").is("closed_at", null).in("status", ["waiting_keano", "waiting_cs", "waiting_customer"]).limit(500),
     db.from("supplier_issues").select("id,store,product_name,order_number,status,updated_at").eq("status", "waiting_owner").limit(200),
+    // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
+    db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000),
+    db.from("slack_cases").select("id,supplier,store,title,updated_at,supplier_replied_at,data").eq("kind", "stock").is("closed_at", null).eq("needs_look", true).limit(200),
+    // The live products USAdrop still has to quote, as last saved by Ready for Quotation or the quotation alert (every 2 hours)
+    loadSavedLive().then((rows) => rows && rows.filter((r) => r.status === "needs_quote").map((r) => `${r.store}|${r.id}`), () => null),
   ])
 
   // The ticks not read = everything you ticked would open again: an error, so the page keeps its last list (audit, 22 Dec 2026)
@@ -120,20 +152,12 @@ export async function GET(req: NextRequest) {
   // Shopify refunds without a reason from a person. One of the two reads failed = no list (it would name every refund)
   const unlogged = logged.error || shopRefunds.error ? [] : withoutReason(shopRefunds.data || [], logged.data || []).map((x) => x.refund)
 
-  // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
-  const addressCases = await db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000)
-
-  const stockToRead = await db.from("slack_cases").select("id,supplier,store,title,updated_at,supplier_replied_at,data").eq("kind", "stock").is("closed_at", null).eq("needs_look", true).limit(200)
-
   // Supplier Costs: only what nothing is fixing. The menu's number uses the same list (api/supplier-data), so it is saved
   const fixing = beingFixed(ladders?.ladders, suggestions?.suggestions)
-  if (fixing) await db.from("sync_status").upsert({ key: FIXING_KEY, ran_at: new Date().toISOString(), ok: true, result: { fixing } }, { onConflict: "key" }).then(() => null, () => null)
-
-  // The live products USAdrop still has to quote, as last saved by Ready for Quotation or the quotation alert (every 2 hours)
-  const toQuote = await loadSavedLive().then((rows) => rows && rows.filter((r) => r.status === "needs_quote").map((r) => `${r.store}|${r.id}`), () => null)
+  const fixingSaved = !fixing ? null : db.from("sync_status").upsert({ key: FIXING_KEY, ran_at: new Date().toISOString(), ok: true, result: { fixing } }, { onConflict: "key" }).then(() => null, () => null)
 
   const toCancel = await toCancelRead
-  const auto = buildIssueTodos({
+  const parts = await together({
     refundsToCancel: toCancel?.orders.filter((o) => needsYou(o.refunded_at)) || null, // the rest goes by itself, in minutes
     addressCases: addressCases.error ? null : ((addressCases.data || []) as { store: string; order_number: string; ts: string | null; closed_at: string | null }[]).filter((c) => c.ts || c.closed_at).map((c) => ({ store: c.store, order: c.order_number })),
     refunds: refunds.data || [],
@@ -145,7 +169,7 @@ export async function GET(req: NextRequest) {
     addressSent: addressSent.error ? null : (addressSent.data || []).map((r) => String(r.auto_key).slice("slack:address:".length)),
     overchargePosted: overchargePosted.error ? null : ((overchargePosted.data || []) as { ts: string | null; data: { items?: { key: string }[] } | null }[])
       .filter((r) => r.ts).flatMap((r) => (r.data?.items || []).map((i) => i.key)).filter((k) => k.startsWith("over:")).map((k) => k.slice(5)),
-    creditsSync: await db.from("sync_status").select("ran_at,result").eq("key", "credits-sync").maybeSingle().then((r) => r.data as { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null, () => null),
+    creditsSync: db.from("sync_status").select("ran_at,result").eq("key", "credits-sync").maybeSingle().then((r) => r.data as { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null, () => null),
     priceFlags: priceFlags.error ? null : priceFlags.data || [],
     supplyChain,
     disputes: disputes?.disputes || null,
@@ -167,11 +191,11 @@ export async function GET(req: NextRequest) {
           // Days without a word = since their newest reply, as the overdue clock counts them (audit, 22 Dec 2026).
           // Out of stock: since the day we asked, not since the message a week earlier
           since: latest((c.kind !== "stock" && c.data?.posted_at) || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) })), () => null),
-    costWeekLoose: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
+    costWeekLoose: Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const st = await loadCostWeek(s)
       return [st.current, st.previous].flatMap((x) => x?.loose || []).filter((l) => Number(l.ts) > Date.now() / 1000 - 7 * 86400).map((l) => ({ ...l, supplier: s === "usadrop" ? "USAdrop" : "ShipGoods" }))
     })).then((x) => x.flat(), () => null),
-    costWeekQuiet: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
+    costWeekQuiet: Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const c = (await loadCostWeek(s)).current
       if (!c || c.answered || Date.now() - Number(c.ts) * 1000 < WEEK_TODO_HOURS * 3600e3) return []
       return [{ supplier: s === "usadrop" ? "USAdrop" : "ShipGoods", week: Number(c.week.split("-W")[1]), lines: Math.max(...c.items.map((x) => x.n)), posted: new Date(Number(c.ts) * 1000).toISOString(), link: `https://slack.com/archives/${c.channel}/p${c.ts.replace(".", "")}` }]
@@ -187,6 +211,8 @@ export async function GET(req: NextRequest) {
     ],
   })
 
+  const auto = buildIssueTodos(parts)
+
   // A ticked group stays ticked while its items only go away; it opens again when an item the tick didn't cover
   // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
   const settled = settleIssueTicks(auto, todos.data)
@@ -196,6 +222,15 @@ export async function GET(req: NextRequest) {
     ...notChecked({ disputes, inbox, stopped, reads: [
       { name: "Refunds", result: refunds }, { name: "Refunds", result: shopRefunds }, { name: "Refunds", result: logged },
       { name: "Price Deductions", result: priceFlags }, { name: "Quality Checks", result: qualityFlags },
-    ] })].filter(Boolean)
+    ] })].filter((m): m is string => !!m)
+  // Kept for the next first open, without the ticks; never a half list, and never one from before the last change
+  const finished = isFinished(missing, [role, slack, parts.creditsSync, parts.slackAsks, parts.overdueCases, parts.costWeekLoose, parts.costWeekQuiet,
+    ...[overchargePosted, addressSent, waitCases, waitIssues, addressCases, stockToRead].map((r) => !r.error)])
+  const keep = async () => {
+    const { data, error } = await db.from("sync_status").select("ran_at").eq("key", CHANGED_KEY).maybeSingle()
+    if (error || oldest < (Date.parse(data?.ran_at || "") || 0)) return
+    await db.from("sync_status").upsert({ key: savedKey(role!), ran_at: new Date(oldest).toISOString(), ok: true, result: { auto, missing } }, { onConflict: "key" })
+  }
+  await Promise.all([noted, fixingSaved]).then(() => (finished ? keep() : null)).catch(() => null)
   return NextResponse.json({ auto: settled, missing })
 }
