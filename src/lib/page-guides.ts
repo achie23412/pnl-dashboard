@@ -791,7 +791,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "What to do today in each Google store's ad account, following the OAK Media × Ascend scaling SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Exclude and Draft work from this page; every other change you make in Google Ads yourself.",
     steps: [
       "Pick the store in the Store filter. The number after a store name is how many things to do there today.",
-      "Read the tiles: Stage, Main budget (with the next step), On-target days, Spend / day and CPC (3 days). A red CPC is above the $1.50 limit.",
+      "Read the tiles: Stage, Main budget (with the next step), On-target days, Spend / day and CPC (3 days). A red CPC is above the $1.50 limit. Stage says Losing money when ROAS over the last 14 full days is under break-even, fees included (the same break-even as Home and the Daily Report). At least = some orders have no cost yet.",
       "Read Do this today. DO means make this change. CHECK means something is wrong (for example tracking or CPC). WAIT means leave it alone. OK means nothing to do.",
       "Check Where you are in the SOP. The blue box is your current step. A red box at step 1 means tracking is not confirmed. Click Video ▶ to watch how a step is done.",
       "Look at Last 14 days. Each day shows budget, spend, clicks, CPC, conversions, revenue, ROAS and On target (ROAS 2.5 or more).",
