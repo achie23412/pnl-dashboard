@@ -16,7 +16,8 @@ import type { Dispute } from "@/app/api/disputes/route"
 import { DisputeEvidence } from "@/components/DisputeEvidence"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 import type { WhopRisk, WhopOpenDisputes } from "@/lib/whop-risk"
-import { NOT_ACTIVE, unreadDisputeStores } from "@/lib/dispute-rules"
+import { NOT_ACTIVE, reasonRecord, unreadDisputeStores } from "@/lib/dispute-rules"
+import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { tidyDay } from "@/lib/tidy-number"
 
 type StoreInfo = { store: string; source: string | null; orders90d: number | null; disputes90d: number; error: string | null }
@@ -187,7 +188,7 @@ export default function DisputesPage() {
                               ? "Inquiry: a full refund closes it. A partial refund can still become a full chargeback. The CS Manager decides (playbook E5)."
                               : "Chargeback: do not refund (Shopify would pay the money out twice). The CS Manager sends evidence in Shopify before the deadline: the full conversation, tracking, proof of delivery and the offers made. Tag the order dispute-open (playbook 1.5 / E5)."}
                           </div>
-                          {!/INQUIRY/i.test(d.type) && <DisputeEvidence store={d.store} disputeId={d.id} />}
+                          {!/INQUIRY/i.test(d.type) && <DisputeEvidence store={d.store} disputeId={d.id} record={reasonRecord(d.reason, GOOGLE_STORES.includes(d.store) ? GOOGLE_STORES : [d.store], list, stores)} />}
                           <div className="flex flex-wrap gap-2 mb-2">
                             {[{ v: "fight", l: "Fight (submit evidence)" }, { v: "accept", l: "Accept" }, ...(/INQUIRY/i.test(d.type) ? [{ v: "refund_inquiry", l: "Full refund (inquiry)" }] : [])].map((o) => (
                               <Button key={o.v} size="sm" variant={draft.decision === o.v ? "primary" : "secondary"} onClick={() => setDraft({ ...draft, decision: o.v })}>{o.l}</Button>

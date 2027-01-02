@@ -2,8 +2,8 @@
 // (payment checks, addresses, tracking and delivery scans, customer history, refunds, policies,
 // billing descriptor) plus the customer's emails with us from CommsLayer, and writes the response in
 // the dispute-response format: executive summary → timeline → evidence (transaction, shipping &
-// delivery, customer communications, policies) → conclusion, with the files to upload and a win
-// chance. Only real facts go in; anything only CS knows is a [CS: …] placeholder to fill before saving.
+// delivery, customer communications, policies) → conclusion, with the files to upload.
+// Only real facts go in; anything only CS knows is a [CS: …] placeholder to fill before saving.
 // Saving fills the evidence form in Shopify; the final "Submit" stays a click in Shopify admin.
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
@@ -78,8 +78,6 @@ export type EvidencePack = {
   orderName: string | null
   adminDisputeUrl: string | null
   checks: Check[]
-  strength: "strong" | "medium" | "weak"
-  winChance: "High" | "Medium" | "Low"
   filesNeeded: string[] // evidence files to upload in Shopify, with concrete names
   descriptor: string | null
   comms: CustomerComms
@@ -170,7 +168,6 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     { label: "Customer emails (CommsLayer)", ok: comms.found ? true : null, detail: comms.found ? `${comms.threads.length} conversation(s), ${comms.threads.reduce((a, t) => a + t.messages.length, 0)} messages` : comms.note || "not checked" },
     { label: "Billing descriptor", ok: descriptor ? true : null, detail: descriptor ? `"${descriptor}"` : "not readable" },
   ]
-  const score = checks.filter((x) => x.ok === true).length
   const fraudish = /FRAUDULENT|UNRECOGNIZED|DEBIT_NOT_AUTHORIZED/.test(reason || "")
   const unrecognized = /UNRECOGNIZED/.test(reason || "")
   const notReceived = /PRODUCT_NOT_RECEIVED/.test(reason || "")
@@ -178,12 +175,6 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
   const creditNotProcessed = /CREDIT_NOT_PROCESSED/.test(reason || "")
   const subscription = /SUBSCRIPTION|CANCEL/.test(reason || "")
   const duplicate = /DUPLICATE/.test(reason || "")
-  const strength: EvidencePack["strength"] = notReceived ? (delivered ? "strong" : tracking.length ? "medium" : "weak")
-    : fraudish ? (score >= 6 && delivered ? "strong" : score >= 4 ? "medium" : "weak")
-    : unacceptable ? (comms.found && delivered ? "medium" : "weak")
-    : creditNotProcessed ? (refunded > 0 ? "strong" : "weak")
-    : score >= 5 ? "medium" : "weak"
-  const winChance: EvidencePack["winChance"] = strength === "strong" ? "High" : strength === "medium" ? "Medium" : "Low"
 
   // ---- The response, in the format: summary → timeline → evidence → conclusion (only facts we have)
   const who = [ship?.name || bill?.name].filter(Boolean).join("")
@@ -279,8 +270,6 @@ export async function buildEvidencePack(store: string, disputeId: string, opts: 
     // The order page in Shopify admin shows the dispute with its "Submit response" button
     adminDisputeUrl: `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${orderId.split("/").pop()}`,
     checks,
-    strength,
-    winChance,
     filesNeeded,
     descriptor,
     comms,

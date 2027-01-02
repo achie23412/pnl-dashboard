@@ -7,7 +7,11 @@ const NONE = "No conversations with this customer found in CommsLayer (recent co
 let x
 fake("@/lib/shopify-sessions", { getShopifyToken: async () => "test-token" })
 fake("@/lib/dispute-comms", { customerComms: async () => x.comms })
+let asked, claude
+fake("@anthropic-ai/sdk", { default: class { messages = { create: async (p) => { asked = p; return { stop_reason: "end_turn", content: [{ type: "text", text: claude }] } } } } })
 const { buildEvidencePack, saveEvidence } = await import("../src/lib/dispute-evidence.ts")
+const { writeResponse } = await import("../src/lib/dispute-writer.ts")
+process.env.ANTHROPIC_API_KEY = "test"
 
 const address = { name: "Test Person", address1: "1 Test Street", city: "Test", zip: "T1", country: "Ireland" }
 globalThis.fetch = async (_url, init) => {
@@ -63,4 +67,16 @@ test("refunds that can't be read are named, never 'none'; a refund that was made
 test("'received' only with a delivery scan", async () => {
   assert.match(text(await pack()), /authorised and received this order/)
   assert.match(text(await pack({ delivered: false })), /authorised this order/)
+})
+
+test("no guess of the chance to win: not in the pack, not asked from Claude, and never a file", async () => {
+  const p = await pack()
+  const text = "EXECUTIVE SUMMARY\nThe parcel was delivered.\n\nCONCLUSION\nPlease decide for the store."
+  const files = "EVIDENCE FILES NEEDED\n- Delivery confirmation\n- Order page"
+  for (const end of ["", "\nWIN PROBABILITY: High"]) { // an answer in the old form still gives the same text and files
+    claude = `${text}\n\n---\n${files}${end}`
+    assert.deepEqual(await writeResponse(p), { text, files: ["Delivery confirmation", "Order page"] })
+  }
+  assert.doesNotMatch(asked.system + asked.messages[0].content + JSON.stringify(p), /win ?(chance|prob)|strength/i)
+  assert.match(asked.system, /EVIDENCE FILES NEEDED\n\[- one file per line[^\n]*\]\n\nPRIORITISE PER REASON/)
 })

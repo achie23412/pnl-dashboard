@@ -1,7 +1,8 @@
 "use client"
 // Evidence pack for one chargeback: what Shopify proves (payment checks, delivery, customer history),
 // the customer's CommsLayer emails, the response in the dispute-response format (or written by Claude),
-// the files to upload, a win chance, and "Save to Shopify", which fills the evidence form without submitting.
+// the files to upload, and "Save to Shopify", which fills the evidence form without submitting. `record` = how often we
+// really won with this reason (reasonRecord in dispute-rules.ts), null = too few results to say.
 import { FoldLine } from "@/components/Section"
 import { useState } from "react"
 import { safeHref } from "@/lib/safe-href"
@@ -16,13 +17,12 @@ const FIELD_LABELS: { key: "uncategorizedText" | "accessActivityLog" | "refundRe
 ]
 const box = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 
-export function DisputeEvidence({ store, disputeId }: { store: string; disputeId: string }) {
+export function DisputeEvidence({ store, disputeId, record }: { store: string; disputeId: string; record: { won: number; of: number } | null }) {
   const [pack, setPack] = useState<EvidencePack | null>(null)
   const [fields, setFields] = useState<EvidencePack["fields"] | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: "error" | "success" | "info"; text: string } | null>(null)
   const [files, setFiles] = useState<string[]>([])
-  const [win, setWin] = useState<EvidencePack["winChance"] | null>(null)
   const [writing, setWriting] = useState(false)
 
   const build = async () => {
@@ -31,7 +31,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       const r = await fetch(`/api/disputes/evidence?store=${encodeURIComponent(store)}&id=${encodeURIComponent(disputeId)}`, { cache: "no-store" })
       const j = await r.json()
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
-      setPack(j); setFields(j.fields); setFiles(j.filesNeeded || []); setWin(j.winChance || null)
+      setPack(j); setFields(j.fields); setFiles(j.filesNeeded || [])
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setBusy(false)
   }
@@ -53,7 +53,6 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       setFields({ ...fields, uncategorizedText: j.text })
       if (j.files?.length) setFiles(j.files)
-      if (j.winChance) setWin(j.winChance)
       setMsg({ tone: "info", text: "Claude wrote the response from the facts in the pack. Read it, fill in any [CS: …] line, then save." })
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setWriting(false)
@@ -81,8 +80,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
     <div className="mb-3 rounded-lg p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="font-semibold" style={{ color: "var(--text)" }}>Evidence pack</span>
-        {win && <Badge tone={win === "High" ? "green" : win === "Medium" ? "amber" : "red"}>Win chance: {win}</Badge>}
-        {pack.reason && <span className="text-[11.5px]">Reason: {pack.reason.replace(/_/g, " ").toLowerCase()}</span>}
+        {pack.reason && <span className="text-[11.5px]" title={record ? "Closed chargebacks where evidence was sent, from Shopify. The Google stores are counted together." : undefined}>Reason: {pack.reason.replace(/_/g, " ").toLowerCase()}{record && ` · won ${record.won} of ${record.of} with this reason`}</span>}
         {pack.shopifyEvidence?.submitted && <Badge tone="blue">Already submitted in Shopify</Badge>}
       </div>
       {!pack.open && <Notice tone="info">This dispute is {String(pack.status || "closed").replace(/_/g, " ").toLowerCase()}, so you can no longer send evidence. The pack is shown only so you can look at it.</Notice>}
