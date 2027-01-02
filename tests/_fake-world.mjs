@@ -42,6 +42,7 @@ export function fakeWorld({ tables = {}, keys = {}, hosts = {}, fail = () => nul
       if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(col)) continue
       const without = v.match(/^not\.ilike\.%(.*)%$/) // .not(col, "ilike", "%text%"): an empty column never passes, like Postgres
       if (without) { tests.push((r) => r[col] != null && !String(r[col]).toLowerCase().includes(without[1].toLowerCase())); continue }
+      if (v.startsWith("not.like.")) { const start = v.slice(9).replace(/[%*]$/, ""); tests.push((r) => r[col] != null && !String(r[col]).startsWith(start)); continue }
       if (v === "not.is.null") { tests.push((r) => r[col] != null); continue }
       const [, op, arg] = v.match(/^(eq|gte|gt|lte|lt|in|is|neq|like)\.(.*)$/s) || []
       if (!op) throw new Error(`fake database: filter ${col}=${v}`)

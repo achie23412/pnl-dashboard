@@ -90,17 +90,19 @@ export interface MerchantProduct {
 }
 
 // All feed items of a Merchant Center account, with their issues
-export async function listProducts(merchantId: string, maxPages = 40): Promise<MerchantProduct[]> {
-  const out: MerchantProduct[] = []
+// cut = Google had more pages than we read, so the list isn't complete
+export async function listProducts(merchantId: string, maxPages = 40): Promise<MerchantProduct[] & { cut?: boolean }> {
+  const out: MerchantProduct[] & { cut?: boolean } = []
   let pageToken = ""
   for (let i = 0; i < maxPages; i++) {
     const j = await call<{ products?: MerchantProduct[]; nextPageToken?: string }>(
       `/products/v1/accounts/${encodeURIComponent(merchantId)}/products?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
     )
     out.push(...(j.products || []))
-    if (!j.nextPageToken) break
+    if (!j.nextPageToken) return out
     pageToken = j.nextPageToken
   }
+  out.cut = true
   return out
 }
 
