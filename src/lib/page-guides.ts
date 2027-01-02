@@ -1086,7 +1086,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "ShipGoods check: a bill without a parcel becomes a mistake after 30 days. Before that, or while the customer's address is asked, it stands under Not sent or not checked yet.",
-      "The quote should always be right. Above quote: ask for the difference back. Below quote: ask which one is right, the quote or the bill.",
+      "Above quote: the difference is asked back. Below quote: we paid less, nothing to do.",
       "An item counts as above or below the quote only when it differs by more than $0.50 and more than 3% per unit.",
       "Orders charged above the quote are posted in Slack by themselves (#supplier-payments, each order once). Orders charged below the quote are never posted.",
       "USAdrop amounts are real invoice numbers, never estimates. An item without a USAdrop quote or bill counts $0 and is listed as missing.",

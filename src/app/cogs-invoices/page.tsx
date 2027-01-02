@@ -47,7 +47,7 @@ interface Invoice {
 // What each status means (shown as the badge and its tooltip).
 const QUOTE_STATUS: Record<string, { label: string; tone: "red" | "green" | "amber" | "grey"; why: string }> = {
   over: { label: "Above quote", tone: "red", why: "ShipGoods charged more than our quote sheet (over $0.50 per unit). Ask the supplier why." },
-  under: { label: "Below quote", tone: "amber", why: "Charged less than the quote. The quote should always be right. Tell the supplier: the quote or the bill is wrong. The P&L uses the quote." },
+  under: { label: "Below quote", tone: "amber", why: "ShipGoods charged less than the quote. Nothing to do: we paid less. The P&L uses the quote." },
   ok: { label: "As quoted", tone: "green", why: "The charge is the same as the quote sheet." },
   partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet). We only compare the items that have a quote." },
   no_quote: { label: "No ShipGoods quote", tone: "grey", why: "An older ShipGoods order: this product had no price in the ShipGoods quotation sheet or launch sheet, so there is nothing to compare. The P&L uses what ShipGoods billed. New Google store orders are USAdrop and are checked against the USAdrop quote above." },

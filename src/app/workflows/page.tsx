@@ -297,7 +297,7 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     spot: "Invoices, prices, stock, tracking",
     steps: [
       "Compare the price with the quote sheet.",
-      "Price is different: open COGS Invoices and send the ready-made message.",
+      "Price is higher than the quote: follow \"Supplier charged too much\". Lower: nothing to do.",
       "Stock or tracking problem: post it in Slack.",
     ],
     slack: "#supplier-discussions · tracking: #order-updates",
@@ -431,14 +431,14 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     href: "/disputes",
   },
   {
-    name: "Supplier charged a different price",
-    when: "When the orange price banner shows",
+    name: "Supplier charged too much",
+    when: "When COGS Invoices shows Above quote",
     steps: [
-      "Open COGS Invoices.",
-      "Send the ready-made message to the supplier.",
-      "Write down what they answer.",
+      "Nothing to send: the order goes on the supplier's weekly \"Supplier credits\" message by itself, once.",
+      "Read what they answer in that thread.",
+      "Charged less than the quote: nothing to do.",
     ],
-    slack: "#usadrop-price-deductions (Google stores) or #price-deductions (ShipGoods)",
+    slack: "#usadrop-supplier-payments (Google stores) or #supplier-payments (ShipGoods)",
     href: "/cogs-invoices",
   },
   {

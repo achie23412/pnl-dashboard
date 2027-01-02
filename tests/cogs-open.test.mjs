@@ -65,3 +65,13 @@ test("the to-do is that same list, also for a product in a price conversation, a
   assert.equal(t.href, "/price-ladder")
   assert.deepEqual(buildIssueTodos({ ...input, cogsToFix: null }), [])
 })
+
+test("charged less than the quote is no to-do; charged more that didn't reach Slack still is", () => {
+  const invoices = [
+    { id: 1, store: "Walsh & Farley", order_number: "#1", has_price_discrepancy: false, quote_status: "under", charged_quoted_lines: 10, quoted_total: 14 },
+    { id: 2, store: "Walsh & Farley", order_number: "#2", has_price_discrepancy: true, quote_status: "over", charged_quoted_lines: 20, quoted_total: 14 },
+  ]
+  const creditsSync = { ran_at: new Date(Date.now() - 3600_000).toISOString(), result: { shipgoods_over: ["2"] } }
+  const keys = buildIssueTodos({ supplier: { products: [], invoices }, overchargePosted: [], creditsSync }).map((t) => t.key.split(":")[1])
+  assert.deepEqual(keys, ["over-quote"])
+})

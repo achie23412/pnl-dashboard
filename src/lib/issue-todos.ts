@@ -329,20 +329,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "Supplier Chats",
       })
     }
-    const underQuote = ours(input.supplier.invoices).filter((i) => i.quote_status === "under")
-    for (const [store, xs] of Array.from(byStore(underQuote))) {
-      out.push({
-        key: keyOf("under-quote", store, xs.map((i) => i.id)),
-        title: `Supplier charged less than the quote on ${plural(xs.length, "order")}`,
-        why: `Orders ${list(xs.map((i) => i.order_number))}. The quote or the bill is wrong.`,
-        source: "COGS Invoices: charged below quote",
-        priority: "normal",
-        store,
-        fix: "1. Open COGS Invoices. 2. Copy the message. 3. Ask the supplier which price is right.",
-        href: "/cogs-invoices",
-        hrefLabel: "COGS Invoices",
-      })
-    }
+    // Charged less than the quote: no to-do. We paid less, nothing to ask (owner, 2 Jan 2027: "go fix all")
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
     // COGS above 32% that nothing is fixing: the same list as the menu's number and Supplier Costs (cogs-open.ts)
