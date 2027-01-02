@@ -549,7 +549,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "On Approved, tick the products (or use the batch) and click Send to Product Importer. It opens the Product Importer with them in the box: click Write listings there.",
       "Send to Product Importer checks each link again and sends the competitor link that is live now. If a product is gone at the competitor by the time the listing is written, the Product Importer reads the same product from another competitor that still sells it (the row says where it was gone). Only when no competitor has it any more does it show Error: reject it.",
       "On the Product Importer: check each listing (before and after, GMC check), set the price, Approve, put it in Shopify as a draft and publish it (max 10 a day per store).",
-      "Back here, the card on Importing shows where it is in the Product Importer (Writing, Ready to check, Approved, Draft in Shopify). Once it is a Shopify draft or published, it moves to Ready by itself. An error moves it to Importing as failed: send it again.",
+      "Back here, the card on Importing shows where it is in the Product Importer (Writing, Ready to check, Approved, Draft in Shopify). Once it is a Shopify draft, it moves to Ready by itself; once it is live, it leaves Ready. An error moves it to Importing as failed: send it again.",
       "Older ideas imported the old way (quick import) still show Import now, Adapt listing and the checklist on their card. Finish those as before.",
     ],
     parts: [

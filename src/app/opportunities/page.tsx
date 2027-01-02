@@ -155,7 +155,8 @@ export default function OpportunitiesPage() {
   // Season per clothing type and market, this month (same rule as the Seasons page)
   const [seasons, setSeasons] = useState<Record<string, Map<string, CategorySeason>>>({})
   // Product Importer stage per idea (and the status sync), from /api/opportunities/to-importer
-  const [importer, setImporter] = useState<Record<number, { jobId: number; status: string; label: string }>>({})
+  const [importer, setImporter] = useState<Record<number, { jobId: number; status: string; label: string; live?: boolean }>>({})
+  const [importerRead, setImporterRead] = useState<"loading" | "ok" | "failed">("loading")
   const [fastDomains, setFastDomains] = useState<Set<string> | null>(null)
   useEffect(() => {
     if (!fastOnly || fastDomains) return
@@ -259,8 +260,9 @@ export default function OpportunitiesPage() {
   useEffect(() => {
     fetch("/api/opportunities/to-importer", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (j?.links) setImporter(j.links)
+      setImporterRead(j?.links ? "ok" : "failed")
       if (j?.synced?.length) load(true)
-    }).catch(() => {})
+    }).catch(() => setImporterRead("failed"))
   }, [load])
   useLiveReload(() => load(true))
 
@@ -466,12 +468,14 @@ export default function OpportunitiesPage() {
   }, [seasons])
   // A store's all-time bestsellers hold summer sandals in December too: types nobody searches for now go last in To review
   const offNow = useCallback((o: Opportunity) => { const l = seasonFor(o); return l.length > 0 && l.every((x) => ["off_season", "phase_out"].includes(x.s.status)) }, [seasonFor])
-  const tabStatuses = TABS.find((t) => t.key === tab)?.statuses || []
+  // Ready = drafts that wait for Put live. Live now or before is done, though the idea keeps its status (owner, 2 Jan 2027)
+  const inTab = useCallback((o: Opportunity, t: (typeof TABS)[number]) => t.statuses.includes(o.status) && !(t.key === "ready" && importer[o.id]?.live), [importer])
+  const tabNow = TABS.find((t) => t.key === tab)!
   const visible = useMemo(
     () => {
       const list = opps.filter(
         (o) =>
-          tabStatuses.includes(o.status) &&
+          inTab(o, tabNow) &&
           (!batch || batch.ids.has(o.id)) &&
           passes(fStore, o.target_store || "none") &&
           passesAny(fMarket, o.markets) &&
@@ -485,9 +489,10 @@ export default function OpportunitiesPage() {
       )
       return tab === "review" ? [...list.filter((o) => !offNow(o)), ...list.filter(offNow)] : list
     },
-    [opps, tab, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor, offNow],
+    [opps, tab, tabNow, inTab, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor, offNow],
   )
-  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length + (hidden[t.key] || 0)])), [opps, hidden])
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => inTab(o, t)).length + (hidden[t.key] || 0)])), [opps, hidden, inTab])
+  const doneLive = opps.filter((o) => (o.status === "ready_for_review" || o.status === "ready_to_publish") && importer[o.id]?.live).length
   useEffect(() => setLimit(50), [tab, batch, kwq, fastOnly, inSeasonOnly, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority])
   // A keyword also searches every idea to review on the server (the page holds only the top ones), and adds the matches
   useEffect(() => {
@@ -629,8 +634,13 @@ export default function OpportunitiesPage() {
 
       {/* Tabs */}
       <div className="mb-4">
-        <SlidingTabs label="Product ideas" value={tab} onChange={(t) => { setTab(t); setSelected(new Set()) }} tabs={TABS.map((t) => ({ value: t.key, label: t.label, count: counts[t.key] || 0 }))} />
+        <SlidingTabs label="Product ideas" value={tab} onChange={(t) => { setTab(t); setSelected(new Set()) }} tabs={TABS.map((t) => ({ value: t.key, label: t.label, count: t.key === "ready" && importerRead === "loading" ? undefined : counts[t.key] || 0 }))} />
       </div>
+      {tab === "ready" && (importerRead === "failed" || doneLive > 0) && (
+        <div className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-muted)" }}>
+          {importerRead === "failed" ? "The Product Importer's list didn't load, so products that are live already are counted here too." : `${doneLive.toLocaleString()} more ${doneLive === 1 ? "is" : "are"} live already, or ${doneLive === 1 ? "was" : "were"} live before, so ${doneLive === 1 ? "it isn't" : "they aren't"} in this list.`}
+        </div>
+      )}
       {(hidden[tab] || 0) > 0 && (
         <div className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-muted)" }}>
           This list holds the top {(counts[tab] - (hidden[tab] || 0)).toLocaleString()} of {(counts[tab] || 0).toLocaleString()} (in season first, then high priority, then the stores with the most visits and growth). A keyword searches all of them.
