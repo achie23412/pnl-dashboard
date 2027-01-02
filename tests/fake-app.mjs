@@ -78,6 +78,11 @@ function query(db, table) {
     in: (c, v) => { q.filters.push((r) => v.includes(r[c])); return api }, is: (c, v) => { q.filters.push((r) => (r[c] ?? null) === v); return api },
     gt: (c, v) => { q.filters.push((r) => r[c] > v); return api }, gte: (c, v) => { q.filters.push((r) => r[c] >= v); return api },
     lt: (c, v) => { q.filters.push((r) => r[c] < v); return api }, lte: (c, v) => { q.filters.push((r) => r[c] <= v); return api },
+    filter: (c, op, v) => { // .filter("title", "in", '("a","b")') only
+      if (op !== "in") throw new Error(`fakeDb.filter can't do ${op}`)
+      const list = Array.from(v.matchAll(/"((?:[^"\\]|\\.)*)"/g)).map((x) => x[1].replace(/\\(.)/g, "$1"))
+      q.filters.push((r) => list.includes(r[c])); return api
+    },
     like: (c, v) => { q.filters.push((r) => String(r[c] ?? "").startsWith(v.replace(/%$/, ""))); return api }, // "abc%" only
     or: (s) => { // "closed_at.is.null,closed_at.gte.2026-12-01T00:00:00Z"
       const parts = s.split(",").map((x) => x.match(/^([^.]+)\.(is|eq|gte|neq)\.(.*)$/)).map((x) => { if (!x) throw new Error(`fakeDb.or can't read: ${s}`); return x })

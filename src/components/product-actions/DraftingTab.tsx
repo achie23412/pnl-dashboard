@@ -24,7 +24,7 @@ interface DraftingCandidate {
   product_title: string
   rule_number: number
   rule_type: "hard" | "review"
-  action: "draft" | "raise_price" | "keep"
+  action: "draft" | "raise_price" | "duplicate" | "keep"
   reason: string
   metrics: ProductMetrics
   when?: "today" | "tomorrow"
@@ -35,11 +35,12 @@ interface DraftingCandidate {
 interface DraftingResponse {
   generated_at: string
   period: { from: string; to: string }
-  summary: { total_products: number; actionable: number; draft: number; raise_price: number }
+  summary: { total_products: number; actionable: number; draft: number; raise_price: number; duplicate: number }
   by_store: Record<string, DraftingCandidate[]>
   feed_room?: Record<string, { limit: number; used: number; left: number; draftsLeft: number; pct: number }>
   no_sales?: { store: string; product_id: string; product_title: string }[] // 0 sales in 30 days: To do decides
   two_reds?: { store: string; product_id: string; product_title: string }[] // 7 and 14 days red: To do decides
+  price_waiting?: { store: string; product_id: string; product_title: string }[] // on a Price Ladder, or a new price in the last 7 days
   already_done?: { store: string; product_id: string; product_title: string; status?: string; since?: string | null }[]
   errors: string[]
   notes: string[]
@@ -96,13 +97,13 @@ const REVIEW_RULES = [
     id: 8,
     situation: "Sells, but ROAS over the last 30 days is below 1.9 (coach Kevin; the SOP said 1.7).",
     action: "Price / duplicate",
-    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab). 7 and 14 days both red on €30+ ad spend each = draft (Kevin, 22 Dec 2026)",
+    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab). Price at 28-32% COGS already = duplicate only. 7 and 14 days both red on €30+ ad spend each = draft (Kevin, 22 Dec 2026)",
   },
   {
     id: 9,
     situation: "Going down: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.9–2.2.",
     action: "Price +10%",
-    note: "Only once. Check again after 7 days. Not drafted while 30-day ROAS is 1.9+ (Kevin)",
+    note: "Only once. Check again after 7 days. Not on a Price Ladder, and not at 28-32% COGS already. Not drafted while 30-day ROAS is 1.9+ (Kevin)",
   },
   {
     id: 10,
@@ -155,8 +156,8 @@ function RuleRow({ id, situation, action, extra, actionTone }: {
 function ProductRow({ c }: { c: DraftingCandidate }) {
   const [open, setOpen] = useState(false)
   const m = c.metrics
-  const actionTone = c.action === "draft" ? "red" as const : c.action === "raise_price" ? "amber" as const : "green" as const
-  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 ? "Price / duplicate" : "Price +10%") : "Keep"
+  const actionTone = c.action === "draft" ? "red" as const : c.action === "raise_price" || c.action === "duplicate" ? "amber" as const : "green" as const
+  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 ? "Price / duplicate" : "Price +10%") : c.action === "duplicate" ? "Duplicate" : "Keep"
 
   return (
     <>
@@ -299,9 +300,14 @@ export function DraftingTab() {
             {data.two_reds!.length} product{data.two_reds!.length === 1 ? "" : "s"} with €30+ ad spend and ROAS under 1 over both 7 and 14 days: follow the To do list above, it counts whole days and knows the last price change.
           </div>
         )}
+        {data && (data.price_waiting || []).length > 0 && (
+          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }} title={data.price_waiting!.map((p) => `${p.product_title} (${p.store})`).join("\n")}>
+            {data.price_waiting!.length} product{data.price_waiting!.length === 1 ? "" : "s"} left out: on a Price Ladder, or a new price in the last 7 days.
+          </div>
+        )}
         {/* Not everything read: its reason below, never "nothing to do" (audit, 22 Dec 2026) */}
         {data && data.summary.actionable === 0 && data.errors.length === 0 && !loading && (
-          <div className="p-6"><EmptyState title={(data.no_sales || []).length + (data.two_reds || []).length > 0 ? "No other products need action right now." : "No products need drafting right now."} /></div>
+          <div className="p-6"><EmptyState title={(data.no_sales || []).length + (data.two_reds || []).length + (data.price_waiting || []).length > 0 ? "No other products need action right now." : "No products need drafting right now."} /></div>
         )}
         {data && data.summary.actionable > 0 && (
           <>
@@ -309,6 +315,7 @@ export function DraftingTab() {
               <span>{data.period.from} — {data.period.to}</span>
               <Badge tone="red">{data.summary.draft} draft</Badge>
               {data.summary.raise_price > 0 && <Badge tone="amber">{data.summary.raise_price} price raise</Badge>}
+              {data.summary.duplicate > 0 && <Badge tone="amber">{data.summary.duplicate} duplicate</Badge>}
               <span>{data.summary.total_products} products checked</span>
             </div>
             {Object.entries(data.by_store).map(([store, candidates]) => (
