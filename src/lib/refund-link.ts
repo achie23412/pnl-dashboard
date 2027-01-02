@@ -13,7 +13,26 @@ import { mergePair } from "@/lib/refund-rows"
 const digits = (s: string | null) => String(s || "").replace(/\D/g, "")
 
 type Item = { title: string; variant: string | null; qty: number; price: number; product_id: string | null }
-export type FoundOrder = { id: string; name: string; created_at: string; total: number; currency: string; email: string | null; items: Item[]; fulfilled: boolean; cancelled: boolean }
+export type FoundOrder = { id: string; name: string; created_at: string; total: number; currency: string; email: string | null; items: Item[]; fulfilled: boolean; cancelled: boolean; partly: boolean; parcels: Parcel[] }
+
+// What was really sent, for "Find an order" (owner, 2 Jan 2027: "go fix all"): one line per tracking number, oldest first.
+// A shipment that was undone doesn't count; one without a number is there with number null. `fulfilled` keeps meaning
+// "something was sent" (also when it's only a part): refunds and cancels decide with it. `partly` only says it on the page.
+export type Parcel = { number: string | null; carrier: string | null; url: string | null; shipped_at: string }
+type Shipment = { status: string | null | undefined; at: string; tracking: { number?: string | null; company?: string | null; url?: string | null }[] }
+export function parcelsOf(shipments: Shipment[]): Parcel[] {
+  const out: Parcel[] = []
+  for (const s of shipments.filter((x) => !/^(cancelled|error|failure)$/i.test(x.status || "")).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const named = s.tracking.filter((t) => String(t.number || "").trim())
+    if (!named.length) out.push({ number: null, carrier: null, url: null, shipped_at: s.at })
+    for (const t of named) {
+      const number = String(t.number).trim()
+      // "Other" is Shopify's word for a carrier it doesn't know
+      if (!out.some((p) => p.number === number)) out.push({ number, carrier: t.company && !/^other$/i.test(t.company) ? t.company : null, url: t.url || null, shipped_at: s.at })
+    }
+  }
+  return out
+}
 
 // null = Shopify answered and doesn't have this order. No answer (or no login for the store) THROWS: it used to be null
 // too, so a slow Shopify looked like "this order isn't in Shopify" (audit, 22 Dec 2026).
@@ -22,15 +41,22 @@ export async function findOrder(store: string, orderDigits: string): Promise<Fou
   if (!cfg || !orderDigits) return null
   const token = await getShopifyToken(cfg.domain, cfg.envKey).catch(() => null)
   if (!token) throw new Error(`no Shopify login for ${store}`)
-  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,created_at,total_price,currency,email,line_items,fulfillment_status,cancelled_at`, {
+  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,created_at,total_price,currency,email,line_items,fulfillment_status,fulfillments,cancelled_at`, {
     headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(10000),
   }).catch(() => null)
   if (!res?.ok) throw new Error(`Shopify didn't answer for ${store}${res ? ` (${res.status})` : ""}`)
   type L = { title: string; variant_title: string | null; quantity: number; price: string; product_id: number | null }
+  type F = { status?: string | null; created_at: string; tracking_company?: string | null; tracking_numbers?: string[] | null; tracking_urls?: string[] | null }
   const o = ((await res.json()).orders || []).find((x: { name: string }) => digits(x.name) === orderDigits)
   if (!o) return null
   return {
     id: String(o.id), name: String(o.name), created_at: String(o.created_at), fulfilled: o.fulfillment_status === "fulfilled" || o.fulfillment_status === "partial", cancelled: !!o.cancelled_at,
+    partly: o.fulfillment_status === "partial",
+    parcels: parcelsOf(((o.fulfillments || []) as F[]).map((f) => {
+      const urls = f.tracking_urls || [], numbers = f.tracking_numbers || []
+      // As many links as numbers = they belong together; otherwise no link, never the link of another parcel
+      return { status: f.status, at: f.created_at, tracking: numbers.map((number, i) => ({ number, company: f.tracking_company, url: urls.length === numbers.length ? urls[i] : null })) }
+    })),
     total: parseFloat(o.total_price) || 0, currency: o.currency, email: o.email || null,
     items: ((o.line_items || []) as L[]).map((li) => ({ title: li.title, variant: li.variant_title, qty: li.quantity, price: parseFloat(li.price) || 0, product_id: li.product_id ? String(li.product_id) : null })),
   }

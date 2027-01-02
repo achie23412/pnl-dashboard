@@ -1,6 +1,6 @@
 // Order lookup for customer service (owner, 17 Dec 2026, Slack findings 9: "an order lookup for Angel"). One box: an order
 // number (#1197, 51096) or the customer's email / name → per matching order: the store, which supplier ships it (Store
-// Settings' switch order), which Slack chat to ask in, the supplier cases on it with their status, and USAdrop Issues.
+// Settings' switch order), its parcels with their tracking (owner, 2 Jan 2027: "go fix all"), which Slack chat to ask in, the supplier cases on it with their status, and USAdrop Issues.
 // Read-only: Shopify, slack_cases and supplier_issues are only read.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
       .filter((i) => digits(i.order_number) === n && i.store === o.store).map((i) => ({ id: i.id, problem: i.problem, status: i.status, product: i.product_name, created_at: i.created_at }))
     return {
       store: STORE_NAME[o.store] || o.store, order: o.name, admin: shopifyAdminUrl(o.store, `orders/${o.id}`), created_at: o.created_at, customer: o.customer, email: o.email, items: o.items,
-      fulfilled: o.fulfilled, cancelled: o.cancelled, supplier: sup === "usadrop" ? "USAdrop" : "ShipGoods",
+      fulfilled: o.fulfilled, cancelled: o.cancelled, partly: o.partly, parcels: o.parcels, supplier: sup === "usadrop" ? "USAdrop" : "ShipGoods",
       switch_from: sw[o.store]?.name || null,
       chats: { open_orders: await chat(`${pre}open-orders`), order_updates: await chat(`${pre}order-updates`), address: await chat(`${pre}address-errors`) },
       cases, issues,
