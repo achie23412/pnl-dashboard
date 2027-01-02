@@ -18,6 +18,7 @@ import { More } from "@/components/Section"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { roasOf } from "@/lib/finance-guards"
+import { lostChargebacks, lostIn, lostLine, lostOrderIds, type DisputeIn, type DisputeStore, type OrderRefund } from "@/lib/lost-chargebacks"
 import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, BACKUP_RATES_TEXT, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
@@ -36,7 +37,7 @@ const FEES: Record<string, { txn: number }> = Object.fromEntries(
 const YEAR_MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 8 + i, 1)).toISOString().slice(0, 7))
 
 type Row = { gross: number; refunds: number; refPending: number; cogs: number; cogsEst: number; ad: number; orders: number }
-type Line = Row & { net: number; mb: number; txn: number; profitBefore: number; profit: number; roas: number | null; profitPct: number | null; cogPct: number | null }
+type Line = Row & { net: number; mb: number; txn: number; profitBefore: number; profit: number; roas: number | null; profitPct: number | null; cogPct: number | null; lost?: number }
 type Raw = {
   rev: { date: string; store: string; revenue: number; orders: number }[]
   sp: { date: string; store: string; spend: number }[]
@@ -106,6 +107,25 @@ export default function ProfitLossPage() {
   // count $0, so COGS is too low and profit too high until USAdrop quotes or bills them
   const [openCogs, setOpenCogs] = useState<{ store: string; date: string; order: string; unquoted: number }[] | null>(null)
   const goodRates = useRef<GoodRates>(null) // the last ECB rates that did load, for a reload whose rate download fails
+  // Lost chargebacks (owner, 2 Jan 2027: "go fix all"). The disputes come live from every shop, so they are read after the
+  // page's own numbers and at most every 30 minutes. A failed reload keeps what is on screen.
+  const [disputes, setDisputes] = useState<{ disputes: DisputeIn[]; stores: DisputeStore[]; refunds: OrderRefund[] } | { failed: string } | null>(null)
+  const disputesAt = useRef(0)
+  const loadDisputes = async () => {
+    if (Date.now() - disputesAt.current < 30 * 60_000) return
+    try {
+      const j = await withTimeLimit(fetch("/api/disputes").then((r) => r.json()), 60_000)
+      if (!Array.isArray(j.disputes) || !Array.isArray(j.stores)) throw new Error(j.error || "no answer")
+      const ids = lostOrderIds(j.disputes, "2026-09-01")
+      const ref = ids.length ? await supabase.from("refunds").select("store,order_id,amount").in("order_id", ids).limit(5000) : { data: [], error: null }
+      if (ref.error) throw new Error(ref.error.message)
+      disputesAt.current = Date.now()
+      setDisputes({ disputes: j.disputes, stores: j.stores, refunds: (ref.data || []) as OrderRefund[] })
+    } catch (e) {
+      const failed = e instanceof Error ? e.message : String(e)
+      setDisputes((last) => (last && !("failed" in last) ? last : { failed }))
+    }
+  }
 
   // silent = live reload: a failed reload keeps the numbers on screen and shows no error
   const load = async (silent = false) => {
@@ -135,7 +155,8 @@ export default function ProfitLossPage() {
   }
 
   useEffect(() => {
-    load()
+    load().then(loadDisputes)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Per store per day, in EUR
@@ -231,7 +252,7 @@ export default function ProfitLossPage() {
     loadOpenCogs()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to])
-  useLiveReload(() => Promise.all([load(true), loadOpenCogs()]))
+  useLiveReload(() => { loadDisputes(); return Promise.all([load(true), loadOpenCogs()]) })
   const inPrev = (d: string) => d >= cmp.prevFrom && d <= cmp.prevTo
   const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inRange), prev: lineFor([s], inPrev) }))
   const monthTotal = lineFor(storesInScope, inRange)
@@ -244,13 +265,23 @@ export default function ProfitLossPage() {
   const dayLines = Array.from({ length: Math.min(nDays, 400) }, (_, i) => addDays(nDays > 400 ? addDays(to, -399) : from, i))
     .filter((d) => d <= today)
     .map((d) => ({ date: d, line: lineFor(storesInScope, (v) => v === d) }))
+  const firstData = raw?.rev[0]?.date
+  // Only from the first day this page has numbers for: an older one would stand against a profit that isn't here
+  const firstDay = firstData || "2026-09-01"
+  const lost = useMemo(
+    () => (disputes && !("failed" in disputes) ? lostChargebacks({ ...disputes, currencyOf: STORE_CURRENCY, rates, first: firstDay }) : null),
+    [disputes, rates, firstDay],
+  )
+  const lostNow = disputes && "failed" in disputes
+    ? { eur: 0, note: "Lost chargebacks: not read", title: `The disputes could not be read: ${disputes.failed}. The page tries again by itself.` }
+    : lost && lostLine(lost, storesInScope, from, to, firstDay)
   const yearLines = YEAR_MONTHS.filter((m) => m <= thisMonth).map((m) => ({
     month: m,
-    line: lineFor(storesInScope, inMonth(m)),
+    line: { ...lineFor(storesInScope, inMonth(m)), lost: lostIn(lost, storesInScope, inMonth(m)) },
     byStore: storesInScope.map((s) => lineFor([s], inMonth(m)).profit),
   }))
-  const yearTotal = lineFor(storesInScope, (d) => d >= "2026-09-01" && d < "2027-09-01")
-  const firstData = raw?.rev[0]?.date
+  const inYear = (d: string) => d >= "2026-09-01" && d < "2027-09-01"
+  const yearTotal = { ...lineFor(storesInScope, inYear), lost: lostIn(lost, storesInScope, inYear) }
   const openInScope = (openCogs || []).filter((o) => storesInScope.includes(o.store) && inRange(o.date))
   const openOf = (store: string) => openInScope.filter((o) => o.store === store).length
 
@@ -269,26 +300,33 @@ export default function ProfitLossPage() {
     { key: "cpct", label: "COGS %", fmt: (l) => pct(l.cogPct) },
   ]
 
-  const table = (head: string, rows: { label: string; line: Line; dim?: boolean }[], total?: { label: string; line: Line }) => (
+  // Only in the year overview, and only when something was lost there
+  const lostCols: typeof cols = [
+    { key: "lost", label: "Lost chargebacks", fmt: (l) => eur(-(l.lost || 0)), color: (l) => (l.lost ? "var(--red)" : undefined) },
+    { key: "after", label: "Profit after those", fmt: (l) => eur(l.profit - (l.lost || 0)), color: (l) => (l.profit - (l.lost || 0) >= 0 ? "var(--green)" : "var(--red)") },
+  ]
+  const yearCols = yearTotal.lost > 0.005 ? cols.flatMap((c) => (c.key === "profit" ? [c, ...lostCols] : [c])) : cols
+
+  const table = (head: string, rows: { label: string; line: Line; dim?: boolean }[], total?: { label: string; line: Line }, show = cols) => (
     <div className="overflow-x-auto">
       <table className="w-full text-[12.5px] whitespace-nowrap table-tight">
         <thead>
           <tr style={{ color: "var(--text-dim)" }}>
             <th className={`${TH} text-left`}>{head}</th>
-            {cols.map((c) => <th key={c.key} className={`${TH} text-right`}>{c.label}</th>)}
+            {show.map((c) => <th key={c.key} className={`${TH} text-right`}>{c.label}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.label} style={{ ...ROW_BORDER, opacity: r.dim ? 0.45 : 1 }}>
               <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.label}</td>
-              {cols.map((c) => <td key={c.key} className={`${TD} text-right tabular-nums`} style={{ color: c.color?.(r.line) || "var(--text-muted)" }}>{c.fmt(r.line)}</td>)}
+              {show.map((c) => <td key={c.key} className={`${TD} text-right tabular-nums`} style={{ color: c.color?.(r.line) || "var(--text-muted)" }}>{c.fmt(r.line)}</td>)}
             </tr>
           ))}
           {total && (
             <tr style={{ borderTop: "2px solid rgba(255,255,255,0.12)" }}>
               <td className={`${TD} font-bold`} style={{ color: "var(--text)" }}>{total.label}</td>
-              {cols.map((c) => <td key={c.key} className={`${TD} text-right font-bold tabular-nums`} style={{ color: c.color?.(total.line) || "var(--text)" }}>{c.fmt(total.line)}</td>)}
+              {show.map((c) => <td key={c.key} className={`${TD} text-right font-bold tabular-nums`} style={{ color: c.color?.(total.line) || "var(--text)" }}>{c.fmt(total.line)}</td>)}
             </tr>
           )}
         </tbody>
@@ -413,6 +451,15 @@ export default function ProfitLossPage() {
                       <span title={cmpTitle}>{c.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(c.profit - prevTotal.profit))} vs {prevLabel}</span>
                     </div>
                     {t.profitPct !== null && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>{t.profitPct.toFixed(1)}% margin on {eur0(t.gross)} revenue</div>}
+                    {lostNow && (
+                      <div className="text-[12.5px] mt-4 pt-3 space-y-1 tabular-nums" style={{ borderTop: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }} title={lostNow.title}>
+                        {lostNow.eur > 0.005 && <>
+                          <div className="flex justify-between gap-3"><span>Lost chargebacks</span><span style={{ color: "var(--red)" }}>{eur(-lostNow.eur)}</span></div>
+                          <div className="flex justify-between gap-3"><span>Profit after those</span><span style={{ color: "var(--text)" }}>{eur(t.profit - lostNow.eur)}</span></div>
+                        </>}
+                        {lostNow.note && <div style={{ color: "var(--orange)" }}>{lostNow.note}</div>}
+                      </div>
+                    )}
                   </div>
                   <div className="p-5 md:p-7">
                     <div className={lab} style={{ color: "var(--text-dim)" }}>Where each euro of revenue went</div>
@@ -487,7 +534,7 @@ export default function ProfitLossPage() {
           </Panel>}
 
           <Panel title="Year overview (Sep 2026 – Aug 2027)" className="mb-4">
-            {table("Month", yearLines.map((y) => ({ label: monthLabel(y.month), line: y.line, dim: y.line.gross === 0 && y.line.ad === 0 })), { label: "Full year", line: yearTotal })}
+            {table("Month", yearLines.map((y) => ({ label: monthLabel(y.month), line: y.line, dim: y.line.gross === 0 && y.line.ad === 0 })), { label: "Full year", line: yearTotal }, yearCols)}
             {storesInScope.length > 1 && (
               <div className="overflow-x-auto mt-4">
                 <SectionLabel>Profit by store</SectionLabel>
@@ -524,6 +571,7 @@ export default function ProfitLossPage() {
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = gross revenue ÷ ad spend (refunds never come off ROAS, only off profit).</div>
             <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. Lumé (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
+            <div>Lost chargebacks: what the bank took back for good, on the day the dispute was closed, minus what was already refunded on that order. They have their own line under Profit and are never in Profit itself. The bank&apos;s dispute fee and Whop disputes are not in it.</div>
             <div>Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop invoice or price × quantity. Never an estimate: an item without a USAdrop price counts $0 and is marked with !. The sheet uses a flat 30% for now.</div>
             <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
           </More>

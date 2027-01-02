@@ -133,7 +133,7 @@ test("Profit & Loss: rates before rows, good rates kept, backup rates named, old
   assert.match(load, /keepGoodRates\(goodRates\.current, `2026-09-01\|\$\{day\}`/)
   assert.ok(load.indexOf("setError(null)") > load.indexOf("setRaw("))
   assert.match(s, /raw && rates\.fallback && <Notice tone="warning">/)
-  assert.match(s, /useLiveReload\(\(\) => Promise\.all\(\[load\(true\), loadOpenCogs\(\)\]\)\)/)
+  assert.match(s, /useLiveReload\(\(\) => \{ loadDisputes\(\); return Promise\.all\(\[load\(true\), loadOpenCogs\(\)\]\) \}\)/) // the slow disputes don't hold it up
 })
 
 // ---- MONEY-12 / ONE-13: Real Results

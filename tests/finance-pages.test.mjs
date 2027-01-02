@@ -167,3 +167,78 @@ test("Cashflow: a reload that can't read ShipGoods keeps the balance that is on 
   await reload(); await page.settle()
   assert.equal(page.find((p) => p.autoDue).autoDue[1].eur, 100)
 })
+
+// ---- Profit & Loss: lost chargebacks
+
+const local = (n) => { const d = new Date(Date.now() - n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
+const YESTERDAY = local(1) // the page opens on yesterday, for the Google stores
+const PL = "src/app/profit-loss/page.tsx"
+const dispute = (o) => ({ store: SA, type: "CHARGEBACK", status: "LOST", amount: 50, currency: "USD", initiated_at: day(20), finalized_on: YESTERDAY, order_id: "gid://shopify/Order/91", ...o })
+const profit = (disputes, stores = [{ store: SA, source: "payments", error: null }]) => {
+  tables = {
+    daily_revenue: [{ date: local(10), store: SA, revenue: 100, orders: 1 }, { date: YESTERDAY, store: SA, revenue: 1250, orders: 9 }],
+    daily_spend: [{ date: YESTERDAY, store: SA, spend: 300 }],
+    daily_cogs: [{ date: local(10), store: SA, cogs: 10 }, { date: YESTERDAY, store: SA, cogs: 250 }],
+    refunds: [{ date: YESTERDAY, store: SA, order_id: "91", amount: 12.5, status: "refunded" }],
+  }
+  answer = (u) => (u.pathname === "/api/disputes" ? (disputes instanceof Promise ? disputes : Response.json(Array.isArray(disputes) ? { disputes, stores } : disputes)) : u.pathname === "/api/usadrop-cogs" ? Response.json({ orders: [] }) : null)
+}
+const text = (page) => page.all((p, t) => t === "div").map((p) => textOf(p.children))
+const line = (page, label) => text(page).find((x) => x.startsWith(label) && x.length < label.length + 20)
+const heads = (page) => page.all((p, t) => t === "th").map((p) => textOf(p.children))
+const big = (page) => page.all((p, t) => t === "div" && /text-\[44px\]/.test(p.className || "")).map((p) => textOf(p.children))[0]
+
+test("Profit & Loss: a lost chargeback gets its own line under the profit, and the profit itself stays the same", async () => {
+  profit([])
+  const calm = await show(PL)
+  assert.equal(text(calm).some((x) => /Profit after those|not read/.test(x)), false)
+  assert.equal(heads(calm).includes("Lost chargebacks"), false)
+  const same = big(calm)
+  assert.match(same, /^€\d/)
+
+  profit([dispute({})])
+  const page = await show(PL)
+  assert.equal(line(page, "Lost chargebacks"), "Lost chargebacks−€30.00") // $50 = €40, of which €10 was already refunded
+  const shown = Number(line(page, "Profit after those").replace(/[^\d.]/g, ""))
+  const profitCell = page.all((p, t) => t === "td" && /font-semibold/.test(p.className || "")).map((p) => textOf(p.children))[0]
+  assert.equal(shown, Math.round((Number(profitCell.replace(/[^\d.]/g, "")) - 30) * 100) / 100)
+  assert.equal(big(page), same)
+  if (YESTERDAY >= "2027-09-01") return // the year overview runs to Aug 2027
+  const h = heads(page)
+  assert.equal(h.filter((x) => x === "Lost chargebacks").length, 1) // the year overview only
+  assert.deepEqual(h.slice(h.indexOf("Lost chargebacks") - 1, h.indexOf("Lost chargebacks") + 3), ["Profit", "Lost chargebacks", "Profit after those", "ROAS"])
+})
+
+test("Profit & Loss: disputes that can't be read are said, not shown as 0, and a later reload puts it right", async () => {
+  profit({ error: "our saved dispute decisions could not be read" })
+  const page = await show(PL)
+  assert.ok(text(page).includes("Lost chargebacks: not read"))
+  assert.equal(line(page, "Profit after those"), undefined)
+  assert.equal(heads(page).includes("Lost chargebacks"), false)
+  profit([dispute({})])
+  await reload(); await page.settle()
+  assert.equal(line(page, "Lost chargebacks"), "Lost chargebacks−€30.00")
+  asked = []
+  await reload(); await page.settle()
+  assert.equal(asked.includes("/api/disputes"), false) // at most every 30 minutes
+})
+
+test("Profit & Loss: refunds of those orders that can't be read = not read, never a guess", async () => {
+  profit([dispute({})])
+  const real = answer
+  let first = true
+  answer = (u) => { if (u.pathname === "/api/disputes" && first) { first = false; tables.refunds = "database busy" } return real(u) }
+  const page = await show(PL)
+  assert.ok(text(page).includes("Lost chargebacks: not read"))
+})
+
+test("Profit & Loss shows its own numbers while the disputes are still being read", async () => {
+  let done
+  profit(new Promise((r) => { done = r }))
+  const page = await show(PL)
+  assert.match(big(page), /^€\d/)
+  assert.equal(text(page).some((x) => /Lost chargebacks: not read/.test(x)), false)
+  done(Response.json({ disputes: [dispute({})], stores: [] }))
+  await page.settle()
+  assert.equal(line(page, "Lost chargebacks"), "Lost chargebacks−€30.00")
+})
