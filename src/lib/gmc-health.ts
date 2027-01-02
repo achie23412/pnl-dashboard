@@ -866,6 +866,11 @@ export async function processQueue() {
   return { applied, moved_to_tomorrow: moved, failed }
 }
 
+// The morning run in plain words when waiting changes failed (also one that was only partly done); null = none did.
+// Changes that wait for tomorrow's places are no failure. Not too long: the sidebar shows 120 characters.
+export const queueProblem = (q: { applied: number; failed: number }): string | null =>
+  q.failed ? `${q.failed} of ${q.applied + q.failed} waiting feed change${q.applied + q.failed === 1 ? "" : "s"} failed. The reason is on GMC Health, tab Change log.` : null
+
 // Short "how to fix" per type of GMC issue (my notes, based on Google's help pages; Google's own
 // resolution text and help link are shown next to it)
 export function howToFix(code: string, description: string | null): string {
