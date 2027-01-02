@@ -25,6 +25,7 @@ interface OrderRow {
   updated_at: string
   age_hours: number
   quote_pending: boolean
+  usadrop?: true // USAdrop ships this order; it is only here for ShipGoods' address check (Fulfillment Risks leaves it out)
   trackings: {
     tracking_number: string
     carrier: string
@@ -140,6 +141,7 @@ async function buildSupplyChain(): Promise<SupplyChainData> {
       updated_at: o.updated_at,
       age_hours: Math.round(hoursSince(o.created_at)),
       quote_pending: !!o.quote_pending,
+      ...(isUsadropOrderNo(sw, store, o.external_order_no) ? { usadrop: true as const } : {}),
       trackings: o.trackings.map((t) => ({
         tracking_number: t.tracking_number,
         carrier: t.carrier,

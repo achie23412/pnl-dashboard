@@ -1582,7 +1582,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Supplier Cases", href: "/supplier-cases", why: "the same problems grouped per store, with what to do" },
       { label: "Shipments", href: "/shipments", why: "orders that did ship, with tracking" },
-      { label: "Fulfillment Risks", href: "/fulfillment-risks", why: "low stock and shipping health per store" },
+      { label: "Fulfillment Risks", href: "/fulfillment-risks", why: "Lumé glasses to restock and shipping health" },
       { label: "Inbox Queue", href: "/inbox-queue", why: "the customer may already be asking about the order" },
     ],
     shots: [
@@ -1682,12 +1682,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "CS",
   },
   "/fulfillment-risks": {
-    what: "Things that may cause shipping problems: products with low or no stock at ShipGoods, products not updated for a long time, and stores with many order issues. Use it to act before orders get stuck.",
+    what: "What may cause shipping problems at ShipGoods: Lumé glasses that sell and are almost out of stock, and orders with a wrong address or stuck in processing. Only Lumé still ships through ShipGoods.",
     steps: [
-      "Read the tiles: High risk products, Medium risk products, Issue rate (last 30 days), ShipGoods balance, and the orders: Address errors, Waiting to be processed, Waiting for quote and Active stores.",
-      "To see only high or medium risk products, use the Risk filter above the list.",
-      "For each high risk product: ask the supplier for stock, or take the product offline in the store.",
-      "Scroll to \"Shipping health per store\". Click a red Issues number to see the orders behind it.",
+      "Read the tiles: Glasses models to restock, Issue rate (last 30 days), ShipGoods balance, and the orders: Address errors, Waiting to be processed and Waiting for quote.",
+      "For each of the Lumé glasses to restock: order a new batch from ShipGoods, or set the variant to out of stock in Shopify.",
+      "Look at \"Shipping health per store\". Click a red Issues number to see the orders behind it.",
       "Fix those orders on Order Issues: addresses in the ShipGoods dashboard, stuck orders with ShipGoods support.",
       "Check the balance. If a warning shows the balance is below -500 USD, top it up so orders are not delayed.",
     ],
@@ -1695,34 +1694,32 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "How risk is set",
         steps: [
-          "High: out of stock, or 5 units or less.",
-          "Medium: 20 units or less, or not updated by ShipGoods for 30+ days.",
+          "To restock: sold in the last 30 days and 5 or less in stock at ShipGoods. The same list as the to-do.",
           "Store health: At risk above 10% issues, Watch with any issue, Healthy with none.",
           "Issue rate = (wrong addresses + orders waiting to be processed) ÷ all orders in the last 30 days.",
         ],
       },
     ],
     watch: [
-      "This page only has ShipGoods data. Google store orders shipped by USAdrop are not here.",
+      "This page only has ShipGoods data. Problems with USAdrop orders are on Supplier Chats. A Google store is only here while one of its old ShipGoods orders has a problem.",
       "\"Stuck orders\" on this page counts every order waiting to be processed, also new ones. On Order Issues, stuck means waiting over 48 hours.",
-      "The product list is ShipGoods' whole catalogue, not one store. It shows at most 50 products.",
-      "\"Active stores ... of 5\" is a fixed number, not the real count of stores we have.",
       "Price per unit and the balance are in USD.",
     ],
     connects: [
       { label: "Order Issues", href: "/order-issues", why: "fix the address and stuck orders" },
       { label: "Supplier Cases", href: "/supplier-cases", why: "the same problems with what to do" },
+      { label: "Supplier Chats", href: "/supplier-chats", why: "problems with USAdrop orders" },
     ],
     shots: [
       {
         src: "/guides/fulfillment-risks-1.jpg",
         caption: "Fulfillment Risks, top of the page.",
-        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 4, x: 48.1, y: 82.5 }, { n: 6, x: 74.7, y: 25.4 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 3, x: 48.1, y: 82.5 }, { n: 5, x: 74.7, y: 25.4 }],
       },
       {
         src: "/guides/fulfillment-risks-2.jpg",
         caption: "Fulfillment Risks, scrolled down.",
-        marks: [{ n: 2, x: 1.8, y: 39.4 }, { n: 3, x: 5.3, y: 54 }],
+        marks: [{ n: 2, x: 5.3, y: 54 }],
       },
     ],
     when: "Every day",
