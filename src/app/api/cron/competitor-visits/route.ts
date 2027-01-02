@@ -6,7 +6,7 @@ import { cronLogged } from "@/lib/cron-health"
 export const maxDuration = 120 // a run stops starting stores after 45-50 seconds; the last ones may be slow
 export const dynamic = "force-dynamic"
 
-// One cron, two jobs (vercel.json allows 100 crons and has 99): the visits from 04:00 to 09:45 UTC, the Google ads check
+// One cron, two jobs (vercel.json allows 100 crons): the visits from 04:00 to 09:45 UTC, the Google ads check
 // (owner, 1 Jan 2027) in the other hours, so the two never ask TrendTrack at the same time.
 const visitHours = () => { const h = new Date().getUTCHours(); return h >= 4 && h < 10 }
 
