@@ -73,11 +73,9 @@ async function run(req: NextRequest) {
     // product ever put live too (page loads check drafts and the last 7 days only)
     "/api/listing-workflow?sync=1",
     "/api/opportunities/to-importer",
-    // The To-do list's page check: it saves its finished list, so the first open of the day shows one at once (owner, 2 Jan 2027)
-    "/api/todos/issues",
   ]
   const label = (u: string) => u.replace(/^\/api\/order-cogs\?from=([\d-]+)&to=([\d-]+)&by=day$/, "/api/order-cogs $1 to $2").replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")
-  const results = await Promise.all(urls.map(async (u) => {
+  const warm = async (u: string) => {
     const t = Date.now()
     try {
       const r = await fetch(origin + u, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(40000) })
@@ -85,11 +83,17 @@ async function run(req: NextRequest) {
     } catch (e) {
       return { url: label(u), error: e instanceof Error ? e.message : String(e) }
     }
-  }))
+  }
+  const results = await Promise.all(urls.map(warm))
   // One product an hour looked up on 1688 (at most ~165 s; the steps above take ~65 s), for the link on the price messages
   // (owner, 25 Dec 2026). Reads only; not needed most hours
-  const links1688 = await findNextLink().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-  return NextResponse.json({ links1688, sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, credits, warmed: results })
+  // At the same time the To-do list's page check: it saves its finished list, so the first open of the day shows one at once
+  // (owner, 2 Jan 2027). Not in the list above: it reads eight pages itself, and next to the heavy reads one could come too late
+  const [links1688, todos] = await Promise.all([
+    findNextLink().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    warm("/api/todos/issues"),
+  ])
+  return NextResponse.json({ links1688, sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, storeOrders, credits, warmed: [...results, todos] })
 }
 
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)

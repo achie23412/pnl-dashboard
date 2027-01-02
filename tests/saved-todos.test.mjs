@@ -130,5 +130,5 @@ test("the page shows its time, doesn't keep it as today's list, and the browser 
   assert.match(panel, /halfList \|\| savedAt\) return\n\s*writeCache\(CACHE_KEY/)
   assert.match(panel, /c\.today !== amsterdamDay\(\)\) \{[^}]*savedIssues\(\)/)
   assert.match(src("lib/todo-pages.ts"), /Date\.parse\(d\.saved_at\) > \(readCache<number>\(CHANGED_CACHE\) \|\| 0\)/)
-  assert.match(src("app/api/cron/warm/route.ts"), /"\/api\/todos\/issues",/)
+  assert.match(src("app/api/cron/warm/route.ts"), /findNextLink\(\)[\s\S]*warm\("\/api\/todos\/issues"\)/) // after the heavy reads
 })
