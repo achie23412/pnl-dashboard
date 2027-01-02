@@ -5,6 +5,7 @@ import { Panel, Notice, Loading, Button, TH, TD, ROW_BORDER } from "@/components
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { CashflowData } from "@/lib/cashflow"
 import { useLiveReload } from "@/lib/live"
+import { shipgoodsDue, typedNotCounted, type ShipgoodsBalance } from "@/lib/cashflow-due"
 import { fetchEurRates, toEur, BACKUP_RATES_TEXT, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
 import { AmountInput } from "@/components/cashflow/AmountInput"
@@ -132,7 +133,18 @@ export default function CashflowPage() {
         })
       })
       .catch((e) => setUdOpen({ usd: 0, orders: 0, unpriced: 0, error: String(e), failed: null, byStore: {}, last: null }))
-  useEffect(() => { loadUdOpen() }, [])
+  // ShipGoods' own balance, read every hour by the ShipGoods check on COGS Invoices. A reload that fails keeps the last one
+  // (it gets too old by itself)
+  const [sgBalance, setSgBalance] = useState<ShipgoodsBalance | null>(null)
+  const loadSgBalance = () =>
+    fetch("/api/shipgoods-check")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.error) throw new Error(j.error)
+        setSgBalance({ at: j.check?.at || null, usd: j.check?.paid?.balance ?? null, error: null })
+      })
+      .catch((e) => setSgBalance((last) => (last && !last.error ? last : { at: null, usd: null, error: e instanceof Error ? e.message : String(e) })))
+  useEffect(() => { loadUdOpen(); loadSgBalance() }, [])
 
   useEffect(() => {
     loadRates()
@@ -221,7 +233,7 @@ export default function CashflowPage() {
         setManual(m)
       })
       .catch(() => {})
-  useLiveReload(() => Promise.all([loadCashflow(true), reloadManual(), loadUdOpen(), backupRates ? loadRates() : null]))
+  useLiveReload(() => Promise.all([loadCashflow(true), reloadManual(), loadUdOpen(), loadSgBalance(), backupRates ? loadRates() : null]))
 
   const t = data?.totals
   const todayIso = new Date().toISOString().slice(0, 10)
@@ -306,6 +318,8 @@ export default function CashflowPage() {
     parts: Object.entries(udOpen.byStore).filter(([, v]) => v > 0.005).sort(([, a], [, b]) => b - a).map(([st, v]) => ({ label: st, eur: toEur(v, "USD", todayIso, rates), sub: `$${v.toFixed(2)}` })),
   }] : []
 
+  const sgRow = sgBalance ? shipgoodsDue(sgBalance, (usd) => toEur(usd, "USD", todayIso, rates)) : undefined
+
   // These tiles are totals, so a click scrolls to the part of the page they come from
   const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const toDaily = () => { setAllDays(false); jump("cf-daily") }
@@ -314,7 +328,7 @@ export default function CashflowPage() {
     <PageShell
       title="Cashflow & Balance"
       breadcrumb="Finance → Cashflow & Balance"
-      description="Kevin's balance sheet: liquid funds + non-liquid funds − open invoices = total balance. Shopify, Whop, PayPal and USAdrop are live; bank, ad accounts and other bills are typed in. All in EUR. The details (per store, Whop payouts, daily flow) are folded away below."
+      description="Kevin's balance sheet: liquid funds + non-liquid funds − open invoices = total balance. Shopify, Whop, PayPal, USAdrop and ShipGoods are live; bank, ad accounts and other bills are typed in. All in EUR. The details (per store, Whop payouts, daily flow) are folded away below."
     >
       {error && <Notice tone="error">Could not load the cashflow: {error}.</Notice>}
       {saveError && <Notice tone="error">{saveError}</Notice>}
@@ -325,7 +339,7 @@ export default function CashflowPage() {
         {!!data.unread_stores?.length && <Notice tone="warning">No sales read for: {data.unread_stores.join(", ")}. Their money in is missing here.</Notice>}
         {(backupRates || data.backup_rates) && <Notice tone="warning">{BACKUP_RATES_TEXT}</Notice>}
         {bankStale && <Notice tone="warning">{bankStale}</Notice>}
-        <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} extraMissing={udMissing ? [`USAdrop orders of ${udMissing}`] : []} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
+        <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={sgRow ? [...dueRows, sgRow] : dueRows} extraMissing={udMissing ? [`USAdrop orders of ${udMissing}`] : []} notCounted={typedNotCounted(Object.keys(manual), sgRow)} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
         {/* Paid USAdrop? Drop the invoice here: its orders count as paid, leave "Open invoices" and get their exact COGS
             (the same upload as COGS Invoices; both pages update by themselves). */}
         <div className="mb-4"><UsadropInvoiceUpload /></div>

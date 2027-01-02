@@ -1,14 +1,15 @@
 "use client"
 // Cashflow & Balance in coach Kevin's sheet layout (14 Dec 2026: "simplify it, see the photo"):
 // Liquid funds + Non-liquid funds = Total funds; open invoices (pay this week / delayed); TOTAL BALANCE = funds − due.
-// Live numbers come from Shopify, Whop, PayPal and USAdrop; bank, ad accounts and other bills are typed in.
+// Live numbers come from Shopify, Whop, PayPal, USAdrop and ShipGoods; bank, ad accounts and other bills are typed in.
 import { useState } from "react"
 import { Button, Panel } from "@/components/ui"
 import { AmountInput } from "@/components/cashflow/AmountInput"
 import { amountText, typedAmount } from "@/lib/typed-amount"
 
 // editKey: typed-in balance, click to change. parts: where this money sits (per store / per Whop account), shown under it.
-export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
+// missing: how an amount that isn't known is named in the "Missing:" line (without it: the label)
+export type BalRow = { label: string; eur: number | null; sub?: string; missing?: string; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
 type Manual = Record<string, { balance: number; date: string }>
 
 const eur = (n: number | null | undefined) =>
@@ -21,7 +22,7 @@ export const TYPED = {
   delayed: "Delayed invoice: ",
 } as const
 
-function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: string; manual: Manual; onSave: (k: string, v: number) => Promise<void>; onRemove: (k: string) => Promise<void>; placeholder: string }) {
+function TypedRows({ prefix, manual, notCounted = {}, onSave, onRemove, placeholder }: { prefix: string; manual: Manual; notCounted?: Record<string, string>; onSave: (k: string, v: number) => Promise<void>; onRemove: (k: string) => Promise<void>; placeholder: string }) {
   const rows = Object.entries(manual).filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => a.localeCompare(b))
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
@@ -32,7 +33,7 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
       {rows.map(([k, r]) => {
         const age = Math.round((Date.now() - Date.parse(r.date + "T12:00:00")) / 86400000)
         return (
-          <Line key={k} label={k.slice(prefix.length)} sub={`typed in ${age === 0 ? "today" : `${age}d ago`}`} subWarn={age > 7}
+          <Line key={k} label={k.slice(prefix.length)} sub={`typed in ${age === 0 ? "today" : `${age}d ago`}${notCounted[k] ? ` · ${notCounted[k]}` : ""}`} subWarn={age > 7 || !!notCounted[k]}
             value={edit === k ? (
               <AmountInput start={amountText(r.balance)} className="text-[12px] w-24 text-right" onSave={(n) => onSave(k, n)} onClose={() => setEdit(null)} />
             ) : (
@@ -95,13 +96,14 @@ function Block({ title, total, children, color }: { title: string; total: number
   )
 }
 
-const sumTyped = (manual: Manual, prefix: string) => Object.entries(manual).filter(([k]) => k.startsWith(prefix)).reduce((a, [, v]) => a + v.balance, 0)
+const sumTyped = (manual: Manual, prefix: string, skip: Record<string, string> = {}) => Object.entries(manual).filter(([k]) => k.startsWith(prefix) && !skip[k]).reduce((a, [, v]) => a + v.balance, 0)
 
-export function SimpleBalance({ liquid, nonLiquid, autoDue, extraMissing = [], manual, onSave, onRemove }: {
+export function SimpleBalance({ liquid, nonLiquid, autoDue, extraMissing = [], notCounted = {}, manual, onSave, onRemove }: {
   liquid: BalRow[]
   nonLiquid: BalRow[]
   autoDue: BalRow[]
   extraMissing?: string[] // parts of a line that couldn't be read
+  notCounted?: Record<string, string> // typed bills that are already in an automatic line, with why: shown, not added up
   manual: Manual
   onSave: (k: string, v: number) => Promise<void>
   onRemove: (k: string) => Promise<void>
@@ -109,11 +111,11 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, extraMissing = [], m
   const liquidTotal = liquid.reduce((a, r) => a + (r.eur || 0), 0) + sumTyped(manual, TYPED.bank) + sumTyped(manual, TYPED.ad)
   const nonLiquidTotal = nonLiquid.reduce((a, r) => a + (r.eur || 0), 0)
   const funds = liquidTotal + nonLiquidTotal
-  const dueWeek = autoDue.reduce((a, r) => a + (r.eur || 0), 0) + sumTyped(manual, TYPED.due)
-  const dueDelayed = sumTyped(manual, TYPED.delayed)
+  const dueWeek = autoDue.reduce((a, r) => a + (r.eur || 0), 0) + sumTyped(manual, TYPED.due, notCounted)
+  const dueDelayed = sumTyped(manual, TYPED.delayed, notCounted)
   const balance = funds - dueWeek - dueDelayed
   const missing = [
-    ...[...liquid, ...nonLiquid, ...autoDue].filter((r) => r.eur == null).map((r) => r.label), // bills too (audit, 22 Dec 2026)
+    ...[...liquid, ...nonLiquid, ...autoDue].filter((r) => r.eur == null).map((r) => r.missing || r.label), // bills too (audit, 22 Dec 2026)
     ...extraMissing,
     ...(Object.keys(manual).some((k) => k.startsWith(TYPED.bank)) ? [] : ["bank"]),
   ]
@@ -161,10 +163,10 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, extraMissing = [], m
         </Block>
         <Block title="Open invoices: pay this week" total={dueWeek} color="var(--orange)">
           {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
-          <TypedRows prefix={TYPED.due} manual={manual} onSave={onSave} onRemove={rm} placeholder="Supplier or bill, e.g. Shipgoods" />
+          <TypedRows prefix={TYPED.due} manual={manual} notCounted={notCounted} onSave={onSave} onRemove={rm} placeholder="Supplier or bill, e.g. agency" />
         </Block>
         <Block title="Open invoices: delayed" total={dueDelayed} color="var(--orange)">
-          <TypedRows prefix={TYPED.delayed} manual={manual} onSave={onSave} onRemove={rm} placeholder="Bill we pay later" />
+          <TypedRows prefix={TYPED.delayed} manual={manual} notCounted={notCounted} onSave={onSave} onRemove={rm} placeholder="Bill we pay later" />
         </Block>
       </div>
     </div>

@@ -75,7 +75,8 @@ test("Refund Report says it when the amounts are on backup rates, and a reload k
 
 const CASH = {
   totals: { balance_known: 1000 }, stores: [], days: [], payouts: [], processors: [], notes: [], unread_stores: [], backup_rates: false, excluded_orders: { count: 0, eur: 0 },
-  whop_eur: null, whop_accounts: [], whop_uncovered: [], whop_balance: null, whop_error: null, paypal: null,
+  whop_eur: { available: 0, pending: 0, reserve: 0, total: 0 }, whop_accounts: [], whop_uncovered: [], whop_balance: null, whop_error: null,
+  paypal: { eur: { available: 0, withheld: 0, total: 0 } },
 }
 const cashflow = ({ cash = {}, sg, typed = [], usd = 125 } = {}) => {
   answer = (u) => ({
@@ -103,4 +104,66 @@ test("Cashflow on backup rates: said in one line and not kept for the next time"
   ecb = { USD: 1.25, GBP: 0.8, AUD: 1.6 }
   await reload(); await page.settle()
   assert.deepEqual(notices(page).filter((n) => BACKUP.test(n)), [])
+})
+
+const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString()
+const check = (balance, h = 0.5) => ({ at: hoursAgo(h), paid: { balance } })
+const balance = async (o) => {
+  cashflow(o)
+  const { SimpleBalance } = await load("src/components/cashflow/SimpleBalance.tsx")
+  const page = await show("src/app/cashflow/page.tsx")
+  const props = page.find((_p, t) => t === SimpleBalance)
+  const view = open(SimpleBalance, props)
+  const due = view.find((p) => p.title === "Open invoices: pay this week")
+  return { page, props, row: props.autoDue.find((r) => r.label.startsWith("ShipGoods")), due: due.total, delayed: view.find((p) => p.title === "Open invoices: delayed").total, missing: view.find((p) => p.title === "Total balance").sub }
+}
+
+test("Cashflow: what we owe ShipGoods counts by itself, in euros at the same rate as USAdrop", async () => {
+  const { row, due, missing } = await balance({ sg: check(-1441.63) })
+  assert.equal(row.label, "ShipGoods: balance we owe")
+  assert.equal(Math.round(row.eur * 100), 115330) // 1441.63 / 1.25
+  assert.match(row.sub, /^\$1,441\.63 · read \d+ \w+ \d\d:\d\d$/)
+  assert.equal(row.live, true)
+  assert.equal(Math.round(due * 100), 125330) // + USAdrop $125 = €100
+  assert.equal(missing, "Liquid + non-liquid − open invoices")
+})
+
+test("Cashflow: money of ours at ShipGoods is not a debt", async () => {
+  const { row, due } = await balance({ sg: check(210.5) })
+  assert.equal(row.eur, 0)
+  assert.match(row.sub, /^nothing to pay, \$210\.50 of ours is still there · read /)
+  assert.equal(due, 100)
+})
+
+test("Cashflow: a ShipGoods bill typed in by hand stays, and never counts on top of their own balance", async () => {
+  const typed = [{ processor: "Invoice: Shipgoods", balance_eur: 900, as_of: TODAY }, { processor: "Delayed invoice: ship goods dec", balance_eur: 300, as_of: TODAY }, { processor: "Invoice: Agency", balance_eur: 50, as_of: TODAY }]
+  const known = await balance({ sg: check(-125), typed })
+  assert.deepEqual([known.due, known.delayed], [250, 0]) // USAdrop 100 + ShipGoods 100 + agency 50
+  assert.deepEqual(known.props.notCounted, { "Invoice: Shipgoods": "not counted: ShipGoods' own balance is used", "Delayed invoice: ship goods dec": "not counted: ShipGoods' own balance is used" })
+  assert.ok("Invoice: Shipgoods" in known.props.manual) // not deleted
+  const unknown = await balance({ sg: check(null), typed })
+  assert.deepEqual([unknown.due, unknown.delayed], [1050, 300]) // no balance: the typed bills count, as before
+})
+
+test("Cashflow: a ShipGoods balance that is not read or too old is named with its time, never counted as 0", async () => {
+  const none = await balance({ sg: check(null) })
+  assert.equal(none.row.eur, null)
+  assert.match(none.missing, /^Missing: ShipGoods balance \(not read at \d+ \w+ \d\d:\d\d\) \(not in the total\)$/)
+  const old = await balance({ sg: check(-1441.63, 25) })
+  assert.equal(old.row.eur, null)
+  assert.match(old.missing, /ShipGoods balance \(last read \d+ \w+ \d\d:\d\d\)/)
+  const late = await balance({ sg: check(-125, 5) }) // some runs missed: still counted, with its time, but not called live
+  assert.deepEqual([late.row.eur, late.row.live], [100, false])
+  for (const sg of [Response.json({ error: "database busy" }, { status: 500 }), null]) {
+    const gone = await balance({ sg })
+    assert.equal(gone.row.eur, null)
+    assert.match(gone.missing, /ShipGoods balance \(not read\)/)
+  }
+})
+
+test("Cashflow: a reload that can't read ShipGoods keeps the balance that is on screen", async () => {
+  const { page } = await balance({ sg: check(-125) })
+  cashflow({ sg: Response.json({ error: "database busy" }, { status: 500 }) })
+  await reload(); await page.settle()
+  assert.equal(page.find((p) => p.autoDue).autoDue[1].eur, 100)
 })

@@ -953,7 +953,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read the top line: Liquid funds + Non-liquid funds − Open invoices = Total balance. \"missing: …\" under Total balance lists balances that are not in it yet.",
       "Liquid funds: bank and ad accounts (typed in), Shopify Payments balance and Whop withdrawable (live).",
       "Non-liquid funds: PayPal (live, or the balance you typed: click the amount), Whop pending + reserve.",
-      "Open invoices: USAdrop orders not paid yet (live) plus bills you type in, this week or delayed.",
+      "Open invoices: USAdrop orders not paid yet and the balance we owe ShipGoods (both live) plus bills you type in, this week or delayed. A ShipGoods bill you typed in is not counted on top.",
       "Click \"Details: money in/out per day, per store, per processor, Whop payouts\" for the rest:",
       "Check Shopify Payments per store: Pending, On the way to bank, Paid out (30 days), Fees (30 days) and Last payout.",
       "Under Bank accounts, type the name and the amount in EUR and click Add. Click an amount to update it.",
