@@ -412,8 +412,9 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       )}
 
       {/* 6. Re-check */}
-      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · These had sales and ROAS above 2.5 over 30 days, but no spend in the last 3 days. If one is excluded in the asset group, remove the exclusion." pad={false}>
-        {s.recheck.length ? <ProductTable rows={s.recheck} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to re-check right now.</div>}
+      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · Excluded in Google Ads, but ROAS 2.5 or more over 30 days: remove the exclusion" pad={false}>
+        {s.recheck.length > 0 && <ProductTable rows={s.recheck} />}
+        {(!s.recheck.length || s.recheckNote) && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>{s.recheckNote || "Nothing to re-check right now."}</div>}
       </Panel>
 
       {/* 7. Winners */}

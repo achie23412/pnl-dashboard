@@ -796,7 +796,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Check Where you are in the SOP. The blue box is your current step. A red box at step 1 means tracking is not confirmed. Click Video ▶ to watch how a step is done.",
       "Look at Last 14 days. Each day shows budget, spend, clicks, CPC, conversions, revenue, ROAS and On target (ROAS 2.5 or more).",
       "Exclude: tick colours, or use the buttons on the row. Exclude stops the ads of that colour, in all its sizes, in Google Ads; it stays for sale. Draft takes the whole product offline in Shopify (one feed change). Both ask first. The same list is in Product Actions, so you can do it in either place.",
-      "Check Optimise first and Re-check exclusions. Remove the exclusion of a product in Re-check if it is excluded.",
+      "Check Optimise first and Re-check exclusions. Re-check only lists items that are excluded in Google Ads now, while their ROAS was 2.5 or more over 30 days: remove the exclusion. It looks in Performance Max campaigns; a standard Shopping campaign is named, check that one by hand.",
       "Winners: when the badge says Ready for a winner campaign, copy the Item IDs into the winner campaign.",
       "Brand search: when it says Ready, click Copy brand search prompt and paste it into Claude.",
     ],
@@ -815,7 +815,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "Only Exclude changes something in Google Ads, after your yes. To put an Item ID back, remove the exclusion in Google Ads (How to exclude has the steps).",
-      "What is excluded in Google Ads or offline in Shopify leaves the Exclude list by itself. An exclusion you made in Google Ads yourself is seen within 3 hours.",
+      "What is excluded in Google Ads or offline in Shopify leaves the Exclude list by itself. An exclusion you made or removed in Google Ads yourself is seen within 3 hours.",
       "The ad accounts run in EUR. The SOP's dollar amounts are converted at today's ECB rate.",
       "ROAS here is Shopify revenue ÷ Google spend, the same as the Daily Report. Today never counts as a full day.",
       "Google conversions come in late. ROAS of the last 1–2 days can still go up. So wait with a decision on the newest days.",

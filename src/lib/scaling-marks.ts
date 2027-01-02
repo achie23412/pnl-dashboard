@@ -12,6 +12,8 @@ export type Marks = {
   photos: Record<string, string> // by variant id: the photo of that colour, when it has one
   names?: Record<string, string> // by variant id: the size and colour as the store names it
   excluded: string[] | null // Item IDs without ads; null = Google didn't answer
+  unsure?: string[] // Item IDs Google's product groups can't tell it of
+  campaigns?: string[] // the Performance Max campaigns that were looked in
 }
 export const variantOf = (itemId: string): string => itemId.split("_").pop() || ""
 
@@ -22,6 +24,25 @@ export const excludeAction = (n: number): Action => ({
 })
 const EXCLUDE_RULE = "Coach Kevin, 31 Dec 2026: no sizes, only a whole colour with €40+ and no sale"
 export const NOTHING_TODAY: Action = { level: "ok", title: "Nothing to change today", detail: "No scaling step, roll-back or exclusion is due. Check again tomorrow.", rule: "SOP 4–6: check daily" }
+
+// Re-check exclusions (SOP 6) is only about what really is excluded in Google Ads (owner, 2 Jan 2027: "go fix all"): 267 sizes
+// without spend for 3 days were a to-do every day, to be looked up by hand. None excluded = no line. Not read, or not to be
+// seen from here = said, no advice. A standard Shopping campaign is named: nothing is looked up there.
+const RECHECK_RULE = "SOP 6: re-check exclusions daily"
+const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`
+function recheckOf(s: StoreScaling, m: Marks): { rows: ProductRow[]; note: string; action: Action | null } {
+  const all = s.recheck || []
+  if (!all.length) return { rows: [], note: "", action: null }
+  const notKnown = (why: string) => ({ rows: [], note: why, action: { level: "wait" as const, title: "Re-check exclusions: not known", detail: why, rule: RECHECK_RULE } })
+  const shopping = (s.campaigns || []).filter((c) => c.status === "ENABLED" && c.type === "SHOPPING").map((c) => `"${c.name}"`)
+  const byHand = shopping.length ? ` ${shopping.join(", ")} ${shopping.length === 1 ? "is a standard Shopping campaign" : "are standard Shopping campaigns"}: not looked at, so check there by hand.` : ""
+  if (!m.excluded) return notKnown(`Google Ads didn't answer just now, so it isn't known which of ${items(all.length)} without spend are excluded. The page asks again by itself.`)
+  if (!m.campaigns?.length) return notKnown(`No running Performance Max campaign with products to look in.${byHand}`)
+  const gone = new Set(m.excluded), rows = all.filter((p) => gone.has(p.itemId)), unsure = all.filter((p) => m.unsure?.includes(p.itemId)).length
+  const note = ((unsure ? `For ${items(unsure)} it can't be seen here: a campaign isn't split by Item ID.` : "") + byHand).trim()
+  if (!rows.length) return unsure ? notKnown(note) : { rows, note, action: null }
+  return { rows, note, action: { level: "do", title: `Re-check ${rows.length} excluded ${rows.length === 1 ? "item" : "items"}`, detail: `Excluded in Google Ads, but ROAS was ${TARGET_ROAS} or more over 30 days. Remove the exclusion and let ${rows.length === 1 ? "it" : "them"} run again.${note ? ` ${note}` : ""}`, rule: RECHECK_RULE } }
+}
 
 export function withMarks(s: StoreScaling, m: Marks): StoreScaling {
   const mark = (rows: ProductRow[]): ProductRow[] => rows.map((p) => {
@@ -39,8 +60,16 @@ export function withMarks(s: StoreScaling, m: Marks): StoreScaling {
   let actions = s.actions
   if (at >= 0) actions = exclude.length ? s.actions.map((a, i) => (i === at ? excludeAction(exclude.length) : a)) : s.actions.filter((_, i) => i !== at)
   if (at >= 0 && !actions.some((a) => a.level === "do" || a.level === "warn")) actions = [NOTHING_TODAY, ...actions.filter((a) => a.title !== NOTHING_TODAY.title)]
+  // Numbers saved before 2 Jan 2027 carry the old line for every item without spend
+  const re = recheckOf(s, m), busy = (list: Action[]) => list.some((a) => a.level === "do" || a.level === "warn")
+  const had = actions.length
+  actions = actions.filter((a) => a.rule !== RECHECK_RULE)
+  if (re.action) {
+    const order = { warn: 0, do: 1, wait: 2, ok: 3 }
+    actions = [...actions.filter((a) => a.title !== NOTHING_TODAY.title), re.action].sort((a, b) => order[a.level] - order[b.level])
+  } else if (actions.length < had && !busy(actions)) actions = [NOTHING_TODAY, ...actions.filter((a) => a.title !== NOTHING_TODAY.title)]
   return {
-    ...s, actions, exclude, optimise: mark(s.optimise), recheck: mark(s.recheck), winners: mark(s.winners),
+    ...s, actions, exclude, optimise: mark(s.optimise), recheck: mark(re.rows), recheckNote: re.note, winners: mark(s.winners),
     excludeOff: { excluded, offline: all.length - exclude.length - excluded },
     unmarked: [m.products ? "" : "Shopify", m.excluded ? "" : "Google Ads"].filter(Boolean),
   }

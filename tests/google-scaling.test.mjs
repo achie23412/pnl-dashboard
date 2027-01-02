@@ -141,3 +141,11 @@ test("Shopify's colours not read: nothing is advised, the page says so and tries
   assert.ok(s.actions.some((a) => a.level === "warn" && a.title === "Shopify sales not read"))
   assert.deepEqual(data.salesUnread, ["Walsh & Farley"])
 })
+
+// 2 Jan 2027: every item without spend for 3 days is kept (none cut off at 50), and the to-do line is made after looking up what
+// is excluded (scaling-marks.ts)
+test("re-check items are all kept and are no to-do by themselves", async () => {
+  const { s } = await wf(Array.from({ length: 60 }, (_, i) => { const r = spent(100 + i, 10, 1); return { ...r, segments: { ...r.segments, date: day(6) } } }), [sale(1, 14)])
+  assert.equal(s.recheck.length, 60)
+  assert.ok(!s.actions.some((a) => /Re-check/.test(a.title)))
+})

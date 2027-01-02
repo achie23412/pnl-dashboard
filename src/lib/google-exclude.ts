@@ -3,7 +3,7 @@
 // and what the page says comes from reading the campaign back. What to send is worked out in google-exclude-rules.ts.
 import { unstable_cache, revalidateTag } from "next/cache"
 import { googleAccountOf, googleAdsDirectConfigured, googleMutate, googleRows } from "./google-ads-direct"
-import { SHOPPING_QUERY, TREE_QUERY, excludePlan, isExcluded, nodesOf, type ListingNode } from "./google-exclude-rules"
+import { SHOPPING_QUERY, TREE_QUERY, excludePlan, exclusionsIn, isExcluded, nodesOf, type ListingNode, type Seen } from "./google-exclude-rules"
 
 const TAG = "google-excluded"
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -20,14 +20,14 @@ const readTree = async (customer: string): Promise<ListingNode[]> => nodesOf(awa
 // without asking, because the page loads itself every 3 minutes.
 const tree = unstable_cache(async (customer: string) => readTree(customer), ["google-listing-groups-v1"], { revalidate: 3 * 3600, tags: [TAG] })
 const failedAt = new Map<string, { until: number; error: string }>()
-/** Which of these Item IDs get no ads any more in Google Ads. Throws when Google can't be read. */
-export async function excludedOf(store: string, itemIds: string[]): Promise<string[]> {
+/** Which of these Item IDs get no ads any more in Google Ads, and where was looked. Throws when Google can't be read. */
+export async function excludedOf(store: string, itemIds: string[]): Promise<Seen> {
   const f = failedAt.get(store)
   if (f && f.until > Date.now()) throw new Error(f.error)
   try {
     const nodes = await tree(await account(store))
     failedAt.delete(store)
-    return itemIds.filter((id) => isExcluded(nodes, id))
+    return exclusionsIn(nodes, itemIds)
   } catch (e) {
     failedAt.set(store, { until: Date.now() + 15 * 60_000, error: why(e) })
     throw e

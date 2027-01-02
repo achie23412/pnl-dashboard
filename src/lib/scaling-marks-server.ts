@@ -38,16 +38,18 @@ const shopMarks = unstable_cache(async (store: string, products: string, variant
 }, ["scaling-marks-v2"], { revalidate: 600, tags: ["listings"] })
 
 async function markStore(s: StoreScaling): Promise<StoreScaling> {
-  const rows = [...(s.exclude || []), ...(s.optimise || []), ...(s.recheck || []), ...(s.winners || [])]
-  if (!rows.length) return s
-  const list = (f: (p: (typeof rows)[number]) => string) => Array.from(new Set(rows.map(f))).filter((x) => /^\d+$/.test(x)).sort().join(",")
-  const say = (what: string) => (e: unknown) => { console.error(`Google Ads Scaling, ${s.store}, ${what}:`, e instanceof Error ? e.message : String(e)); return null }
   const colours = (s.exclude || []).flatMap((p) => p.items || []) // the Item IDs of the colours on the Exclude list
-  const [shop, excluded] = await Promise.all([
-    withTimeLimit(shopMarks(s.store, list((p) => p.productId), list((p) => variantOf(p.itemId))), 8000).catch(say("photos not read")),
-    colours.length ? withTimeLimit(excludedOf(s.store, colours), 8000).catch(say("exclusions not read")) : [],
-  ])
-  return withMarks(s, { products: shop?.products || null, photos: shop?.photos || {}, names: shop?.names, excluded })
+  const recheck = (s.recheck || []).map((p) => p.itemId)
+  const say = (what: string) => (e: unknown) => { console.error(`Google Ads Scaling, ${s.store}, ${what}:`, e instanceof Error ? e.message : String(e)); return null }
+  const ask = Array.from(new Set([...colours, ...recheck]))
+  const seen = ask.length ? await withTimeLimit(excludedOf(s.store, ask), 8000).catch(say("exclusions not read")) : { excluded: [], unsure: [], campaigns: [] }
+  // First what is excluded: Re-check only keeps those (2 Jan 2027), so the others need no photo
+  const off = new Set(seen?.excluded || [])
+  const rows = [...(s.exclude || []), ...(s.optimise || []), ...(s.recheck || []).filter((p) => off.has(p.itemId)), ...(s.winners || [])]
+  if (!rows.length && !recheck.length) return s
+  const list = (f: (p: (typeof rows)[number]) => string) => Array.from(new Set(rows.map(f))).filter((x) => /^\d+$/.test(x)).sort().join(",")
+  const shop = rows.length ? await withTimeLimit(shopMarks(s.store, list((p) => p.productId), list((p) => variantOf(p.itemId))), 8000).catch(say("photos not read")) : { products: {}, photos: {}, names: {} }
+  return withMarks(s, { products: shop?.products || null, photos: shop?.photos || {}, names: shop?.names, excluded: seen?.excluded || null, unsure: seen?.unsure, campaigns: seen?.campaigns })
 }
 /** The saved or new numbers of the page with today's photos, statuses and exclusions on them. */
 export async function markScaling<T extends Pick<ScalingData, "stores">>(data: T): Promise<T> {

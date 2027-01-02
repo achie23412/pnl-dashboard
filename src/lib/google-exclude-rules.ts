@@ -69,6 +69,21 @@ export function isExcluded(nodes: ListingNode[], itemId: string): boolean {
   return groups.length > 0 && groups.every((g) => look(g, itemId).state === "excluded")
 }
 
+// Which of these Item IDs are excluded, and what can't be told from here (owner, 2 Jan 2027: "go fix all", Re-check
+// exclusions). unsure = no ads in the other asset groups, but one is split by brand, type …, where only Google can tell.
+// campaigns = where was looked. None = nothing is known: a standard Shopping campaign has no asset groups, and "not
+// excluded" would sound like it was looked at.
+export type Seen = { excluded: string[]; unsure: string[]; campaigns: string[] }
+export function exclusionsIn(nodes: ListingNode[], itemIds: string[]): Seen {
+  const groups = groupsOf(nodes)
+  const states = itemIds.map((id) => groups.map((g) => look(g, id).state))
+  return {
+    excluded: itemIds.filter((_, i) => groups.length > 0 && states[i].every((s) => s === "excluded")),
+    unsure: itemIds.filter((_, i) => states[i].includes("unknown") && !states[i].includes("included")),
+    campaigns: Array.from(new Set(nodes.map((n) => n.campaign))),
+  }
+}
+
 export type Operation = { assetGroupListingGroupFilterOperation: { remove: string } | { create: Record<string, unknown> } }
 export type Plan = { ops: Operation[]; campaigns: string[]; error?: undefined } | { error: string }
 

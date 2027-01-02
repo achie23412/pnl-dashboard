@@ -112,7 +112,8 @@ export interface StoreScaling {
   gmc: { lastSync: string | null; error: string | null; disapproved: number }
   exclude: ProductRow[]
   optimise: ProductRow[]
-  recheck: ProductRow[]
+  recheck: ProductRow[] // on the page: only what is excluded in Google Ads (scaling-marks.ts)
+  recheckNote?: string // what Re-check couldn't look at
   winners: ProductRow[]
   winnerReady: boolean
   brandReady: boolean
@@ -514,7 +515,8 @@ export async function buildScaling(): Promise<ScalingData> {
     for (const p of list) {
       const r = p.roas30 ?? 0
       if (p.spend30 >= th.excludeSpend && r >= SOP.excludeRoas && r < SOP.optimiseRoas) optimise.push(strip(p, `ROAS ${r.toFixed(2)}: between ${SOP.excludeRoas} and ${SOP.optimiseRoas}, optimise first`))
-      // spent before, nothing in the last 3 days, and back above target: maybe excluded too early
+      // spent before, nothing in the last 3 days, and back above target: maybe excluded too early. scaling-marks.ts looks up
+      // which ones really are and makes the to-do line, so all of them are kept here
       if (p.spendLast3 === 0 && p.spend30 > 0 && r >= SOP.targetRoas && p.conv30 >= 1) recheck.push(strip(p, `No spend in the last 3 days, 30-day ROAS ${r.toFixed(2)}`))
       if ((p.roas14 ?? 0) >= SOP.winnerRoas && p.conv14 >= SOP.winnerConversions) winners.push(strip(p, `ROAS ${(p.roas14 ?? 0).toFixed(2)} over 14 days, ${Math.round(p.conv14)} conversions`))
     }
@@ -528,9 +530,6 @@ export async function buildScaling(): Promise<ScalingData> {
     }
     if (exclude.length) {
       actions.push(excludeAction(exclude.length))
-    }
-    if (recheck.length) {
-      actions.push({ level: "do", title: `Re-check ${recheck.length} item(s) that may be excluded`, detail: "These had sales and are above target over 30 days but got no spend in the last 3 days. If they're on your excluded list, remove the exclusion and let them run again.", rule: "SOP 6: re-check exclusions daily" })
     }
     const winnerReady = avgSpend3 >= SOP.winnerSpendEur
     if (winnerReady && !winnerC && !notRead.length) { // campaigns not read: it may be live already
@@ -552,7 +551,7 @@ export async function buildScaling(): Promise<ScalingData> {
       store, today, url: urls[si], stage, stageStep, actions, main, campaigns, days, budgetHistory,
       avgSpend3: round2(avgSpend3), avgSpend7: round2(avgSpend7), cpc3,
       tracking: { googleConv, shopifyOrders, convOverClicks }, gmc: gmcInfo,
-      exclude, optimise: optimise.slice(0, 50), recheck: recheck.slice(0, 50), winners: winners.slice(0, 50), winnerReady, brandReady,
+      exclude, optimise: optimise.slice(0, 50), recheck, winners: winners.slice(0, 50), winnerReady, brandReady,
     }
   })
 

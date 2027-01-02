@@ -220,6 +220,74 @@ test("the page's answer has photos and leaves out what is off, also on the numbe
   assert.equal(seen.length, 10) // 5 products and 5 sizes, each once
 })
 
+// ---- Re-check exclusions: only what really is excluded (owner, 2 Jan 2027: "go fix all"). 267 sizes without spend for 3 days
+// were a to-do every day, to be looked up by hand ----
+const RE = /^Re-check/
+const again = (n) => ({ itemId: ID(n), productId: `9${n}`, title: `Coat ${n}`, roas30: 4, conv30: 1 })
+const pmax = { name: "PMax", type: "PERFORMANCE_MAX", status: "ENABLED" }, standard = { name: "Shopping UK", type: "SHOPPING", status: "ENABLED" }
+const keep = { level: "wait", title: "Keep budget", detail: "", rule: "SOP 4" }
+const look = (over, seen) => withMarks(store({ exclude: [], winners: [], campaigns: [pmax], recheck: [again(1), again(2), again(3)], actions: [keep, NOTHING_TODAY], ...over }), { products: { ...live(1), ...live(2) }, photos: {}, excluded: [], unsure: [], campaigns: ["PMax"], ...seen })
+
+test("re-check: only the excluded items are listed and counted; none excluded = no line", () => {
+  const two = look({}, { excluded: [ID(1), ID(2)] })
+  assert.deepEqual([two.recheck.map((p) => p.itemId), two.recheck[0].image, two.actions.map((a) => [a.level, a.title])], [[ID(1), ID(2)], "p1.jpg", [["do", "Re-check 2 excluded items"], ["wait", "Keep budget"]]])
+  assert.equal(look({}, { excluded: [ID(3)] }).actions[0].title, "Re-check 1 excluded item")
+  const none = look({}, {})
+  assert.deepEqual([none.recheck, none.recheckNote, none.actions], [[], "", [keep, NOTHING_TODAY]])
+  const nothing = look({ recheck: [] }, { excluded: null, campaigns: undefined })
+  assert.deepEqual([nothing.recheckNote, nothing.actions], ["", [keep, NOTHING_TODAY]])
+})
+
+test("re-check: Google not read, no Performance Max or a campaign split by brand is 'not known', never fine and never advice", () => {
+  for (const [over, seen, why] of [
+    [{}, { excluded: null, campaigns: undefined }, /^Google Ads didn't answer just now, so it isn't known which of 3 items/],
+    [{ campaigns: [standard] }, { campaigns: [] }, /^No running Performance Max campaign.* "Shopping UK" is a standard Shopping campaign: not looked at/],
+    [{}, { unsure: [ID(1)] }, /^For 1 item it can't be seen here/],
+  ]) {
+    const s = look(over, seen)
+    assert.deepEqual([s.recheck, s.actions.map((a) => [a.level, a.title])], [[], [["wait", "Keep budget"], ["wait", "Re-check exclusions: not known"]]]) // and not "Nothing to change today"
+    assert.match(s.recheckNote, why)
+    assert.equal(s.actions[1].detail, s.recheckNote)
+  }
+})
+
+test("re-check: a standard Shopping campaign next to Performance Max is named, not called fine", () => {
+  const s = look({ campaigns: [pmax, standard, { ...standard, name: "Old", status: "PAUSED" }] }, {})
+  assert.equal(s.recheckNote, '"Shopping UK" is a standard Shopping campaign: not looked at, so check there by hand.')
+  assert.ok(!s.actions.some((a) => RE.test(a.title)))
+  assert.match(look({ campaigns: [pmax, standard] }, { excluded: [ID(1)] }).actions[0].detail, /let it run again\. "Shopping UK" is a standard/)
+})
+
+test("re-check: numbers saved before 2 Jan 2027 lose their old line", () => {
+  const old = { level: "do", title: "Re-check 112 item(s) that may be excluded", detail: "", rule: "SOP 6: re-check exclusions daily" }
+  assert.deepEqual(look({ actions: [old, keep] }, {}).actions, [NOTHING_TODAY, keep])
+  assert.deepEqual(look({ actions: [old, keep] }, { excluded: [ID(1)] }).actions.map((a) => a.title), ["Re-check 1 excluded item", "Keep budget"])
+})
+
+test("what the product groups say: in every asset group, and what only Google can tell", () => {
+  const main = [node(1, "SUBDIVISION"), node(2, "UNIT_INCLUDED", 1), node(3, "UNIT_EXCLUDED", 1, ID(1).toLowerCase()), node(4, "UNIT_EXCLUDED", 1, ID(2))]
+  const second = [node(5, "SUBDIVISION", null, null, "88"), node(6, "UNIT_INCLUDED", 5, null, "88"), node(7, "UNIT_EXCLUDED", 5, ID(1), "88")]
+  assert.deepEqual(rules.exclusionsIn([...main, ...second], [ID(1), ID(2), ID(3)]), { excluded: [ID(1)], unsure: [], campaigns: ["PMax 77", "PMax 88"] })
+  const brand = [node(8, "SUBDIVISION", null, null, "99"), node(9, "UNIT_INCLUDED", 8, null, "99"), node(10, "UNIT_INCLUDED", 8, null, "99")]
+  assert.deepEqual(rules.exclusionsIn([...main, ...brand], [ID(1), ID(3)]), { excluded: [], unsure: [ID(1)], campaigns: ["PMax 77", "PMax 99"] })
+  assert.deepEqual(rules.exclusionsIn([], [ID(1)]), { excluded: [], unsure: [], campaigns: [] })
+})
+
+test("the page asks Google's product groups once for three hours; photos only for what is excluded; Product Actions doesn't wait for it", async () => {
+  const g = fakeGoogle({ tree: [node(1, "SUBDIVISION"), node(2, "UNIT_INCLUDED", 1), node(3, "UNIT_EXCLUDED", 1, ID(2).toLowerCase())] })
+  const s0 = store({ exclude: [], winners: [], campaigns: [pmax], main: { name: "PMax", dayN: 20 }, recheck: [again(1), again(2), again(3)], actions: [NOTHING_TODAY] }), seen = []
+  world(g, { tables: { sync_status: [{ key: "google-scaling-last-good-v2", ran_at: new Date().toISOString(), ok: true, result: { today: "2027-01-02", stores: [s0] } }] }, shop: (url, body) => { seen.push(...body.variables.ids); return json({ data: { nodes: body.variables.ids.map((id) => (id.includes("/Product/") ? { legacyResourceId: id.split("/").pop(), status: "ACTIVE", variantsCount: { count: 3 } } : { legacyResourceId: id.split("/").pop() })) } }) } })
+  const { GET } = await load("app/api/google-scaling/route.ts")
+  const open = async (q = "") => (await GET(new Request(`https://dash.test/api/google-scaling${q}`))).json()
+  assert.deepEqual(await open("?list=exclude"), { items: [], errors: [] })
+  assert.deepEqual(g.asked, [])
+  for (let i = 0; i < 2; i++) {
+    const s = (await open()).stores[0]
+    assert.deepEqual([s.recheck.map((p) => [p.itemId, p.status]), s.actions.map((a) => a.title)], [[[ID(2), "active"]], ["Re-check 1 excluded item"]])
+  }
+  assert.deepEqual([g.asked, seen.length], [["read"], 2])
+})
+
 test("the button's request: owner only, a Google store, real Item IDs, at most 200", async () => {
   const g = fakeGoogle({ tree: [node(1, "UNIT_INCLUDED")] })
   world(g)

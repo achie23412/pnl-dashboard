@@ -23,7 +23,9 @@ export async function GET(req: NextRequest) {
   if (new URL(req.url).searchParams.get("list") === "exclude") {
     const { data: last, error } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
     if (error) return NextResponse.json({ items: [], errors: [error.message] })
-    return NextResponse.json(excludeList(last?.result ? await markScaling(last.result as ScalingData) : null, last?.ran_at || null))
+    const saved = last?.result as ScalingData | undefined
+    // Without Re-check: this list never waits for Google when there is no colour to exclude
+    return NextResponse.json(excludeList(saved ? await markScaling({ ...saved, stores: (saved.stores || []).map((s) => ({ ...s, recheck: [] })) }) : null, last?.ran_at || null))
   }
   // Built at most every 3 hours (owner, 18 Dec 2026: fewer Google Ads reads so the daily limit lasts the whole day, about
   // 20 reads a build); in between the saved copy comes back, also for ?fresh=1 (the hourly job, the page's background ask)
