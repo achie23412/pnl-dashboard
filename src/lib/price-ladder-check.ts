@@ -8,8 +8,12 @@
 //   step before = the full days from the step before it started until this step started; for the
 //                 first step of a ladder (no earlier change logged) the same number of days just
 //                 before this step started (the old price)
+// A drop only counts when the step before had at least LADDER_MIN_ORDERS orders: fewer = "ready", like 0 against 0.
 // Orders per day come from the store's saved Shopify orders (units sold), the same as the product catalog counts.
 export const LADDER_MIN_DAYS = 7
+// Under 3 orders on the step before, a drop says nothing (1 order a week going to 0 is chance): not held for it. 3 was
+// proposed by Claude and approved by the owner on 2 Jan 2027 ("go fix all"); it is not coach Kevin's number.
+export const LADDER_MIN_ORDERS = 3
 
 export type LadderCheck = {
   status: "ready" | "wait"
@@ -87,6 +91,9 @@ export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Unit
   const txt = `${a}/day on this step (${days} days) vs ${b}/day on the step before (${prevDays} days)`
   if (change >= 0) return { ...out, change_pct: change, status: "ready", reason: `Orders went up ${change}%: ${txt}. Ready for the next step.` }
   if (-change < maxDrop) return { ...out, change_pct: change, status: "ready", reason: `Orders dropped ${-change}% (less than ${maxDrop}%): ${txt}. Ready for the next step.` }
+  // change_pct stays empty: no percentage, and never "orders dropped", on so few. A renamed product with 0 on this step waits
+  // as before: its orders can be under the new name
+  if (before < LADDER_MIN_ORDERS && !(ladder.renamed && a === 0)) return { ...out, status: "ready", reason: `Only ${before} order${before === 1 ? "" : "s"} on the step before: too few to compare (${LADDER_MIN_ORDERS} or more needed). ${txt[0].toUpperCase()}${txt.slice(1)}` }
   return { ...out, change_pct: change, status: "wait", reason: `Orders dropped ${-change}% (${maxDrop}% or more): ${txt}. Hold this price.` }
 }
 

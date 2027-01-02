@@ -254,7 +254,7 @@ export default function PriceLadderPage() {
     <PageShell
       title="Price Ladder"
       breadcrumb="Front End → Price Ladder"
-      description="Raise a price in small steps, not one big jump. After 7 full days on a price the orders are checked each morning (coach Kevin: wait, not too fast). Orders held (drop under 15%, or up) → the next step goes to Shopify by itself in the 07:45 run, first in the day and within the 15% feed target. Bigger drop → it stays. Pause a ladder to stop it."
+      description="Raise a price in small steps, not one big jump. After 7 full days on a price the orders are checked each morning (coach Kevin: wait, not too fast). Orders held (drop under 15%, or up), or fewer than 3 orders on the step before (too few to compare) → the next step goes to Shopify by itself in the 07:45 run, first in the day and within the 15% feed target. Bigger drop → it stays. Pause a ladder to stop it."
       stats={[
         // Numbers only (owner, 17 Dec 2026): status is filtered in the filter row, "Ready for next step" with "Show"
         { label: "Active ladders", value: summary ? String(summary.active) : "—" },
@@ -343,10 +343,10 @@ export default function PriceLadderPage() {
       {/* How it works: folded (owner, 17 Dec 2026: "to many text") */}
       {!loading && ladders.length > 0 && (
         <More className="mb-3">
-          <div>Steps go to Shopify by themselves, but only after 7 days on a price and only if orders held. Pause or Cancel a ladder to stop it. Lumé&apos;s steps never go by themselves: they change the US dollar price only, not the 6 country prices.</div>
+          <div>Steps go to Shopify by themselves, but only after 7 days on a price and not when orders dropped 15% or more. Pause or Cancel a ladder to stop it. Lumé&apos;s steps never go by themselves: they change the US dollar price only, not the 6 country prices.</div>
           <div>1. Create a ladder: start price → target price.</div>
           <div>2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency).</div>
-          <div>3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price.</div>
+          <div>3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price. Fewer than 3 orders on the step before = too few to compare, so the next step goes.</div>
           <div>4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at moves with the price (same % off, max 70% off).</div>
         </More>
       )}
