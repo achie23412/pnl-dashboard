@@ -73,6 +73,8 @@ async function run(req: NextRequest) {
     // product ever put live too (page loads check drafts and the last 7 days only)
     "/api/listing-workflow?sync=1",
     "/api/opportunities/to-importer",
+    // The To-do list's page check: it saves its finished list, so the first open of the day shows one at once (owner, 2 Jan 2027)
+    "/api/todos/issues",
   ]
   const label = (u: string) => u.replace(/^\/api\/order-cogs\?from=([\d-]+)&to=([\d-]+)&by=day$/, "/api/order-cogs $1 to $2").replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")
   const results = await Promise.all(urls.map(async (u) => {

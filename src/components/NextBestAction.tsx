@@ -7,7 +7,7 @@ import { calendarAction } from "@/lib/todo-actions"
 import { refreshCalendarDaily, savedCalendarEvents } from "@/lib/use-calendar-events"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { useLiveReload } from "@/lib/live"
-import { issuesUrl, ownTodoList, sendTodoCounts, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, TODO_RELOAD_MS, type TodoPages } from "@/lib/todo-pages"
+import { issuesUrl, ownTodoList, savedIssues, sendTodoCounts, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, TODO_RELOAD_MS, type TodoPages } from "@/lib/todo-pages"
 import { Button } from "@/components/ui"
 
 type Snapshot = { today: string; auto: MustDo[]; doneKeys: string[]; issues: MustDo[] }
@@ -32,17 +32,21 @@ export function NextBestAction() {
   const issuesNow = useRef<MustDo[]>([]) // the page issues in the list shown (kept when a read of them fails)
   const issuesKnown = useRef(false) // issuesNow came from a read or the saved list (else the menu isn't sent a count)
 
+  const saved = useRef<Promise<void> | null>(null) // no list of today in this browser: the last finished one from the database
   const load = useCallback(async () => {
     const started = (lastLoad.current = Date.now())
     // The calendar's saved events are read again once a day (they were only refreshed by the To-do and Calendar pages)
     const [t] = await Promise.all([
       fetch("/api/todos", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       refreshCalendarDaily(amsterdamDay()).catch(() => {}),
+      saved.current,
     ])
     if (!t?.today || !alive.current || lastTick.current > started) return
     const done = new Set<string>(t.doneKeys || [])
     setToday(t.today)
-    setItems(merge(t.today, t.auto || [], issuesNow.current, done))
+    const first = merge(t.today, t.auto || [], issuesNow.current, done)
+    setItems(first)
+    if (issuesKnown.current) sendTodoCounts({ today: t.today, counts: todoPageCounts(first) }) // the menu says what Home shows
     const i = await fetch(issuesUrl(issuesRead.current), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     if (!alive.current || lastTick.current > started) return
     if (i) {
@@ -65,6 +69,12 @@ export function NextBestAction() {
       issuesKnown.current = true
       setToday(c.today)
       setItems(merge(c.today, c.auto, c.issues, new Set(c.doneKeys)))
+    } else {
+      saved.current = savedIssues().then((d) => {
+        if (!d || issuesKnown.current) return
+        issuesNow.current = d.auto
+        issuesKnown.current = true
+      })
     }
     load()
     const release = ownTodoList()

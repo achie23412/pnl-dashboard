@@ -104,6 +104,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The list is made fresh every day (Amsterdam time). Most must-dos are for today only: if the problem is still there tomorrow, it comes back.",
       "The same problem in several stores is one row, with the stores behind it (for example W&F · C&C · S&A). Home and the menu count these rows too.",
       "\"Checking the other pages…\": the must-dos from refunds, disputes, suppliers, orders, stock and inbox load a little later.",
+      "\"List of 14:05, updating…\": the last finished list of those must-dos, until the new one is in.",
       "\"Could not check (did not load): …\" means some pages didn't answer. Those must-dos are missing, not done.",
       "A task with a later date shows \"Due …\" in blue and also appears on the Calendar. Red \"Overdue\" means its date has passed.",
       "\"Not saved\" means the tick or delete didn't go through (for example, the coach login can only view). The row comes back.",
@@ -1003,7 +1004,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "What we pay the supplier per product (COGS) against the sale price. Google stores use the USAdrop price, Lumé the ShipGoods average. Goal: COGS is 28–32% of the sale price. Open it to see which products cost too much and whether they are being fixed.",
     steps: [
       "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). To see only COGS% on target, set Show in the filter row; the Alerts filter shows the other groups.",
-      "Read the box \"… products with COGS above 32%\": one line per product with its COGS%, its store and what happens to it. Hover a line for the variants and prices. Nothing to do by hand: Product Actions raises each price to 28–32% COGS in steps (Kevin), and USAdrop is asked for a lower price in the daily PRICES list. Prices with COGS under 28% are lowered there too.",
+      "Read the box \"… products above 32% COGS that nothing is fixing\": that number is also in the menu and on the to-do list. Under it every product above 32%, the ones nothing is fixing first: its COGS%, its store and what happens to it. Hover a line for the variants and prices. Product Actions raises prices to 28–32% COGS in steps (Kevin) and lowers the ones under 28%. Nothing is fixing it? Start a ladder on Price Ladder (New ladder).",
       "The end of a line says where the fix is: \"Ladder: now …, next …\" or the old → the new price (\"ready now\" or the day). Click it to open that page. \"No raise at today's price\" or \"no USAdrop price\" means nothing is lined up yet.",
       "Handled a product yourself? Tick its line. It is also ticked on the To-do list.",
       "Click Show at the end of a line to see that store's products with a COGS% alert in the table.",
@@ -1016,7 +1017,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         title: "The columns",
         steps: [
           "Units (30 days): units in the last 30 days, ShipGoods and USAdrop orders together. Each order counts once.",
-          "Sale price: in the store's own currency (\"live\" = today's price in the store). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
+          "Sale price: in the store's own currency (\"live\" = today's price in the store, \"not live\" = a Google product that isn't on sale now, so it has no COGS%). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
           "COGS%: green at 28–32%, orange just outside (25–28% or 32–35%), red further out.",
           "BE ROAS: the ROAS where the product makes no profit. Your ROAS must be higher.",
           "Status: OK, High (above 32%) or Low (below 28%). Action: COGS, Price (above the quote) or Discount (volume).",
@@ -1087,7 +1088,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "ShipGoods check: a bill without a parcel becomes a mistake after 30 days. Before that, or while the customer's address is asked, it stands under Not sent or not checked yet.",
-      "The quote should always be right. Above quote: ask for the difference back. Below quote: ask which one is right, the quote or the bill.",
+      "Above quote: the difference is asked back. Below quote: we paid less, nothing to do.",
       "An item counts as above or below the quote only when it differs by more than $0.50 and more than 3% per unit.",
       "Orders charged above the quote are posted in Slack by themselves (#supplier-payments, each order once). Orders charged below the quote are never posted.",
       "USAdrop amounts are real invoice numbers, never estimates. An item without a USAdrop quote or bill counts $0 and is listed as missing.",

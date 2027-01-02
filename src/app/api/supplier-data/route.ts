@@ -9,13 +9,14 @@ import {
 } from "@/lib/shipgoods"
 import { fetchQuotes, findQuote, isOverQuote, isUnderQuote, type Quote } from "@/lib/quote-sheet"
 import { selectAll } from "@/lib/opportunity-db"
-import { STORE_SHEET_TAB } from "@/lib/constants"
+import { STORE_SHEET_TAB, storeLabel } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
-import { clearUsadropPrices, loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
+import { clearUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
+import { loadRulePrices } from "@/lib/rule-prices"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/google-product-metrics"
-import { cogsHighTodos } from "@/lib/issue-todos"
+import { cogsToFix, FIXING_KEY, savedFixing } from "@/lib/cogs-open"
 import { usadropOnlyOrders, type UsadropOrderCost } from "@/lib/usadrop-cogs"
 import { orderKey } from "@/lib/usadrop-switch"
 import { NOT_A_PRODUCT } from "@/lib/qc-trigger"
@@ -87,18 +88,23 @@ export async function GET(req: Request) {
   return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } })
 }
 
-// Open lines of the "COGS above 32%" list: the sidebar number, the same as on the page. null = the ticks couldn't be read.
+// The sidebar number: the products above 32% COGS that nothing is fixing and that aren't ticked, the same as on the page
+// and the to-do list (owner, 2 Jan 2027). null = the ticks, or what is being fixed, couldn't be read.
 async function openCogsCount(products: unknown): Promise<number | null> {
-  const keys = cogsHighTodos((products || []) as Parameters<typeof cogsHighTodos>[0]).map((t) => t.key)
+  const db = getServiceClient()
+  const saved = await db.from("sync_status").select("ran_at,result").eq("key", FIXING_KEY).maybeSingle()
+  const fixing = saved.error ? null : savedFixing(saved.data)
+  if (!fixing) return null
+  const keys = cogsToFix((products || []) as Parameters<typeof cogsToFix>[0], fixing).map((t) => t.key)
   if (!keys.length) return 0
-  const { data, error } = await getServiceClient().from("todos").select("auto_key").eq("source", "auto").eq("done", true).in("auto_key", keys)
+  const { data, error } = await db.from("todos").select("auto_key").eq("source", "auto").eq("done", true).in("auto_key", keys)
   if (error) return null
   const done = new Set((data || []).map((r) => String(r.auto_key)))
   return keys.filter((k) => !done.has(k)).length
 }
 
 // A saved copy, with the ticks counted now: the menu number jumped back to the count from before the tick
-// (audit, 22 Dec 2026). Ticks not readable = the count in the copy.
+// (audit, 22 Dec 2026). Not readable = the count in the copy.
 async function fromCopy(body: Record<string, unknown>, extra: Record<string, unknown>) {
   const summary = (body.summary || {}) as Record<string, unknown>
   const open = await openCogsCount(body.products).catch(() => null)
@@ -146,8 +152,9 @@ async function build() {
       selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle", undefined, "id").catch(() => []),
       fetchLatestEurRates(),
       // Google stores (owner rule): COGS is ONLY the USAdrop price, never an estimate or the old ShipGoods bill;
-      // COGS% is worked out against today's live price, the same basis Product Actions uses.
-      loadUsadropPrices().catch((e) => ({ map: new Map<string, number>(), error: e instanceof Error ? e.message : String(e) })),
+      // COGS% is worked out against today's live price, the same basis Product Actions uses. Also the same cost: USAdrop's
+      // quote goes over a billed price (owner, 2 Jan 2027: the two pages showed another COGS% for one product)
+      loadRulePrices().catch((e) => ({ rows: [], error: e instanceof Error ? e.message : String(e) })),
       liveCompareAt(GOOGLE_STORES).catch(() => new Map()),
       // The Google stores' orders since each one switched to USAdrop (the same source as Price Deductions)
       usadropOnlyOrders(fmt(thirtyAgo), fmt(now)).catch((e) => ({ orders: [] as UsadropOrderCost[], errors: [e instanceof Error ? e.message : String(e)], failed: GOOGLE_STORES })),
@@ -269,8 +276,10 @@ async function build() {
 
     addUsadropOrders(productMap, usadrop.orders, (t) => NOT_A_PRODUCT.test(t))
     // Live price by name, else by Shopify id (a product renamed since it was shipped)
-    const liveById = new Map<string, number>()
-    ;(live as Awaited<ReturnType<typeof liveCompareAt>>).forEach((m, store) => m.forEach((l) => { if (l.id) liveById.set(`${store}|${l.id}`, l.price) }))
+    type Live = { price: number; id?: string }
+    const liveById = new Map<string, Live>()
+    ;(live as Map<string, Map<string, Live>>).forEach((m, store) => m.forEach((l) => { if (l.id) liveById.set(`${store}|${l.id}`, l) }))
+    const udMap = new Map(udPrices.error ? [] : udPrices.rows.map((r) => [`${r.store}|${r.product_id}`, r.price_usd] as [string, number]))
 
     // Build supplier cost analysis with alerts
     const readProducts = Array.from(productMap.values()).map((p) => {
@@ -299,12 +308,15 @@ async function build() {
       const salePrice = p.sold_qty > 0 ? p.total_sold / p.sold_qty : 0 // shop currency; 0 = not known (sold through USAdrop only)
       const google = GOOGLE_STORES.includes(p.store)
       // Google: USAdrop price (null = not quoted: no COGS%, flagged) against the live price; other stores: ShipGoods
-      const cogsUnit = google ? usadropPriceOf(udPrices.map, p.store, [String(p.product_id)]) : avgCost
-      const livePrice: number | null = google ? live.get(p.store)?.get(normTitle(p.title))?.price ?? liveById.get(`${p.store}|${p.product_id}`) ?? null : null
+      const cogsUnit = google ? usadropPriceOf(udMap, p.store, [String(p.product_id)]) : avgCost
+      const hit: Live | undefined = google ? live.get(p.store)?.get(normTitle(p.title)) ?? liveById.get(`${p.store}|${p.product_id}`) : undefined
+      const livePrice = hit?.price ?? null
       const priceNow = livePrice ?? salePrice
       const salePriceUsd = toUsd(salePrice, saleCurrency)
       const priceNowUsd = toUsd(priceNow, saleCurrency)
-      const cogsPct = cogsUnit != null && cogsUnit > 0 && priceNowUsd > 0 ? (cogsUnit / priceNowUsd) * 100 : null
+      // A Google product without a live price has no COGS%: on the average of its old sales 13 products that were offline
+      // counted as too expensive (owner, 2 Jan 2027)
+      const cogsPct = cogsUnit != null && cogsUnit > 0 && priceNowUsd > 0 && (!google || livePrice != null) ? (cogsUnit / priceNowUsd) * 100 : null
       const roundedCogsPct = cogsPct !== null ? Math.round(cogsPct * 10) / 10 : null
 
       let cogsAlert: string | null = null
@@ -325,6 +337,7 @@ async function build() {
         title: p.title,
         variant_title: p.variant_title,
         store: p.store,
+        product_ids: Array.from(new Set([hit?.id, p.product_id].filter(Boolean))) as string[], // Shopify's: to find its ladder and price change
         total_qty: p.total_qty,
         total_cogs: Math.round(p.total_cogs * 100) / 100,
         cost_qty: p.cost_qty, // units with a known cost (the rest: no USAdrop price yet)
@@ -342,6 +355,7 @@ async function build() {
         sale_price_usd: Math.round(salePriceUsd * 100) / 100,
         price_now: Math.round(priceNow * 100) / 100, // shop currency: live price (Google stores) or average sold
         price_now_live: livePrice != null,
+        not_live: google && livePrice == null && !!live.get(p.store)?.size, // not on sale in the store now (only said when its live prices were read)
         price_now_usd: Math.round(priceNowUsd * 100) / 100,
         cogs_unit: cogsUnit != null ? Math.round(cogsUnit * 100) / 100 : null, // what COGS% is worked out from (USD)
         cogs_source: google ? (cogsUnit != null ? "usadrop" : udPrices.error ? "unread" : "none") : "shipgoods", // unread = the prices couldn't be read
@@ -358,7 +372,9 @@ async function build() {
 
     // Prices not read: no Google store has a right COGS%. Those stores keep their lines from the last good copy, with a
     // warning on the page (audit, 22 Dec 2026: a half-read list was saved and shown for over an hour)
-    const failed = udPrices.error ? GOOGLE_STORES : usadrop.failed
+    // The same for a store Shopify gave no live prices of: every line of it would be "not live" (owner, 2 Jan 2027)
+    const noLive = GOOGLE_STORES.filter((s) => !live.get(s)?.size && readProducts.some((p) => p.store === s))
+    const failed = udPrices.error ? GOOGLE_STORES : Array.from(new Set([...usadrop.failed, ...noLive]))
     const last = failed.length ? ((await loadLastGood()) || lastGood?.body || null) : null
     const { products: supplierProducts, unread } = keepUnreadStores(readProducts, failed, last as LastCopy<(typeof readProducts)[number]> | null, now.getTime())
     supplierProducts.sort((a, b) => b.total_qty - a.total_qty)
@@ -378,13 +394,13 @@ async function build() {
     const cogsAbove = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct > 32)
     const cogsBelow = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct < 28)
     // The sidebar number (owner, 18 Dec 2026: "it says 32 products with COGS above 32% but side bar says 37"): exactly the
-    // list on Supplier Costs, i.e. its open lines (a ticked line is left out, like on the page)
+    // number in the title on Supplier Costs (a ticked line is left out, like on the page)
     const cogsListOpen = await openCogsCount(supplierProducts)
 
     return NextResponse.json({
       invoices: invoices.sort((a, b) => b.date.localeCompare(a.date)),
       products: supplierProducts,
-      usadrop_errors: [...usadrop.errors, ...(udPrices.error ? [`USAdrop prices: ${udPrices.error}`] : [])],
+      usadrop_errors: [...usadrop.errors.map((e) => `USAdrop orders: ${e}`), ...(udPrices.error ? [`USAdrop prices: ${udPrices.error}`] : []), ...noLive.map((s) => `live prices of ${storeLabel(s)} from Shopify`)],
       usadrop_unread: unread, // store → when its shown lines were read (last good copy); null = its products may be missing
       summary: {
         total_invoices_30d: invoices.filter((inv) => inv.amount >= 0).length, // credits are not invoices; they do come off the totals

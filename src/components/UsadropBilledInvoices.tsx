@@ -10,7 +10,7 @@ import type { BilledSummary } from "@/lib/finance-guards"
 
 const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "amber" | "green" | "grey"; why: string }> = {
   over: { label: "Above quote", tone: "red", why: "USAdrop billed more than the quote for at least one item (over $0.50 per unit)." },
-  under: { label: "Below quote", tone: "amber", why: "USAdrop billed less than the quote. The quote or the bill is wrong." },
+  under: { label: "Below quote", tone: "amber", why: "USAdrop billed less than the quote. Nothing to do: we paid less." },
   ok: { label: "As quoted", tone: "green", why: "Every item billed at its USAdrop quote." },
   partial: { label: "Partly quoted", tone: "amber", why: "Some items have no USAdrop quote yet. Only quoted items are compared." },
   no_quote: { label: "No USAdrop quote", tone: "grey", why: "None of these items has a USAdrop quote yet. The billed price becomes the quote (first price is locked)." },

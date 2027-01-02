@@ -12,9 +12,10 @@ export type IssueInput = {
   refundsToCancel?: RefundToCancel[] | null // refunded in full, supplier not asked to cancel (refund-cancel.ts); null = not read
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
-    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean }[]
+    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean; product_ids?: string[] }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
+  cogsToFix?: AutoTodo[] | null // products above 32% COGS that nothing is fixing (cogs-open.ts)
   overchargePosted?: string[] | null // ShipGoods invoice ids on a "Supplier credits" message that is in Slack
   creditsSync?: { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null // last credits run (case-sources.ts)
   slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
@@ -30,9 +31,9 @@ export type IssueInput = {
   disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; evidence_sent?: boolean }[] | null
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
-  gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
-  priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
-  priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
+  gmcIssues?: { store: string; offer_id: string; product_id?: string | null; account?: boolean; title: string | null; issue_code: string; description: string | null }[] | null
+  priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null; product_ids?: string[]; current_price?: number; suggested_price?: number }[] | null
+  priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean; product_id?: string }[] | null
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
   // Supplier cases past their deadline after the one reminder (slack-cases.ts tickDeadlines, owner 20 Dec 2026)
   overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string; asked?: string }[] | null
@@ -42,8 +43,12 @@ export type IssueInput = {
   // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
   slackAsks?: { key: string; chat: string; at: string; link: string; from: string; text: string; forWho: string }[] | null
   waitingOnUs?: { kind: "case" | "issue"; id: number; reply?: string; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
+  // Live products that are not in the store's Google feed, per store (/api/gmc-health feed_gap); missing_3d = live for more than 3 days
+  feedGap?: { store: string; missing_3d: number | null; items: { id: string; title: string; days_live: number | null }[] }[] | null
+  // "<store>|<product id>" of the live products on USAdrop's To quote list (Ready for Quotation); null = not known
+  toQuote?: string[] | null
   usadrop?: {
-    sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
+    sheet: string | null; missing: { store: string; product_id?: string | null; handle: string; title: string; variant: string; qty: number }[]
     // Orders USAdrop said in Slack it cancelled (supplier-cancels.ts) that Shopify still shows as not cancelled
     orders?: { store: string; order: string; date: string; supplier_cancelled?: boolean; financial?: string | null; shopify_id?: string | null }[]
   } | null
@@ -147,8 +152,8 @@ export function cogsSupplierMessage(items: CogsHighProduct[], links: Record<stri
   ].join("\n")
 }
 
-// One issue per product with COGS above 32%.
-// Used by the Calendar to-do list and the Supplier Costs page, so both show the same issues and the same tick.
+// One issue per product with COGS above 32%: Supplier Costs' whole list. The to-do list and the numbers only take the
+// ones nothing is fixing (cogs-open.ts), with the same key, so a tick counts in both.
 // Lumé left out of the list and the to-dos (owner, 17 Dec 2026: "all for lumeglasses can be filtered out"): its COGS
 // has no fix here (no Product Actions price rule for Lumé). Its ShipGoods price-request cases (case-costs.ts) stay.
 export const COGS_LIST_SKIP = new Set(["LUMEGLASSES"])
@@ -166,17 +171,16 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
       return {
         key,
         title: `COGS ${pct}%: ${top.title.trim()}`,
-        group: "# products with COGS above 32%",
+        group: "# products above 32% COGS that nothing is fixing",
         why: `${vs.length === 1 ? "Variant" : `${vs.length} variants`}: ${list(variants, 4)}. Target is 28–32%.`,
         source: "Supplier Costs: COGS target 28–32%",
         priority: pct > 40 ? "high" : "normal",
         store: top.store,
-        // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price
-        fix: "Nothing to do by hand. Product Actions raises the price to 28-32% COGS (ends in 4.95 or 9.95) in steps of at most 10% (Kevin: small steps, wait, not too fast): you approve the first step, every next step goes by itself after 7 days if orders held. No sales: one change. 70%+ COGS: one change to 32% (Kevin). USAdrop is also asked for a lower price in the daily PRICES list in Slack. Paying more than the quote or the agreed price is posted in Slack by itself.",
-        // Owner, 18 Dec 2026: "these products get pushed to Product Actions to get the pricing fixed right?" → yes, so
-        // the to-do points there and says it's automatic
-        href: "/product-actions",
-        hrefLabel: "Product Actions",
+        // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price.
+        // The to-do is only about products without a ladder or a price change (owner, 2 Jan 2027), so it says how to start one
+        fix: "No Price Ladder and no price change in Product Actions is running for it. 1. Open Price Ladder and click New ladder. 2. Pick the product and type the price that gives 28-32% COGS. The next steps go by themselves after 7 days if orders held.",
+        href: "/price-ladder",
+        hrefLabel: "Price Ladder",
       } as AutoTodo
     })
 }
@@ -338,26 +342,11 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "Supplier Chats",
       })
     }
-    const underQuote = ours(input.supplier.invoices).filter((i) => i.quote_status === "under")
-    for (const [store, xs] of Array.from(byStore(underQuote))) {
-      out.push({
-        key: keyOf("under-quote", store, xs.map((i) => i.id)),
-        title: `Supplier charged less than the quote on ${plural(xs.length, "order")}`,
-        why: `Orders ${list(xs.map((i) => i.order_number))}. The quote or the bill is wrong.`,
-        source: "COGS Invoices: charged below quote",
-        priority: "normal",
-        store,
-        fix: "1. Open COGS Invoices. 2. Copy the message. 3. Ask the supplier which price is right.",
-        href: "/cogs-invoices",
-        hrefLabel: "COGS Invoices",
-      })
-    }
+    // Charged less than the quote: no to-do. We paid less, nothing to ask (owner, 2 Jan 2027: "go fix all")
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
-    // COGS above 32%: fixed with our own price (no supplier ask since 13 Dec 2026); products still in a price
-    // conversation on Price Deductions are left out
-    const cogsOpen = cogsHighProducts(input.supplier.products).filter((p) => !asked.has(`${p.store}|${p.title.toLowerCase()}`)).map((p) => p.key)
-    out.push(...cogsHighTodos(input.supplier.products).filter((t) => cogsOpen.includes(t.key)))
+    // COGS above 32% that nothing is fixing: the same list as the menu's number and Supplier Costs (cogs-open.ts)
+    out.push(...(input.cogsToFix || []))
     const qty = new Map<string, { store: string; title: string; qty: number }>()
     for (const p of ours(input.supplier.products)) {
       const k = `${p.store}|${p.title.trim().toLowerCase()}`
@@ -493,14 +482,24 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Google Merchant Center: products Google turned down ----
   for (const [store, xs] of Array.from(byStore(input.gmcIssues || []))) {
-    const products = Array.from(new Set(xs.map((i) => i.title || i.offer_id)))
+    // One product = one Shopify product, as GMC Health counts them (owner, 2 Jan 2027: "Fix 123 products" were the
+    // colours and sizes of 11). Google's title is "Name, Colour / Size": only the name is shown
+    const names = new Map<string, string>()
+    for (const i of xs) {
+      const id = i.product_id || i.offer_id
+      if (!names.has(id)) names.set(id, (i.title || "").replace(/ \/ [^/]*$/, "|").replace(/(,[^,]*)?\|$/, "").trim() || i.offer_id)
+    }
+    const products = Array.from(names.values())
     // Every product turned down for the same account-level reason (e.g. Helen Downey, 11 Dec 2026: all 9,340 for
     // "misrepresentation") = Google suspended the account. Fixing products one by one does nothing then.
     const codes = new Map<string, number>()
     for (const i of xs) codes.set(i.issue_code, (codes.get(i.issue_code) || 0) + 1)
     const [topCode, topN] = Array.from(codes.entries()).sort((a, b) => b[1] - a[1])[0] || ["", 0]
     const ACCOUNT = /misrepresentation|suspend|policy_violation|account/i
-    if (ACCOUNT.test(topCode) && topN >= 0.9 * xs.length && products.length >= 50) {
+    // 50 real products, or GMC Health's own mark for it: 20+ products and half of the store's feed. It was 50 colours and
+    // sizes, so 7 products with one policy problem already read as "account suspended"
+    const wide = products.length >= 50 || xs.some((i) => i.issue_code === topCode && i.account)
+    if (ACCOUNT.test(topCode) && topN >= 0.9 * xs.length && wide) {
       out.push({
         key: keyOf("gmc-account", store, [topCode]),
         title: `${store}: Google suspended the Merchant Center account (${topCode.replace(/_/g, " ")})`,
@@ -526,6 +525,25 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "1. Open GMC Health. 2. Click the product. 3. Do the fix it shows.",
       href: "/gmc-health",
       hrefLabel: "GMC Health",
+    })
+  }
+
+  // ---- Live in the store, but not in its Google feed (owner, 2 Jan 2027: "go fix all") ----
+  // Google needs up to 3 days for a new product. A store that isn't in the list, or null = not known: no to-do, never "all in Google"
+  for (const g of input.feedGap || []) {
+    const n = g.missing_3d || 0
+    if (!n) continue
+    const longest = [...g.items].sort((a, b) => (b.days_live ?? -1) - (a.days_live ?? -1)).slice(0, n)
+    out.push({
+      key: keyOf("feed-gap", g.store, longest.map((i) => i.id)),
+      title: `${n} live ${n === 1 ? "product is" : "products are"} not in Google`,
+      why: `Live for more than 3 days and not in the store's Google feed: ${list(longest.map((i) => i.title), 5)}.`,
+      source: "GMC Health: the store's Google feed",
+      priority: "high",
+      store: g.store,
+      fix: "Open Product Launch to see which products they are.",
+      href: "/product-launch",
+      hrefLabel: "Product Launch",
     })
   }
 
@@ -598,11 +616,29 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   }
 
   // ---- USAdrop: products sold without a quote (counted at $0) ----
-  for (const [store, xs] of Array.from(byStore(input.usadrop?.missing || []))) {
-    out.push({
-      key: keyOf("usadrop-quote", store, xs.map((m) => `${m.handle}|${m.variant}`)),
-      title: `Add the USAdrop price for ${plural(xs.length, "product")}`,
-      why: `Sold without a USAdrop price, so the P&L counts their cost as $0: ${list(xs.map((m) => m.title))}.`,
+  // One line per product, not per size. A live one is on USAdrop's own To quote list already, so there is nothing to type;
+  // typing is only for what USAdrop won't quote there: not on sale any more, or USAdrop said no (owner, 2 Jan 2027: "go fix all")
+  for (const [store, sizes] of Array.from(byStore(input.usadrop?.missing || []))) {
+    const products = new Map(sizes.map((m) => [m.product_id || m.handle || m.title, m.title]))
+    const waits = new Set((input.toQuote || []).filter((k) => k.startsWith(`${store}|`)).map((k) => k.slice(store.length + 1)))
+    const ids = Array.from(products.keys())
+    const waiting = ids.filter((id) => waits.has(id)), type = ids.filter((id) => !waits.has(id))
+    const names = (xs: string[]) => list(xs.map((id) => products.get(id)!))
+    if (waiting.length) out.push({
+      key: keyOf("usadrop-wait", store, waiting),
+      title: `Waiting for USAdrop's price for ${plural(waiting.length, "product")}`,
+      why: `Sold without a USAdrop price, so the P&L counts their cost as $0 until it is in: ${names(waiting)}.`,
+      source: "USAdrop quotes (Ready for Quotation)",
+      priority: "normal",
+      store,
+      fix: "Nothing to type: they are on USAdrop's list in Ready for Quotation. The price comes in by itself when USAdrop quotes the product or bills the order.",
+      href: "/quotations",
+      hrefLabel: "Ready for Quotation",
+    })
+    if (type.length) out.push({
+      key: keyOf("usadrop-quote", store, type),
+      title: `Add the USAdrop price for ${plural(type.length, "product")}`,
+      why: `Sold without a USAdrop price, so the P&L counts their cost as $0${input.toQuote ? ". Not on sale now, or USAdrop said no, so it isn't on USAdrop's list" : ""}: ${names(type)}.`,
       source: "USAdrop quotes (USAdrop dashboard)",
       priority: "normal",
       store,
