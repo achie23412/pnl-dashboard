@@ -109,8 +109,13 @@ test("no Sonnet call goes around it", () => {
   const src = new URL("../src/", import.meta.url)
   const files = readdirSync(src, { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(new URL(f, src), "utf8")])
   const sonnet = files.filter(([, code]) => /"claude-sonnet-5|model: SIZE_CHART_MODEL/.test(code))
-  assert.deepEqual(sonnet.map(([f]) => f).sort(), ["app/api/hd-rewrite/route.ts", "lib/issue-size-chart.ts", "lib/listing-workflow.ts", "lib/size-chart.ts"])
+  assert.deepEqual(sonnet.map(([f]) => f).sort(), ["lib/issue-size-chart.ts", "lib/listing-workflow.ts", "lib/size-chart.ts"])
   for (const [f, code] of sonnet) assert.match(code, /askSonnet\(/, f)
   assert.deepEqual(sonnet.filter(([f, code]) => /messages\.create\(/.test(code) && f !== "lib/listing-workflow.ts").map(([f]) => f), [])
   assert.equal(files.find(([f]) => f === "lib/listing-workflow.ts")[1].match(/messages\.create\(/g).length, 1) // the listing text itself (Opus)
+})
+
+// They could delete products and change every price at Maeve & Shelby outside the 20% limit (owner, 2 Jan 2027: "go fix all")
+test("the four old Helen Downey tools are gone", () => {
+  assert.deepEqual(readdirSync(new URL("../src/app/api/", import.meta.url)).filter((d) => d.startsWith("hd-")), [])
 })
