@@ -8,7 +8,8 @@ import {
 import { plainClaudeError } from "@/lib/claude-key"
 import { linksOf, normLink } from "@/lib/opportunity-links"
 import { addHistory, selectAll, setStatus } from "@/lib/opportunity-db"
-import { checkListing, isReady } from "@/lib/gmc-check"
+import { isReady } from "@/lib/gmc-check"
+import { listingIssues as gmcFor, googleCheck, fromShortRow, cutText, SHORT_COLUMNS, type GoogleCheck, type ShortRow } from "@/lib/listing-short"
 import { feedRoom, logFeedChange, feedRoomToday, isGoogleStore } from "@/lib/gmc-health"
 import { allPublications, publishEverywhere } from "@/lib/product-settings"
 import { fixDraftSizes } from "@/lib/apply-items"
@@ -54,12 +55,6 @@ type Job = {
   created_at: string
   updated_at: string | null
 }
-
-const gmcFor = (before: SourceProduct, after: GeneratedListing, price: number | null) =>
-  checkListing(
-    { ...after, price, images: before.images, variants: before.variants },
-    `${before.title} ${before.description} ${before.productType} ${before.tags.join(" ")}`,
-  )
 
 const amsterdamDayStart = () => {
   const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
@@ -130,7 +125,7 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
   for (const c of changed) {
     await db.from("listing_jobs").update({ ...c.patch, updated_at: now }).eq("id", c.id)
     const j = jobs.find((x) => x.id === c.id)
-    if (j) Object.assign(j, c.patch)
+    if (j) Object.assign(j, c.patch, { updated_at: now })
   }
   return { changed: changed.length, errors }
 }
@@ -161,22 +156,37 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ jobs: brief })
   }
-  // All jobs (was capped at 300), newest first. Products put live more than 7 days ago are only counted on the pages
-  // (Product Launch's live total), so they come with light columns (audit, 20 Dec 2026: every listing ever made, with its
-  // source text, photos and variants, made the answer too big for the fetch cache and slow on every live tick).
-  // ?sync=1 (the Sync button, the hourly warm cron): every job in full and every Shopify product checked, as before.
-  const all = !!req.nextUrl.searchParams.get("sync")
+  // ?id=<job id>: one listing in full, for the row that is opened (texts, every photo). Without the source's own HTML: its
+  // text is in description
+  const one = Number(req.nextUrl.searchParams.get("id"))
+  if (one) {
+    const { data: job, error } = await db.from("listing_jobs").select("*").eq("id", one).maybeSingle()
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (!job) return NextResponse.json({ error: "This listing isn't in the list any more: reload the page" }, { status: 404 })
+    return NextResponse.json({ job: noHtml(job as Job) })
+  }
+  // All jobs (was capped at 300), newest first.
+  //   The pages: short rows (lib/listing-short.ts), with the Shopify check. ?all=1 (the Sync button): also every product put
+  //     live more than 7 days ago. ?saved=1: the same rows as they were saved, without asking Shopify, so a page opens at
+  //     once; it asks for the checked ones right behind it, and nothing can be clicked before those are in (owner, 2 Jan
+  //     2027: "go fix all").
+  //   ?sync=1 (the hourly warm cron): every job in full and every Shopify product checked, as before.
+  const sp = req.nextUrl.searchParams
+  const full = !!sp.get("sync")
+  const all = full || !!sp.get("all")
+  const saved = !full && !!sp.get("saved")
   const weekAgo = new Date(Date.now() - WEEK_MS).toISOString()
   const data: Job[] = []
   try {
-    if (all) data.push(...await pagedJobs(db, JOB_COLUMNS, (q) => q))
+    if (full) data.push(...await pagedJobs(db, JOB_COLUMNS, (q) => q))
     else {
-      const [recent, old] = await Promise.all([
-        pagedJobs(db, JOB_COLUMNS, (q) => q.or(`status.neq.published,published_at.gte.${weekAgo},and(published_at.is.null,updated_at.gte.${weekAgo})`)),
-        pagedJobs(db, OLD_COLUMNS, (q) => q.eq("status", "published").or(`published_at.lt.${weekAgo},and(published_at.is.null,updated_at.lt.${weekAgo}),and(published_at.is.null,updated_at.is.null)`)),
+      const [rows, texts] = await Promise.all([
+        pagedJobs(db, SHORT_COLUMNS, (q) => q),
+        // What the Google check says needs the whole texts: only of the ones you still check and approve
+        pagedJobs(db, "id,before,after,price", (q) => q.in("status", ["working", "review", "approved", "error"])),
       ])
-      data.push(...recent, ...old.map(fromLight))
-      data.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      const google = new Map<number, GoogleCheck>(texts.map((j) => [j.id, googleCheck(j)]))
+      data.push(...rows.map((r) => ({ ...fromShortRow(r as unknown as Job & ShortRow), google: google.get(r.id) ?? null }) as unknown as Job))
     }
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
@@ -187,13 +197,13 @@ export async function GET(req: NextRequest) {
   const cutOff = Date.now() - 10 * 60_000
   for (const j of data) {
     if (j.status !== "working" || Date.parse(j.updated_at || j.created_at) > cutOff) continue
-    const patch = { status: "error", error: "Writing was cut off: click Retry" }
-    let q = db.from("listing_jobs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", j.id).eq("status", "working")
+    const patch = { status: "error", error: "Writing was cut off: click Retry", updated_at: new Date().toISOString() } // the new date: an opened row reads the listing again
+    let q = db.from("listing_jobs").update(patch).eq("id", j.id).eq("status", "working")
     q = j.updated_at ? q.eq("updated_at", j.updated_at) : q.is("updated_at", null)
     const { data: hit } = await q.select("id")
     if (hit?.length) Object.assign(j, patch)
   }
-  const sync = await syncWithShopify(db, data, all).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
+  const sync = saved ? null : await syncWithShopify(db, data, all).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
   const since = amsterdamDayStart()
   const publishedToday: Record<string, number> = {}
   for (const s of WORKFLOW_STORES) publishedToday[s] = 0
@@ -202,7 +212,9 @@ export async function GET(req: NextRequest) {
   const open = data.filter((j) => ["working", "review", "approved", "error", "in_shopify"].includes(j.status)) // in_shopify: publish waits for the quote
   let quoteErr: string | null = null
   let costErr: string | null = null
-  if (open.length) {
+  // Three reads that don't need each other, at the same time
+  const withQuotes = async () => {
+    if (!open.length) return
     try {
       const quotes = new Map((await loadQuotes()).map((q) => [q.id, q]))
       let rates: Awaited<ReturnType<typeof usdRates>> | null = null
@@ -231,7 +243,7 @@ export async function GET(req: NextRequest) {
     } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
   }
   // The day each listing should go live (planner schedule, matched on store + product link)
-  try {
+  const withDays = async () => { try {
     const sched = await loadSchedule()
     if (sched.length) {
       const nu = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
@@ -241,10 +253,10 @@ export async function GET(req: NextRequest) {
       for (const x of sched) { const u = urlOf.get(x.opp_id); if (u) when.set(`${x.store}|${nu(u)}`, x.date) }
       for (const j of data) { const d = when.get(`${j.store}|${nu(j.source_url)}`); if (d) (j as Job & { planned_live?: string }).planned_live = d }
     }
-  } catch { /* no planned day on the cards; both pages read /api/upload-schedule too and show why (audit, 22 Dec 2026) */ }
+  } catch { /* no planned day on the cards; both pages read /api/upload-schedule too and show why (audit, 22 Dec 2026) */ } }
   // The product idea behind each open listing: Product Launch ranks what to put live first with it (owner, 17 Dec 2026:
   // "rank them in what order is recommended most based on data"). Matched on the product link (+ store when it has one).
-  try {
+  const withIdeas = async () => { try {
     const nu = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
     const open = data.filter((j) => ["working", "review", "approved", "in_shopify", "error"].includes(j.status) && j.source_url)
     const urls = Array.from(new Set(open.map((j) => j.source_url)))
@@ -266,13 +278,13 @@ export async function GET(req: NextRequest) {
         ;(j as Job & { idea?: unknown }).idea = idea
       }
     }
-  } catch { /* no ranking data: Product Launch says so */ }
-  return NextResponse.json({ jobs: data.map((j) => slimJob(j, weekAgo)), publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr, cost_error: costErr })
+  } catch { /* no ranking data: Product Launch says so */ } }
+  await Promise.all([withQuotes(), withDays(), withIdeas()])
+  return NextResponse.json({ jobs: data.map((j) => noHtml(onlyCounted(j, weekAgo), true)), publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr, cost_error: costErr })
 }
 
-// The columns the pages use (not "*": gmc is worked out on the page itself). Put live more than 7 days ago: light.
+// Every column of a whole listing (not "*": gmc is worked out again on every read)
 const JOB_COLUMNS = "id,created_at,updated_at,store,source_url,status,before,after,price,error,shopify_product_id,shopify_admin_url,published_at,notes"
-const OLD_COLUMNS = "id,created_at,updated_at,store,source_url,status,price,error,shopify_product_id,shopify_admin_url,published_at,notes,title:after->>title"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function pagedJobs(db: ReturnType<typeof getServiceClient>, cols: string, filter: (q: any) => any): Promise<Job[]> {
   const out: Job[] = []
@@ -284,21 +296,21 @@ async function pagedJobs(db: ReturnType<typeof getServiceClient>, cols: string, 
   }
   return out
 }
-// A light row: only its title is shown (counts and titles), never its source text or photos
-const fromLight = (r: Job & { title?: string | null }): Job => {
-  const { title, ...j } = r
-  return { ...j, before: null, after: title ? { title, description: "", features: [], fileNames: [] } : null, gmc: null }
-}
-// The answer: the source's own HTML is never shown on a page (its text is in description), and a product put live more
-// than 7 days ago only needs its title. Of the source's variants the pages only show how many there are, so each one goes
-// out empty: with their titles, prices and options the answer was too big to be kept for an instant open (31 Dec 2026)
-function slimJob(j: Job, weekAgo: string): Job {
-  if (j.status === "published" && !recentlyLive(j, weekAgo)) return fromLight({ ...j, title: j.after?.title || j.before?.title || null })
+// Without the source's own HTML: it is never shown on a page (its text is in description). counted = in a list: of its
+// variants only how many there are
+function noHtml(j: Job, counted = false): Job {
   if (!j.before) return j
   const { bodyHtml: _html, ...before } = j.before
   void _html
-  if (Array.isArray(before.variants)) before.variants = before.variants.map(() => ({}) as SourceProduct["variants"][number])
+  if (counted && Array.isArray(before.variants)) before.variants = before.variants.map(() => ({}) as SourceProduct["variants"][number])
   return { ...j, before: before as SourceProduct }
+}
+// Put live more than 7 days ago: the pages only count it (Product Launch's live total) and show its title
+function onlyCounted(j: Job, weekAgo: string): Job {
+  if (j.status !== "published" || recentlyLive(j, weekAgo)) return j
+  const { id, created_at, updated_at, store, source_url, status, price, published_at } = j
+  const title = j.after?.title || j.before?.title
+  return { id, created_at, updated_at, store, source_url, status, price, published_at, before: null, after: title ? { title } : null } as Job
 }
 
 // POST { url, store, notes? } → runs fetch + generate + GMC check for one product
@@ -906,6 +918,8 @@ export async function PATCH(req: NextRequest) {
     switch (body.action) {
       case "save": {
         if (!j.before) throw new Error("Nothing to save yet")
+        const cut = cutText(j.after, body.after)
+        if (cut) return NextResponse.json({ error: cut }, { status: 400 }) // not written on the listing as its error
         const after: GeneratedListing = body.after
         const price = body.price === null || body.price === "" ? null : Number(body.price)
         // Editing an approved listing sends it back to review

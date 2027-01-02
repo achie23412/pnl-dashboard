@@ -15,9 +15,9 @@ import Link from "next/link"
 import { FoldLine } from "@/components/Section"
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { fillDay, PLANNER_STORES, PUBLISH_PER_DAY, type PlannerOpp } from "@/lib/upload-plan"
+import { fillDay, PLANNER_STORES, PUBLISH_PER_DAY } from "@/lib/upload-plan"
 import { useLiveReload } from "@/lib/live"
-import { hasIdeas, emptyListText } from "@/lib/idea-list"
+import { emptyListText } from "@/lib/idea-list"
 import { Button, Notice } from "@/components/ui"
 
 type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
@@ -86,12 +86,13 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
     setEmpty(null)
     setChecking(true)
     try {
-      // The list first: nothing on it = nothing is started, and one line says why
-      const text = await fetch("/api/opportunities", { cache: "no-store" }).then((r) => r.text())
-      let ideas: { opportunities?: PlannerOpp[]; error?: string } = {}
+      // Product Ideas first: nothing to pick there = nothing is started, and one line says why. Asked with one short
+      // question, not the whole list (owner, 2 Jan 2027); fresh: never an answer the browser kept
+      const text = await fetch("/api/opportunities?usable=1&fresh=1", { cache: "no-store" }).then((r) => r.text())
+      let ideas: { usable?: boolean; error?: string } = {}
       try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
-      if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
-      if (!hasIdeas(ideas.opportunities)) {
+      if (typeof ideas.usable !== "boolean") throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
+      if (!ideas.usable) {
         setEmpty(emptyListText(await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)))
         setChecking(false)
         return

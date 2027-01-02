@@ -42,17 +42,26 @@ export function PhotoZoom({ images, title, start = 0, onClose }: { images: strin
   )
 }
 
-// The small photo in a list: click to zoom; no photo = an empty square
-export function ZoomThumb({ images, title, size = "w-8 h-8" }: { images?: string[] | null; title?: string; size?: string }) {
+// The small photo in a list: click to zoom; no photo = an empty square. more = reads the product's other photos when it is
+// opened (lists carry only the first one; owner, 2 Jan 2027). Until they are in the first one shows; not
+// read = said next to the title.
+export function ZoomThumb({ images, title, size = "w-8 h-8", more }: { images?: string[] | null; title?: string; size?: string; more?: () => Promise<string[]> }) {
   const [open, setOpen] = useState(false)
+  const [all, setAll] = useState<string[] | null>(null)
+  const [failed, setFailed] = useState(false)
   const list = (images || []).filter(Boolean)
   if (!list.length) return <div className={`${size} rounded flex-shrink-0`} style={{ background: "rgba(255,255,255,0.05)" }} />
+  const show = () => {
+    setOpen(true)
+    setFailed(false)
+    if (more && !all) more().then((x) => { const got = x.filter(Boolean); if (got.length) setAll(got) }, () => setFailed(true))
+  }
   return (
     <>
-      <button onClick={() => setOpen(true)} className="flex-shrink-0 cursor-zoom-in" title={`See the photo${list.length > 1 ? `s (${list.length})` : ""} big`}>
+      <button onClick={show} className="flex-shrink-0 cursor-zoom-in" title={`See the photo${more ? "s" : list.length > 1 ? `s (${list.length})` : ""} big`}>
         <img src={list[0]} alt="" className={`${size} rounded object-cover`} />
       </button>
-      {open && <PhotoZoom images={list} title={title} onClose={() => setOpen(false)} />}
+      {open && <PhotoZoom images={all || list} title={failed ? `The other photos didn't load · ${title || ""}` : title} onClose={() => setOpen(false)} />}
     </>
   )
 }
