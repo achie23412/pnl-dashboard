@@ -87,6 +87,12 @@ export function refundsOf(copy: OrderCopy, [from, to]: [string, string], keyOf: 
   return out
 }
 
+const keyer = (shop: ShopItem[]) => {
+  const idByTitle = new Map<string, string | null>()
+  for (const s of shop) idByTitle.set(norm(s.title), idByTitle.has(norm(s.title)) ? null : s.id) // two with one name: no guess
+  return (id: string | null, title: string) => id || idByTitle.get(norm(title)) || `t:${title.trim()}`
+}
+
 export type BuildInput = {
   google: GoogleDay[]; copy: OrderCopy; shop: ShopItem[]; ranges: Ranges; perEur: number
   cogsOf: (id: string, handle: string) => number | null // USAdrop's price per item in store currency, null = not quoted
@@ -94,9 +100,7 @@ export type BuildInput = {
 }
 export function buildRows(x: BuildInput): PerfRow[] {
   const byId = new Map(x.shop.map((s) => [s.id, s]))
-  const idByTitle = new Map<string, string | null>()
-  for (const s of x.shop) idByTitle.set(norm(s.title), idByTitle.has(norm(s.title)) ? null : s.id) // two with one name: no guess
-  const keyOf = (id: string | null, title: string) => id || idByTitle.get(norm(title)) || `t:${title.trim()}`
+  const keyOf = keyer(x.shop)
   const win = windows(x.google, x.copy, x.ranges, x.perEur, (g) => g.productId, (p) => keyOf(x.copy.products[p][1] || null, x.copy.products[p][0]))
   const refunds = refundsOf(x.copy, x.ranges.p, keyOf)
   const names = new Map<string, string>()
@@ -127,6 +131,25 @@ export function buildRows(x: BuildInput): PerfRow[] {
       refunds: refunds.get(key) || 0, cogs: cogs == null ? null : r2(cogs), ber: ber == null ? null : r2(ber), ber_from: ber == null ? null : sold ? "sales" : "price", ...w,
     } as PerfRow
   }).sort((a, b) => b.p.cost - a.p.cost || b.p.sales - a.p.sales || a.title.localeCompare(b.title))
+}
+
+/** COGS of the whole store as a % of what customers paid, next to the same COGS on the shop price (owner, 2 Jan 2027: "go fix
+ *  all"). The 28-32% rule looks at the shop price, and "Buy more" and codes take 10 to 20% off it. Both come from the order
+ *  line itself: its price at that moment, and that price minus its discount. So they are always about the same items. */
+export type CogsShare = { paid: number; shop: number; orders: number; of: number } // %, orders with an item that has a USAdrop price, all orders
+export function cogsShare(x: BuildInput): CogsShare | null {
+  if (!x.copy.net) return null // discounts not read yet: full prices would look like what was paid
+  const handles = new Map(x.shop.map((s) => [s.id, s.handle])), keyOf = keyer(x.shop)
+  const cost = x.copy.products.map(([title, id]) => { const k = keyOf(id || null, title); return k.startsWith("t:") ? null : x.cogsOf(k, handles.get(k) || "") })
+  let cogs = 0, shop = 0, paid = 0, orders = 0, of = 0
+  for (const [, day, items] of x.copy.orders) {
+    if (!inRange(day, x.ranges.p) || !items.length) continue
+    of++
+    const priced = items.filter(([p]) => cost[p] != null)
+    if (priced.length) orders++
+    for (const [p, qty, price, , off] of priced) { cogs += cost[p]! * qty; shop += price * qty; paid += price * qty - (off || 0) }
+  }
+  return paid > 0 ? { paid: (cogs / paid) * 100, shop: (cogs / shop) * 100, orders, of } : null
 }
 
 export interface PerfVariant extends Record<WinKey, Win> { id: string; title: string; available: boolean | null } // null = no longer on the product

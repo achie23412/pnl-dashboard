@@ -4,7 +4,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mergeOrders, paidOnly } from "../src/lib/store-sales.ts"
 import { breakEvenRoas } from "../src/lib/constants.ts"
-import { ranges, buildRows, buildVariants, refundsOf, totals, passes, sorted, toCsv, cleanPreset, readyPresets, roas, roasTone, countryOf, COLS, COL, NO_FILTERS } from "../src/lib/performance.ts"
+import { ranges, buildRows, buildVariants, cogsShare, refundsOf, totals, passes, sorted, toCsv, cleanPreset, readyPresets, roas, roasTone, countryOf, COLS, COL, NO_FILTERS } from "../src/lib/performance.ts"
 
 const R = ranges("2026-11-22", "2026-12-21", "2026-12-22")
 const line = (title, product_id, variant_id, quantity, price, off) => ({ title, product_id, variant_id, variant_title: "M", quantity, price: String(price), ...(off ? { discount_allocations: [{ amount: String(off) }] } : {}) })
@@ -156,4 +156,29 @@ test("a saved preset is cleaned: unknown columns and texts don't get in", () => 
 test("column keys are unique; the country comes from the offer id", () => {
   assert.equal(new Set(COLS.map((c) => c.key)).size, COLS.length)
   assert.equal(countryOf("shopify_ie_15850046554438_57881529352518"), "IE"); assert.equal(countryOf("other"), "")
+})
+
+// COGS on what was paid next to COGS on the shop price (owner, 2 Jan 2027: "go fix all"). Coat = USAdrop's 15, Scarf = no price
+const share = (list, o = {}) => cogsShare({ google: [], copy: merged(list), shop: [item("5", "Coat"), item("7", "Scarf")], ranges: R, perEur: 1, cogsOf: (id) => (id === "7" ? null : 15), be, ...o })
+const round = (c) => c && { ...c, paid: r1(c.paid), shop: r1(c.shop) }, r1 = (n) => Math.round(n * 10) / 10
+
+test("COGS on paid and on the shop price: the same items, each at its own price of that moment", () => {
+  const coat = (id, day, price, qty, off) => order(id, day, [line("Coat", 5, 51, qty, price, off)])
+  const list = [coat(1, "2026-12-01", 50, 1), coat(2, "2026-12-02", 60, 2, 24), coat(3, "2026-10-01", 15, 1), coat(4, "2026-12-22", 15, 1)] // before and after the dates: not in it
+  assert.deepEqual(round(share(list)), { paid: 30.8, shop: 26.5, orders: 2, of: 2 }) // 45 ÷ 146 and 45 ÷ 170
+  assert.deepEqual(round(share([coat(1, "2026-12-01", 50, 1)])), { paid: 30, shop: 30, orders: 1, of: 1 })
+})
+
+test("an item without a USAdrop price is in neither number, and the count says on how many orders it is based", () => {
+  const list = [order(1, "2026-12-01", [line("Coat", 5, 51, 1, 50, 5), line("Scarf", 7, 71, 1, 500)]), order(2, "2026-12-02", [line("Scarf", 7, 71, 1, 25)]), order(3, "2026-12-03", [line("Gone", null, null, 1, 20)])]
+  assert.deepEqual(round(share(list)), { paid: 33.3, shop: 30, orders: 1, of: 3 })
+  // sold under its name without an id, as in the rows
+  assert.deepEqual(round(share([order(1, "2026-12-01", [line("coat", null, null, 1, 50)])])), { paid: 30, shop: 30, orders: 1, of: 1 })
+})
+
+test("COGS on paid isn't known: discounts not read, nothing priced, nothing sold", () => {
+  const sold = [order(1, "2026-12-01", [line("Coat", 5, 51, 1, 50, 5)])]
+  assert.equal(share(sold, { copy: { ...merged(sold), net: false } }), null)
+  assert.equal(share(sold, { cogsOf: () => null }), null)
+  assert.equal(share([]), null)
 })

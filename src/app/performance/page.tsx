@@ -21,7 +21,7 @@ import { LIFE_FROM } from "@/lib/product-alerts"
 import { useLiveReload } from "@/lib/live"
 import {
   COLS, COL, FILTER_COLS, NO_FILTERS, passes, readyPresets, roas, roasTone, shift, sorted, toCsv, totals,
-  type Col, type Filters, type PerfRow, type PerfVariant, type Preset, type Rule, type Tone,
+  type CogsShare, type Col, type Filters, type PerfRow, type PerfVariant, type Preset, type Rule, type Tone,
 } from "@/lib/performance"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -41,7 +41,7 @@ const STATUS: Record<string, { label: string; tone: "green" | "amber" | "grey" }
 }
 const statusOf = (s: string) => STATUS[s] || { label: s, tone: "grey" as const }
 
-type Data = { store: string; currency: string; rows: PerfRow[]; fees: { txn: number; mb: number } | null; threshold: number; errors: string[]; read_at: string }
+type Data = { store: string; currency: string; rows: PerfRow[]; cogs: CogsShare | null; fees: { txn: number; mb: number } | null; threshold: number; errors: string[]; read_at: string }
 type Outcome = { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
 type Sizes = PerfVariant[] | "loading" | { error: string }
 
@@ -211,6 +211,9 @@ export default function PerformancePage() {
         { label: "Average CPA", value: data && t.cpa != null ? money(t.cpa) : "—", sub: "Cost per item sold" },
         { label: "ROAS", value: data && t.roas != null ? t.roas.toFixed(2) : "—", sub: "Sales ÷ cost", color: data && t.roas != null ? TINT[roasTone(t.roas, t.ber)].color : undefined },
         { label: "BER", value: data && t.ber != null ? t.ber.toFixed(2) : "—", sub: t.ber_missing ? `${t.ber_missing} sold without a USAdrop price` : "Break-even ROAS" },
+        // Always the whole store: a filter on ROAS or status would make it a number about that filter
+        { label: "COGS on paid", value: !data ? "—" : data.cogs ? `${data.cogs.paid.toFixed(1)}%` : "not known", sub: data?.cogs ? `${data.cogs.shop.toFixed(1)}% of shop price · ${data.cogs.orders} order${data.cogs.orders === 1 ? "" : "s"}` : "Whole store",
+          hint: data && !data.cogs ? "No sale in these dates with a USAdrop price and the amount paid both known" : `USAdrop's price of the items sold in these dates, as a % of what customers paid for them after discounts. Under it: the same as a % of the shop price at that moment, which the 28-32% rule looks at.${data?.cogs ? ` From the ${data.cogs.orders} of ${data.cogs.of} orders with a USAdrop price.` : ""} Whole store, whatever you filter` },
       ]}
     >
       <div className="mb-4"><SlidingTabs label="Store" value={store} onChange={(s) => { setF((x) => ({ ...x, country: "all" })); setStore(s) }} tabs={STORES.map((s) => ({ value: s, label: storeLabel(s) }))} /></div>
