@@ -514,7 +514,7 @@ export default function ProfitLossPage() {
                 </div>
                 {/* Owner, 17 Dec 2026 ("to many text"): the legend opens on a click */}
                 <More label="What ! means, and how profit is worked out" className="mt-4">
-                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = revenue ÷ ad spend (refunds never come off ROAS) · ! = COGS not final: some orders have no USAdrop price yet and count $0
+                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = revenue ÷ ad spend (refunds never come off ROAS) · ! = COGS not final: some orders have no USAdrop price yet and count $0 · Team, apps, agency and other bills are not included: see Real Results.
                 </More>
               </div>
             )

@@ -242,3 +242,11 @@ test("Profit & Loss shows its own numbers while the disputes are still being rea
   await page.settle()
   assert.equal(line(page, "Lost chargebacks"), "Lost chargebacks−€30.00")
 })
+
+test("Profit & Loss, Daily Report and the guides say which bills are not in the profit", async () => {
+  const { readFileSync } = await import("node:fs")
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
+  const said = "Team, apps, agency and other bills are not included: see Real Results."
+  for (const [f, n] of [["app/profit-loss/page.tsx", 1], ["app/daily-report/page.tsx", 1], ["lib/page-guides.ts", 3]]) assert.equal(src(f).split(said).length - 1, n, f)
+  assert.doesNotMatch(src("lib/page-guides.ts"), /after every cost/)
+})

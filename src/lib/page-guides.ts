@@ -34,7 +34,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "The cards",
         steps: [
-          "Net profit: revenue − refunds − ad spend − COGS − fees.",
+          "Net profit: revenue − refunds − ad spend − COGS − fees. Team, apps, agency and other bills are not included: see Real Results.",
           "ROAS: green at or above break-even (shown under it), orange between 1x and break-even, red below 1x.",
           "Refund rate: green up to 3%, orange up to 5%, red above 5%. The target is under 5%.",
           "CVR: orders ÷ visits by real people (bots not counted). \"—\" means Shopify visits aren't in yet.",
@@ -146,7 +146,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "CVR: orders ÷ visits by real people (bots left out). \"sess.\" is the number of visits.",
           "COGS %: red above 35%, orange above 25% or when orders are still unbilled.",
           "Fees: transaction fee (% of revenue) + media buyer fee (% of ad spend, from its start date on Store Settings). The small line splits it into txn and MB.",
-          "Profit = revenue − refunds − ad spend − COGS − fees. Profit % = profit ÷ revenue.",
+          "Profit = revenue − refunds − ad spend − COGS − fees. Profit % = profit ÷ revenue. Team, apps, agency and other bills are not included: see Real Results.",
           "Ad results: CTR green from 2%, orange under 1%. CPC green at €0.50 or less, red above €1.",
         ],
       },
@@ -893,7 +893,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
 
   // ---- Finance ----
   "/profit-loss": {
-    what: "What is left of the money after every cost: cost of goods, ad spend, fees and refunds. Same columns and fees as the Ascend profit sheet, all in EUR. Open it to see if a store really makes money, not just sells.",
+    what: "What is left of the money after cost of goods, ad spend, fees and refunds. Same columns and fees as the Ascend profit sheet, all in EUR. Open it to see if a store really makes money, not just sells.",
     steps: [
       "Pick the stores with Stores. It starts on the Google stores (the profit sheet). Clear it to see every store with data.",
       "Pick the period: Today, 7d, 30d, 90d or 1Y, or pick dates in the date picker. The page starts on yesterday.",
@@ -912,7 +912,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Refunds: on the day the refund was made. \"(€… pending)\" means Shopify still shows \"Refund pending\" (for example a Whop refund). It is counted already.",
           "Cost of goods: from the supplier costs. An orange ! means some orders have no USAdrop price yet and count $0.",
           "Media buyer fee: a % of ad spend, only from the start date set in Store Settings. Transaction fee: 6% of gross revenue for Google stores, 2.9% for LUMEGLASSES.",
-          "Profit before refunds, then Profit: profit before refunds minus refunds.",
+          "Profit before refunds, then Profit: profit before refunds minus refunds. Team, apps, agency and other bills are not included: see Real Results.",
           "Lost chargebacks: only shown when a bank dispute was lost in the period. They have their own line under the big Profit number and their own columns in Year overview. Profit itself doesn't change.",
           "ROAS = gross revenue ÷ ad spend. Refunds never come off ROAS, only off profit. Profit % and COGS % are shares of gross revenue.",
         ],
