@@ -16,7 +16,7 @@ import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 import { withoutReason } from "@/lib/refund-rows"
 import { refundsToCancel } from "@/lib/refund-cancel"
 import { needsYou } from "@/lib/refund-cancel-rules"
-import { latest } from "@/lib/case-rules"
+import { isLowerPrice, latest } from "@/lib/case-rules"
 
 type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
 type InboxPage = { rows?: NonNullable<IssueInput["inbox"]>; pending?: number; errors?: string[] }
@@ -154,7 +154,8 @@ export async function GET(req: NextRequest) {
           asked: c.data?.base_at,
           // Days without a word = since their newest reply, as the overdue clock counts them (audit, 22 Dec 2026).
           // Out of stock: since the day we asked, not since the message a week earlier
-          since: latest((c.kind !== "stock" && c.data?.posted_at) || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) })), () => null),
+          since: latest((c.kind !== "stock" && c.data?.posted_at) || c.data?.base_at || c.opened_at, c.supplier_replied_at, c.data?.last_reply_at) }))
+        .filter((c) => !isLowerPrice(c)), () => null), // the same cases as "Overdue at supplier" on Supplier Chats (case-rules.ts)
     costWeekLoose: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
       const st = await loadCostWeek(s)
       return [st.current, st.previous].flatMap((x) => x?.loose || []).filter((l) => Number(l.ts) > Date.now() / 1000 - 7 * 86400).map((l) => ({ ...l, supplier: s === "usadrop" ? "USAdrop" : "ShipGoods" }))

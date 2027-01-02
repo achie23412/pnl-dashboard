@@ -78,6 +78,15 @@ const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ")
 
 type SupplierProduct = NonNullable<IssueInput["supplier"]>["products"][number]
 
+// Lumé glasses to restock: sold in the last 30 days (`sold` = the products of /api/supplier-data) and 5 or less at
+// ShipGoods. The to-do and Fulfillment Risks go by this one rule, so they show the same number (owner, 2 Jan 2027: "go fix
+// all": the page listed 665 "high risk" products of ShipGoods' whole catalogue, the to-do 32 models).
+export function lumeToRestock<P extends { name: string; stock: number }>(atRisk: P[], sold: { store: string; title: string }[]): { rows: P[]; models: number } {
+  const selling = new Set(sold.filter((p) => p.store === "LUMEGLASSES").map((p) => norm(p.title)))
+  const rows = atRisk.filter((p) => p.stock <= 5 && selling.has(norm(p.name)))
+  return { rows, models: new Set(rows.map((p) => p.name.trim())).size }
+}
+
 // Products (all their variants together) with COGS above 32% of the sale price, worst first, with the
 // supplier price (USD) that would give 30% / 32% COGS at today's sale price.
 export type CogsHighProduct = { key: string; store: string; title: string; pct: number; variants: SupplierProduct[]; cost: number | null; cost30: number | null; cost32: number | null }
@@ -418,8 +427,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     // Stock = ShipGoods' own warehouse count per variant (their product list). Only Lumé keeps stock there; the
     // Google stores are dropshipped (made per order, now by USAdrop), so their ShipGoods count means nothing
     // (owner, 11 Dec 2026: "almost out of stock, how did you get that"). Only Lumé products that sold in 30 days.
-    const selling = new Set((input.supplier?.products || []).filter((p) => p.store === "LUMEGLASSES").map((p) => norm(p.title)))
-    const oos = input.supplyChain.products_at_risk.filter((p) => p.stock <= 5 && selling.has(norm(p.name)))
+    const { rows: oos, models } = lumeToRestock(input.supplyChain.products_at_risk, input.supplier?.products || [])
     if (oos.length) {
       const byProduct = new Map<string, string[]>()
       const clean = (v: string | null | undefined) => (v || "default").replace(/\s*-\s*LOW STOCK/i, "").trim()
@@ -427,7 +435,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       const short = oos.filter((p) => p.stock < 0).length
       out.push({
         key: keyOf("stock", "LUMEGLASSES", oos.map((p) => `${p.name}|${p.variant}`)),
-        title: `Lumé: restock ${plural(byProduct.size, "glasses model")} at ShipGoods`,
+        title: `Lumé: restock ${plural(models, "glasses model")} at ShipGoods`,
         why: `ShipGoods warehouse count${short ? ` (below 0 = more orders than units in the warehouse, so those orders wait)` : ""}: ${list(Array.from(byProduct.entries()).map(([n, v]) => `${n}: ${v.join(", ")}`), 5)}.`,
         source: "Fulfillment Risks: ShipGoods warehouse stock (Lumé only)",
         priority: short ? "high" : "normal",

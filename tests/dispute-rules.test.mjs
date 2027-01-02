@@ -1,7 +1,7 @@
 // Dispute checks (audit, 22 Dec 2026). Run: npm test
 import test from "node:test"
 import assert from "node:assert/strict"
-import { couldNotCheck, disputeId, isBusyError, NOT_ACTIVE, notChecked, openOnes, openOnesFor, unreadDisputeStores, whopOpenOf } from "../src/lib/dispute-rules.ts"
+import { couldNotCheck, disputeId, isBusyError, NOT_ACTIVE, notChecked, openOnes, openOnesFor, reasonRecord, unreadDisputeStores, whopOpenOf } from "../src/lib/dispute-rules.ts"
 
 test("one id per dispute, whichever way Shopify gave it", () => {
   assert.equal(disputeId("gid://shopify/OrderDisputeSummary/5"), "gid://shopify/ShopifyPaymentsDispute/5")
@@ -57,4 +57,32 @@ test("the 'Could not check' line: the page's own list and the other pages, also 
   assert.equal(couldNotCheck(false, ["sales", "Disputes"]), "Could not check (did not load): sales, Disputes.")
   assert.equal(couldNotCheck(true, []), "Could not check the other pages right now. Try again later.")
   assert.equal(couldNotCheck(true, ["sales"]), "Could not check the other pages right now. Try again later. Could not check (did not load): sales.")
+})
+
+// The real result with a reason, instead of a guessed win chance (owner, 2 Jan 2027: "go fix all")
+const L = "LUMEGLASSES", G = ["Walsh & Farley", "Carter & Collins"]
+const closed = (status, o = {}) => ({ store: L, type: "CHARGEBACK", status, reason: "FRAUDULENT", evidence_sent_on: "2026-12-01", ...o })
+const whole = [L, ...G].map((store) => ({ store, source: "payments", error: null }))
+
+test("won X of Y: only closed chargebacks with the same reason where evidence was sent", () => {
+  const five = [closed("WON"), closed("WON"), closed("LOST"), closed("LOST"), closed("LOST")]
+  assert.deepEqual(reasonRecord("FRAUDULENT", [L], five, whole), { won: 2, of: 5 })
+  const others = [closed("WON", { evidence_sent_on: null }), closed("WON", { type: "INQUIRY" }), closed("WON", { reason: "DUPLICATE" }), closed("WON", { store: G[0] }), ...["NEEDS_RESPONSE", "UNDER_REVIEW", "ACCEPTED", "PREVENTED", "CHARGE_REFUNDED"].map((s) => closed(s))]
+  assert.deepEqual(reasonRecord("FRAUDULENT", [L], [...five, ...others], whole), { won: 2, of: 5 })
+  assert.deepEqual(reasonRecord("FRAUDULENT", [L], Array(5).fill(closed("LOST")), whole), { won: 0, of: 5 }) // never won is a result too
+})
+
+test("won X of Y: nothing under 5 results, and nothing without a reason", () => {
+  const four = [closed("WON"), closed("WON"), closed("WON"), closed("LOST")]
+  assert.equal(reasonRecord("FRAUDULENT", [L], four, whole), null)
+  assert.equal(reasonRecord("FRAUDULENT", [L], [...four, closed("WON", { evidence_sent_on: null })], whole), null)
+  assert.equal(reasonRecord(null, [L], Array(6).fill(closed("WON", { reason: null })), whole), null)
+})
+
+test("won X of Y: the stores of a group count together, and a list that wasn't read in full says nothing", () => {
+  const list = [...Array(3).fill(closed("WON", { store: G[0] })), ...Array(2).fill(closed("LOST", { store: G[1] }))]
+  const rec = (second) => reasonRecord("FRAUDULENT", G, list, [whole[1], ...(second ? [{ store: G[1], ...second }] : [])])
+  assert.deepEqual(rec({ source: "payments", error: null }), { won: 3, of: 5 })
+  assert.deepEqual(rec({ source: "payments", error: NOT_ACTIVE }), { won: 3, of: 5 }) // no Shopify Payments = nothing to read
+  for (const bad of [undefined, { source: null, error: "no Shopify token" }, { source: "payments", error: "only the first 100 disputes were read: HTTP 429" }, { source: "orders", error: null }]) assert.equal(rec(bad), null, JSON.stringify(bad))
 })

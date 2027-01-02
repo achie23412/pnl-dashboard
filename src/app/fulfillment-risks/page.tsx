@@ -1,9 +1,12 @@
 "use client"
-import { storeLabel } from "@/lib/constants"
+// Only what still goes through ShipGoods: Lumé, and a Google store while one of its old ShipGoods orders has a problem
+// (owner, 2 Jan 2027: "go fix all"). USAdrop ships the Google stores, so "0 issues, Healthy" said nothing about them, and
+// Blinky is stopped. The products are the to-do's own list (lumeToRestock), not ShipGoods' whole catalogue.
+import { STOPPED_STORES, storeLabel } from "@/lib/constants"
+import { lumeToRestock } from "@/lib/issue-todos"
 import { Fragment, useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
-import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
@@ -20,6 +23,8 @@ interface OrderRow {
   created_at: string
   updated_at: string
   age_hours: number
+  quote_pending: boolean
+  usadrop?: boolean
   trackings: { tracking_number: string; carrier: string; tracking_url: string; item_count: number }[]
 }
 
@@ -35,21 +40,15 @@ interface RiskProduct {
 }
 
 interface Summary {
-  total_orders: number
-  address_errors: number
-  waiting_process: number
-  trace_added: number
-  quote_pending: number
   balance_usd: number
-  low_stock_products: number
-  carriers: Record<string, number>
-  stores: Record<string, { total: number; issues: number; shipped: number }>
 }
 
-const RISK_BADGE: Record<string, { tone: "red" | "amber" | "green" }> = {
-  high: { tone: "red" },
-  medium: { tone: "amber" },
-  low: { tone: "green" },
+const isIssue = (o: OrderRow) => o.status === "address_error" || o.status === "waiting_process"
+// The orders on this page, per store: Lumé always, another store only while an old ShipGoods order has a problem
+function shipGoodsOrders(all: OrderRow[]): Map<string, OrderRow[]> {
+  const by = new Map<string, OrderRow[]>()
+  for (const o of all) if (!o.usadrop && !STOPPED_STORES[o.store]) by.set(o.store, [...(by.get(o.store) || []), o])
+  return new Map(Array.from(by.entries()).filter(([store, xs]) => store === "LUMEGLASSES" || xs.some(isIssue)))
 }
 
 function fmtDay(iso: string) {
@@ -109,7 +108,8 @@ export default function FulfillmentRisksPage() {
   const [expandedStore, setExpandedStore] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [riskFilter, setRiskFilter] = useState<"all" | "high" | "medium">("all")
+  const [sold, setSold] = useState<{ store: string; title: string }[] | null>(null) // null = not read (yet)
+  const [soldError, setSoldError] = useState("")
   const [cases, setCases] = useState<CaseLite[] | null>(null)
 
   const fetchData = useCallback(async (silent = false, fresh = false) => {
@@ -117,6 +117,14 @@ export default function FulfillmentRisksPage() {
       setLoading(true)
       setError("")
     }
+    // Which glasses sold in the last 30 days. Not read = said on the page, never "nothing is low"
+    fetch("/api/supplier-data").then(async (r) => {
+      const j = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`)
+      if (!Array.isArray(j?.products) || !j.products.some((p: { store: string }) => p.store === "LUMEGLASSES")) throw new Error("no Lumé products in the answer")
+      setSold(j.products)
+      setSoldError("")
+    }).catch((e) => setSoldError(e instanceof Error ? e.message : String(e)))
     try {
       const res = await fetch(fresh ? "/api/supply-chain?fresh=1" : "/api/supply-chain")
       const data = await res.json()
@@ -137,42 +145,29 @@ export default function FulfillmentRisksPage() {
   useLiveReload(() => fetchData(true))
 
   useEffect(() => { fetchData() }, [fetchData])
-  // Deep link: ?show=high|medium opens the product list with only that risk level
-  useEffect(() => {
-    const v = new URLSearchParams(window.location.search).get("show")
-    if (v === "high" || v === "medium") setRiskFilter(v)
-  }, [])
-  // one place: tiles are numbers only; the risk level is the Risk filter above the product list (owner, 17 Dec 2026)
 
-  const filtered = products.filter((p) => {
-    if (riskFilter === "all") return true
-    return p.risk === riskFilter
-  })
-
-  const highCount = products.filter((p) => p.risk === "high").length
-  const medCount = products.filter((p) => p.risk === "medium").length
-  // Stores with ShipGoods orders in the last 30 days, and how many of them had an order in the last 7 days
-  const totalStores = summary ? Object.keys(summary.stores).length : 0
-  const activeStores = new Set(orders.filter((o) => o.age_hours <= 7 * 24).map((o) => o.store)).size
-  const issueRate = summary && summary.total_orders > 0
-    ? ((summary.address_errors + summary.waiting_process) / summary.total_orders * 100).toFixed(1)
-    : "0"
+  const stores = shipGoodsOrders(orders)
+  const shown = Array.from(stores.values()).flat()
+  const count = (test: (o: OrderRow) => boolean) => shown.filter(test).length
+  const addressErrors = count((o) => o.status === "address_error")
+  const waiting = count((o) => o.status === "waiting_process")
+  const quotes = count((o) => o.quote_pending)
+  const restock = sold ? lumeToRestock(products, sold) : null
+  const ready = !!summary && !loading
 
   return (
     <PageShell
-      title="Fulfillment Risks"
+      title="Fulfillment Risks: Lumé"
       breadcrumb="Supply Chain → Fulfillment Risks"
-      description="Products and stores that may cause shipping problems: low stock, wrong addresses, stuck orders, products not updated for a long time. Data from ShipGoods."
+      description="What may cause shipping problems at ShipGoods: Lumé glasses to restock, wrong addresses and stuck orders. Only Lumé still ships through ShipGoods."
       stats={[
-        { label: "High risk products", value: loading ? "—" : String(highCount) },
-        { label: "Medium risk products", value: loading ? "—" : String(medCount) },
-        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%` },
+        { label: "Glasses models to restock", value: ready && restock ? String(restock.models) : "—", sub: "sold in 30 days, 5 or less in stock" },
+        { label: "Issue rate (last 30 days)", value: ready && shown.length ? `${((addressErrors + waiting) / shown.length * 100).toFixed(1)}%` : "—" },
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
         // One blue card for all numbers (owner, 20 Dec 2026): the order numbers were a second row of cards
-        { label: "Address errors", value: summary && !loading ? String(summary.address_errors) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary && summary.address_errors > 0 ? "var(--red)" : undefined },
-        { label: "Waiting to be processed", value: summary && !loading ? String(summary.waiting_process) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary ? (summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : undefined) : undefined },
-        { label: "Waiting for quote", value: summary && !loading ? String(summary.quote_pending) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary && summary.quote_pending > 0 ? "var(--orange)" : undefined },
-        { label: "Active stores", value: summary && !loading ? `${activeStores} / ${totalStores}` : "—", sub: "with orders in the last 7 / 30 days" },
+        { label: "Address errors", value: ready ? String(addressErrors) : "—", sub: ready ? `of ${shown.length} orders` : undefined, color: addressErrors > 0 ? "var(--red)" : undefined },
+        { label: "Waiting to be processed", value: ready ? String(waiting) : "—", sub: ready ? `of ${shown.length} orders` : undefined, color: waiting > 3 ? "var(--red)" : waiting > 0 ? "var(--orange)" : undefined },
+        { label: "Waiting for quote", value: ready ? String(quotes) : "—", sub: ready ? `of ${shown.length} orders` : undefined, color: quotes > 0 ? "var(--orange)" : undefined },
       ]}
       actions={
         <Button onClick={() => fetchData(false, true)} disabled={loading}>
@@ -181,11 +176,12 @@ export default function FulfillmentRisksPage() {
       }
     >
       <FixBanner />
+      <div className="mb-3 text-[12.5px]" style={{ color: "var(--text-muted)" }}>Only Lumé still ships through ShipGoods. Problems with USAdrop orders are on Supplier Chats.</div>
       {error && <Notice tone="error">Couldn&apos;t load risk data: {error}.</Notice>}
       {loading && <Loading>Loading fulfillment risk data…</Loading>}
 
       {/* Store risk summary */}
-      {summary && Object.keys(summary.stores).length > 0 && (
+      {summary && stores.size > 0 && (
         <Panel title="Shipping health per store" pad={false}>
           <table className="w-full text-[12.5px]">
             <thead>
@@ -199,7 +195,8 @@ export default function FulfillmentRisksPage() {
               </tr>
             </thead>
             <tbody>
-              {Object.entries(summary.stores)
+              {Array.from(stores.entries())
+                .map(([store, xs]) => [store, { total: xs.length, issues: xs.filter(isIssue).length, shipped: xs.filter((o) => o.status === "trace_added").length }] as const)
                 .sort(([, a], [, b]) => (b.issues / (b.total || 1)) - (a.issues / (a.total || 1)))
                 .map(([store, s]) => {
                   const rate = s.total > 0 ? s.issues / s.total : 0
@@ -232,9 +229,7 @@ export default function FulfillmentRisksPage() {
                       </td>
                     </tr>
                     {expandedStore === store && (() => {
-                      const storeIssues = orders.filter(
-                        (o) => o.store === store && (o.status === "address_error" || o.status === "waiting_process")
-                      )
+                      const storeIssues = (stores.get(store) || []).filter(isIssue)
                       return (
                         <tr>
                           <td colSpan={6} className="px-3 pb-3">
@@ -297,33 +292,13 @@ export default function FulfillmentRisksPage() {
         </Panel>
       )}
 
-      {/* Product risk table */}
-      {!loading && products.length > 0 && (
-        <>
-          <FilterBar
-            right={
-              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                {filtered.length} products at risk
-              </span>
-            }
-          >
-            <PillSelect
-              label="Risk"
-              value={riskFilter}
-              onChange={(v) => setRiskFilter(v === "high" || v === "medium" ? v : "all")}
-              options={[
-                { value: "all", label: "All" },
-                { value: "high", label: "High", count: highCount },
-                { value: "medium", label: "Medium", count: medCount },
-              ]}
-            />
-          </FilterBar>
-
-          <Panel title="Products at risk" pad={false}>
+      {/* Lumé glasses to restock: the same list as the to-do */}
+      {soldError && !sold && <Notice tone="warning">Glasses to restock can&apos;t be shown: what sold in the last 30 days couldn&apos;t be read ({soldError}).</Notice>}
+      {ready && restock && restock.rows.length > 0 && (
+          <Panel title="Lumé glasses to restock" pad={false}>
             <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                  <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Risk</th>
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Variant</th>
                   <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Stock</th>
@@ -334,11 +309,8 @@ export default function FulfillmentRisksPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.slice(0, 50).map((p, i) => (
+                {restock.rows.map((p, i) => (
                   <tr key={i} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
-                    <td className={`${TD} text-center`}>
-                      <Badge tone={RISK_BADGE[p.risk].tone}>{p.risk === "high" ? "High" : p.risk === "medium" ? "Medium" : "Low"}</Badge>
-                    </td>
                     <td className={TD}>
                       <div className="max-w-[200px] truncate" style={{ color: "var(--text)" }}>{p.name}</div>
                     </td>
@@ -360,7 +332,7 @@ export default function FulfillmentRisksPage() {
                     <td className={TD}>
                       <div className="text-[11.5px] space-y-0.5">
                         {p.reasons.map((r, j) => (
-                          <div key={j} style={{ color: p.risk === "high" ? "var(--red)" : "var(--orange)" }}>{r}</div>
+                          <div key={j} style={{ color: "var(--red)" }}>{r}</div>
                         ))}
                       </div>
                     </td>
@@ -371,17 +343,11 @@ export default function FulfillmentRisksPage() {
                 ))}
               </tbody>
             </table>
-            {filtered.length > 50 && (
-              <div className="text-center py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                Showing 50 of {filtered.length} products
-              </div>
-            )}
           </Panel>
-        </>
       )}
 
-      {!loading && products.length === 0 && !error && (
-        <EmptyState title="No shipping risks">All ShipGoods products have enough stock and no issues.</EmptyState>
+      {ready && restock && !restock.rows.length && !error && (
+        <EmptyState title="No glasses to restock">No Lumé model that sold in the last 30 days has 5 or less in stock at ShipGoods.</EmptyState>
       )}
 
       {/* Balance warning */}
@@ -392,8 +358,8 @@ export default function FulfillmentRisksPage() {
       )}
 
       <More label="How risk is worked out">
-        <div>• Risk is based on stock and on when ShipGoods last updated the product.</div>
-        <div>• High risk: out of stock, or 5 units or less. Medium risk: 20 units or less, or not updated for 30+ days.</div>
+        <div>• Glasses to restock: Lumé models that sold in the last 30 days with 5 or less in stock at ShipGoods. The same list as the to-do.</div>
+        <div>• A Google store is only here while one of its old ShipGoods orders has a problem.</div>
         <div>• Issue rate = (wrong addresses + orders waiting to be processed) ÷ all orders in the last 30 days.</div>
       </More>
     </PageShell>

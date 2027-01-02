@@ -1,6 +1,6 @@
 // Claude writes the chargeback response from the evidence pack (facts from Shopify + the customer's
 // CommsLayer emails), in the dispute-response format: executive summary → timeline → evidence →
-// conclusion, plus the files to upload and a win probability. It may only use the facts given;
+// conclusion, plus the files to upload. It may only use the facts given;
 // anything missing stays a [CS: …] placeholder for the CS Manager. Nothing is sent anywhere: the text
 // goes back into the editor, and saving to Shopify stays a separate click.
 import Anthropic from "@anthropic-ai/sdk"
@@ -41,7 +41,6 @@ CONCLUSION
 Then a line with exactly "---" and after it:
 EVIDENCE FILES NEEDED
 [- one file per line, with a concrete name, e.g. "Delivery confirmation showing the package delivered on 2026-11-12 to the verified shipping address"]
-WIN PROBABILITY: Low | Medium | High
 
 PRIORITISE PER REASON
 - Fraudulent: CVV, AVS, 3-D Secure, IP, billing = shipping address, returning customer, delivery confirmation.
@@ -58,7 +57,7 @@ NEVER
 - Include internal notes, links to our support tool, or anything about other customers.
 - Write in any language but English.`
 
-export type WrittenResponse = { text: string; files: string[]; winChance: EvidencePack["winChance"] | null }
+export type WrittenResponse = { text: string; files: string[] }
 
 export async function writeResponse(pack: EvidencePack): Promise<WrittenResponse> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set in Vercel.")
@@ -91,12 +90,11 @@ export async function writeResponse(pack: EvidencePack): Promise<WrittenResponse
   if ((res.stop_reason as string) === "refusal") throw new Error("Claude declined to write this response.")
   const raw = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("").trim()
   const [body, tail = ""] = raw.split(/\n-{3,}\s*\n/)
+  // Claude's own guess of the chance to win isn't asked any more (2 Jan 2027); if it still writes one, it isn't a file
   const files = (tail.match(/EVIDENCE FILES NEEDED\s*([\s\S]*?)(?=WIN PROBABILITY|$)/i)?.[1] || "")
     .split("\n").map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim()).filter(Boolean)
-  const win = tail.match(/WIN PROBABILITY:\s*(Low|Medium|High)/i)?.[1]
   return {
     text: body.trim(),
     files,
-    winChance: win ? ((win[0].toUpperCase() + win.slice(1).toLowerCase()) as EvidencePack["winChance"]) : null,
   }
 }

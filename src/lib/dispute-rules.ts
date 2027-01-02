@@ -54,6 +54,19 @@ export function unreadDisputeStores(stores: { store: string; error: string | nul
     .map((s) => s.store)
 }
 
+// The real result with a reason (owner, 2 Jan 2027: "go fix all"): of the closed chargebacks with this reason where Shopify
+// says evidence was sent, how many were won. It replaces the "Win chance: High", which was a guess. `group` = the stores
+// counted together. Inquiries, accepted and prevented ones don't count: nobody judged our evidence there.
+// null = say nothing: under 5 results (5 is our own number, not a rule from Shopify or a course: 1 of 2 tells nothing), no
+// reason, or the whole list of one of the stores wasn't read (also when only the orders of the last 90 days were).
+const MIN_RESULTS = 5
+export function reasonRecord(reason: string | null, group: string[], disputes: { store: string; type: string; status: string; reason: string | null; evidence_sent_on: string | null }[], stores: { store: string; source: string | null; error: string | null }[]): { won: number; of: number } | null {
+  const whole = (store: string) => stores.some((s) => s.store === store && (s.error === NOT_ACTIVE || (s.source === "payments" && !s.error)))
+  if (!reason || !group.every(whole)) return null
+  const judged = disputes.filter((d) => group.includes(d.store) && d.reason === reason && /^chargeback$/i.test(d.type) && !!d.evidence_sent_on && /^(won|lost)$/i.test(d.status))
+  return judged.length < MIN_RESULTS ? null : { won: judged.filter((d) => /^won$/i.test(d.status)).length, of: judged.length }
+}
+
 // Shopify was busy or silent (it answers again later), not a permission the app doesn't have
 export const isBusyError = (e: string | null | undefined): boolean => /^HTTP (429|5\d\d)|didn't answer|throttled/i.test(e || "")
 
