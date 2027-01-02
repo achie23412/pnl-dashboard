@@ -36,3 +36,15 @@ test("account suspended: 50 products, or what GMC Health marks as account-wide; 
   assert.equal(suspended(rows(60)), false) // not an account reason
   assert.equal(suspended([...rows(25, { ...bad, account: true }), ...rows(25).map((r) => ({ ...r, product_id: `q${r.product_id}` }))]), false)
 })
+
+test("live products that are not in Google: one line per store, only longer than 3 days, longest first", () => {
+  const item = (n, days_live) => ({ id: `${n}`, title: `Coat ${n}`, url: null, published_at: null, days_live })
+  const gap = (store, missing_3d, items, x = {}) => ({ store, live: 300, in_feed: 300 - items.length, missing: items.length, missing_3d, items, read_at: "2027-01-02T10:00:00Z", ...x })
+  const t = (feedGap) => buildIssueTodos({ feedGap })
+  const list = t([gap(SA, 2, [item(1, 1), item(2, 9), item(3, 20), item(4, null)]), gap("Walsh & Farley", 1, [item(5, 4)]), gap("Carter & Collins", 0, [item(6, 2)])])
+  assert.deepEqual(list.map((x) => [x.store, x.title, x.href]), [[SA, "2 live products are not in Google", "/product-launch"], ["Walsh & Farley", "1 live product is not in Google", "/product-launch"]])
+  assert.match(list[0].why, /: Coat 3, Coat 2\.$/)
+  // Not known is never a to-do, and never "all in Google"
+  for (const unknown of [null, undefined, [], [gap(SA, null, [item(1, null)])]]) assert.deepEqual(t(unknown), [])
+  assert.ok(!/simprosys|plan\b/i.test(JSON.stringify(list)))
+})

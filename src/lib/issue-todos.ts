@@ -43,6 +43,8 @@ export type IssueInput = {
   // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
   slackAsks?: { key: string; chat: string; at: string; link: string; from: string; text: string; forWho: string }[] | null
   waitingOnUs?: { kind: "case" | "issue"; id: number; reply?: string; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
+  // Live products that are not in the store's Google feed, per store (/api/gmc-health feed_gap); missing_3d = live for more than 3 days
+  feedGap?: { store: string; missing_3d: number | null; items: { id: string; title: string; days_live: number | null }[] }[] | null
   // "<store>|<product id>" of the live products on USAdrop's To quote list (Ready for Quotation); null = not known
   toQuote?: string[] | null
   usadrop?: {
@@ -515,6 +517,25 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "1. Open GMC Health. 2. Click the product. 3. Do the fix it shows.",
       href: "/gmc-health",
       hrefLabel: "GMC Health",
+    })
+  }
+
+  // ---- Live in the store, but not in its Google feed (owner, 2 Jan 2027: "go fix all") ----
+  // Google needs up to 3 days for a new product. A store that isn't in the list, or null = not known: no to-do, never "all in Google"
+  for (const g of input.feedGap || []) {
+    const n = g.missing_3d || 0
+    if (!n) continue
+    const longest = [...g.items].sort((a, b) => (b.days_live ?? -1) - (a.days_live ?? -1)).slice(0, n)
+    out.push({
+      key: keyOf("feed-gap", g.store, longest.map((i) => i.id)),
+      title: `${n} live ${n === 1 ? "product is" : "products are"} not in Google`,
+      why: `Live for more than 3 days and not in the store's Google feed: ${list(longest.map((i) => i.title), 5)}.`,
+      source: "GMC Health: the store's Google feed",
+      priority: "high",
+      store: g.store,
+      fix: "Open Product Launch to see which products they are.",
+      href: "/product-launch",
+      hrefLabel: "Product Launch",
     })
   }
 
