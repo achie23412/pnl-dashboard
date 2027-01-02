@@ -4,11 +4,12 @@ import Link from "next/link"
 import { SlidingTabs, PickBox } from "@/components/motion"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
-import { useLiveReload } from "@/lib/live"
+import { useLiveReload, type LiveReason } from "@/lib/live"
 import { dropQuotes } from "@/lib/drop-quotes"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
-import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
+import { isReady } from "@/lib/gmc-check"
+import { listingIssues, shortListing, type GoogleCheck, type ShortSource, type ShortText } from "@/lib/listing-short"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
 import { pickChecked, normUrl, type PlannerOpp } from "@/lib/upload-plan"
@@ -16,16 +17,20 @@ import { fillStore, notSentText } from "@/lib/fill-store"
 import { Badge, Button, Notice } from "@/components/ui"
 import type { LaunchCost } from "@/lib/launch-cost"
 import { wasLive } from "@/lib/launch-step"
+import { readListing } from "@/lib/read-listing"
 import { notAdded, notAddedText, type NotAdded } from "@/lib/not-added"
 
+// A row of the list (lib/listing-short.ts): no long texts, one photo. The whole listing = FullJob, read when a row is opened
 export type Job = {
   id: number
   created_at: string
+  updated_at?: string | null
   store: string
   source_url: string
   status: "working" | "review" | "approved" | "rejected" | "in_shopify" | "published" | "error"
-  before: SourceProduct | null
-  after: GeneratedListing | null
+  before: ShortSource | null
+  after: ShortText | null
+  google?: GoogleCheck // what the Google check says about the whole text (server)
   price: number | null
   error: string | null
   shopify_admin_url: string | null
@@ -42,6 +47,8 @@ export type Job = {
   // Shopify drafts: in a gender / category collection? ("tagged" = Shopify still sorting it, ~2 min; read on every load)
   cols?: { gender: "in" | "tagged" | "missing"; category: "in" | "tagged" | "missing"; in: string[] } | null
 }
+
+export type FullJob = Omit<Job, "before" | "after"> & { before: SourceProduct | null; after: GeneratedListing | null }
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 // Drafts in Shopify and live products are on Product Launch (owner, 17 Dec 2026: "this all here is cluttery";
@@ -86,12 +93,7 @@ function draftReady(j: Job): boolean {
 }
 
 function gmcReady(j: Job): boolean {
-  if (!j.before || !j.after || !j.price) return false
-  const issues = checkListing(
-    { ...j.after, price: j.price, images: j.before.images, variants: j.before.variants },
-    `${j.before.title} ${j.before.description} ${j.before.productType} ${j.before.tags.join(" ")}`,
-  )
-  return isReady(issues)
+  return !!j.before && !!j.after && !!j.price && j.google?.critical === 0
 }
 // The selection bar works on these tabs; Shopify drafts and live products are never bulk-deleted
 const SELECT_STAGES = ["review", "approved", "rejected"]
@@ -100,6 +102,13 @@ const DELETABLE: Job["status"][] = ["working", "review", "approved", "rejected",
 export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => void }) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [loaded, setLoaded] = useState(false) // the tiles show — until the list is in, not 0
+  // The list opens as it was saved; Shopify is asked right behind it (owner, 2 Jan 2027: "go fix all"). Until that answer
+  // is in, no button changes a listing
+  const [checked, setChecked] = useState(false)
+  const isChecked = useRef(false)
+  const turn = useRef(0) // the newest read wins: one that started before a change never puts the old state back
+  const reading = useRef(0)
+  const changeJobs = useCallback((f: (xs: Job[]) => Job[]) => { if (isChecked.current) turn.current++; setJobs(f) }, [])
   const [publishedToday, setPublishedToday] = useState<Record<string, number>>({})
   const [limit, setLimit] = useState(10)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -130,31 +139,47 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
   const [syncMsg, setSyncMsg] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
-  const load = useCallback(async (forceSync = false): Promise<Job[] | null> => {
-    try {
-      const res = await fetch(`/api/listing-workflow${forceSync ? "?sync=1" : ""}`, { cache: "no-store" })
+  const load = useCallback(async (everything = false): Promise<Job[] | null> => {
+    const me = ++turn.current
+    const read = async (q: string) => {
+      const res = await fetch(`/api/listing-workflow?${q}`, { cache: "no-store" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
-      if (data.sync) setSyncMsg(`Checked with Shopify ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: ${data.sync.changed ? `${data.sync.changed} updated (live, archived or deleted in Shopify)` : "everything matches"}${data.sync.errors?.length ? ` · could not check ${data.sync.errors.join("; ")}` : ""}`)
+      return data
+    }
+    const show = (data: { jobs: Job[]; publishedToday: Record<string, number>; limit: number }) => {
       setJobs(uniqJobs(data.jobs))
       setLoaded(true)
       setPublishedToday(data.publishedToday)
       setLimit(data.limit)
-      setLoadError(null)
+    }
+    reading.current++
+    try {
+      // Not read = the checked list right behind it says what is wrong
+      if (!isChecked.current) read("saved=1").then((d) => { if (turn.current === me && !isChecked.current) show(d) }).catch(() => null)
+      const data = await read(everything ? "all=1&fresh=1" : "fresh=1") // fresh: never an answer the browser kept
+      if (turn.current === me) {
+        isChecked.current = true
+        if (data.sync) setSyncMsg(`Checked with Shopify ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: ${data.sync.changed ? `${data.sync.changed} updated (live, archived or deleted in Shopify)` : "everything matches"}${data.sync.errors?.length ? ` · could not check ${data.sync.errors.join("; ")}` : ""}`)
+        show(data)
+        setChecked(true)
+        setLoadError(null)
+      }
       return (data.jobs || []) as Job[]
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e))
+      if (turn.current === me) setLoadError(e instanceof Error ? e.message : String(e))
       return null
-    }
+    } finally { reading.current-- }
   }, [])
   useEffect(() => { load() }, [load])
-  // While the page is open: reload (and so re-check Shopify) on every live tick
-  useLiveReload(() => load())
+  // While the page is open: reload (and so re-check Shopify) on every live tick, one check at a time. "fresh" (answers the
+  // browser had kept came in again) says nothing about this list, which is never one of those
+  useLiveReload((why: LiveReason) => (why === "change" || (why !== "fresh" && !reading.current) ? load() : null))
   const syncNow = async () => { setSyncing(true); await load(true); setSyncing(false) }
   const resync = useQuoteResync(() => load())
 
   useEffect(() => {
-    if (!loaded) return
+    if (!checked) return
     const pubToday = Object.values(publishedToday).reduce((a, b) => a + b, 0)
     onStats?.({
       review: jobs.filter((j) => j.status === "review").length,
@@ -162,9 +187,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       inShopify: jobs.filter((j) => j.status === "in_shopify").length,
       publishedToday: pubToday,
     })
-  }, [jobs, publishedToday, onStats, loaded])
+  }, [jobs, publishedToday, onStats, checked])
 
-  const replace = (j: Job) => setJobs((xs) => xs.map((x) => (x.id === j.id ? j : x)))
+  const replace = (j: FullJob) => changeJobs((xs) => xs.map((x) => (x.id === j.id ? shortListing(j) : x)))
 
   const run = async (over?: { list: string[]; store: string }) => {
     const list = over ? over.list : urls.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u))
@@ -184,7 +209,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           body: JSON.stringify({ url: list[i], store: forStore, notes: notes || undefined }),
         })
         const job = await res.json()
-        if (res.ok && job?.id) setJobs((xs) => uniqJobs([job, ...xs.filter((x) => String(x.id) !== String(job.id))]))
+        if (res.ok && job?.id) changeJobs((xs) => uniqJobs([shortListing(job as FullJob), ...xs.filter((x) => String(x.id) !== String(job.id))]))
         else failed.push({ url: list[i], why: String(job?.error || `the server answered ${res.status}`) })
       } catch { failed.push({ url: list[i], why: "no answer from the server" }) }
       setRunning({ done: i + 1, total: list.length })
@@ -342,6 +367,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     load()
   }
   const pickedReady = picked.filter(gmcReady).length
+  const notYet = checked ? undefined : "Checking Shopify first"
   const pickedDeletable = picked.filter((j) => DELETABLE.includes(j.status)).length
 
   return (
@@ -410,8 +436,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           <SlidingTabs label="Listings" value={stage} onChange={setStage} tabs={STAGES.map((s) => ({ value: s.key, label: s.label, count: counts[s.key] }))} />
           <div className="ml-auto flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {syncMsg && <span className="max-w-[340px] truncate" title={syncMsg}>{syncMsg.replace(/^Checked with Shopify/, "Shopify checked")}</span>}
-            <Button size="sm" onClick={syncNow} disabled={syncing} title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
-              {syncing ? "Checking Shopify…" : "Sync with Shopify"}
+            <Button size="sm" onClick={syncNow} disabled={syncing || (loaded && !checked && !loadError)} title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
+              {syncing || (loaded && !checked && !loadError) ? "Checking Shopify…" : "Sync with Shopify"}
             </Button>
             {stage === "approved" && resync.button}
           </div>
@@ -455,25 +481,25 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                 <>
                   {stage === "review" && (
                     <>
-                      <Button size="sm" variant="primary" onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"}>
+                      <Button size="sm" variant="primary" onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!checked || !pickedReady} title={notYet || (!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)")}>
                         Approve ({pickedReady})
                       </Button>
-                      <Button size="sm" variant="danger" onClick={() => runSelected("reject", "Rejecting", "Rejected")}>
+                      <Button size="sm" variant="danger" onClick={() => runSelected("reject", "Rejecting", "Rejected")} disabled={!checked} title={notYet}>
                         Reject ({picked.length})
                       </Button>
                     </>
                   )}
                   {stage === "approved" && (
-                    <Button size="sm" variant="primary" onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)}>
+                    <Button size="sm" variant="primary" onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)} disabled={!checked} title={notYet}>
                       Put in Shopify as draft ({picked.filter(draftReady).length})
                     </Button>
                   )}
                   {(stage === "approved" || stage === "rejected") && (
-                    <Button size="sm" onClick={() => runSelected("reopen", "Moving", "Moved back to Check")}>
+                    <Button size="sm" onClick={() => runSelected("reopen", "Moving", "Moved back to Check")} disabled={!checked} title={notYet}>
                       Back to check ({picked.length})
                     </Button>
                   )}
-                  <Button size="sm" variant="danger" onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify.">
+                  <Button size="sm" variant="danger" onClick={deleteSelected} disabled={!checked || !pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify.">
                     Delete ({pickedDeletable})
                   </Button>
                 </>
@@ -494,6 +520,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               onToggle={() => setOpenId(openId === j.id ? null : j.id)}
               onChange={replace}
               onReload={load}
+              locked={!checked}
               checked={canSelect ? selected.has(j.id) : undefined}
               onCheck={() => toggleOne(j.id)}
             />
@@ -569,7 +596,7 @@ const offOf = (price: number, compareAt: number) => Math.round((1 - price / comp
 
 // The compare-at the draft will get, with its % off, next to the price (owner, 16 Dec 2026: "show compare price here
 // and also the %"). Quoted by USAdrop: the quote's price and compare-at; before that: the competitor-based ones.
-function CompareAt({ job }: { job: Job }) {
+function CompareAt({ job }: { job: FullJob }) {
   const q = job.quote?.status === "quoted" && job.quote.sale != null ? job.quote : null
   const c = SYMBOL[(q?.currency || STORE_CUR[job.store]) ?? ""] || ""
   const price = q ? q.sale : job.price
@@ -605,18 +632,14 @@ function QuotePrice({ job }: { job: Job }) {
   )
 }
 
-function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: {
-  job: Job; open: boolean; onToggle: () => void; onChange: (j: Job) => void; onReload: () => void
+function JobCard({ job, open, onToggle, onChange, onReload, locked, checked, onCheck }: {
+  job: Job; open: boolean; onToggle: () => void; onChange: (j: FullJob) => void; onReload: () => void
+  locked: boolean // not checked with Shopify yet
   checked?: boolean // undefined = no checkbox on this tab
   onCheck?: () => void
 }) {
   const st = STATUS_STYLE[job.status]
-  const issues = job.before && job.after
-    ? checkListing({ ...job.after, price: job.price, images: job.before.images, variants: job.before.variants },
-      `${job.before.title} ${job.before.description} ${job.before.productType} ${job.before.tags.join(" ")}`)
-    : []
-  const critical = issues.filter((i) => i.level === "critical").length
-  const warnings = issues.length - critical
+  const g = job.google
 
   return (
     <div className="rounded-2xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(10,132,255,0.45)", background: "rgba(10,132,255,0.06)" } : {}) }}>
@@ -640,24 +663,57 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}{job.before?.switchedFrom ? <span style={{ color: "#facc15" }}> (the product was gone at {(() => { try { return new URL(job.before!.switchedFrom!).hostname } catch { return job.before!.switchedFrom } })()}, so it was read here)</span> : null}
           </div>
         </div>
-        {job.after && (
-          critical ? <Badge tone="red" title="Google would turn this listing down: open the row to fix it">{critical} to fix for Google</Badge>
-            : <span className="text-[11.5px] shrink-0 hidden sm:block" style={{ color: "var(--text-dim)" }} title={warnings ? `No problems for Google, ${warnings} tips: open the row to read them` : "No problems for Google"}>Google OK</span>
+        {job.after && g && (
+          g.critical ? <Badge tone="red" title="Google would turn this listing down: open the row to fix it">{g.critical} to fix for Google</Badge>
+            : <span className="text-[11.5px] shrink-0 hidden sm:block" style={{ color: "var(--text-dim)" }} title={g.tips ? `No problems for Google, ${g.tips} tips: open the row to read them` : "No problems for Google"}>Google OK</span>
         )}
         <span className="shrink-0"><Badge tone={st.tone}>{st.label}</Badge></span>
       </button>
       </div>
-      {open && <JobDetail job={job} issues={issues} onChange={onChange} onReload={onReload} />}
+      {open && <OpenListing job={job} locked={locked} onChange={onChange} onReload={onReload} />}
     </div>
   )
 }
 
-function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcIssue[]; onChange: (j: Job) => void; onReload: () => void }) {
+// The opened row works from the whole listing, read from the server now (owner, 2 Jan 2027): the list has no long texts, and
+// a part of a text must never be saved over the real one. When the listing changed after it was read (written again, another
+// screen), it is read again and the buttons wait for it.
+const at = (t: string | null | undefined) => Date.parse(t || "") || 0
+function OpenListing({ job, locked, onChange, onReload }: { job: Job; locked: boolean; onChange: (j: FullJob) => void; onReload: () => void }) {
+  const [full, setFull] = useState<FullJob | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [again, setAgain] = useState(0)
+  const old = !!full && at(full.updated_at) < at(job.updated_at)
+  const need = !full || old
+  useEffect(() => {
+    if (!need) return
+    let off = false
+    setErr(null)
+    readListing(job.id).then((j) => { if (!off) setFull(j) }, (e) => { if (!off) setErr(e instanceof Error ? e.message : String(e)) })
+    return () => { off = true }
+  }, [need, job.id, job.updated_at, again])
+  const failed = err && (
+    <Notice tone="error">The {full ? "newest text" : "text"} didn&apos;t load: {err} <button onClick={() => setAgain((n) => n + 1)} style={{ color: "#64b5ff" }}>Try again</button></Notice>
+  )
+  if (!full) return <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text-dim)" }}>{failed || "Loading the listing…"}</div>
+  // What only the list knows (quote, go-live day, compare-at) comes from the row; the listing itself from the whole one
+  const { before: _b, after: _a, google: _g, ...row } = job
+  void _b; void _a; void _g
+  return (
+    <>
+      {failed && <div className="px-3">{failed}</div>}
+      <JobDetail job={{ ...row, ...full }} locked={locked || old} onChange={(j) => { setFull(j); onChange(j) }} onReload={onReload} />
+    </>
+  )
+}
+
+function JobDetail({ job, locked, onChange, onReload }: { job: FullJob; locked: boolean; onChange: (j: FullJob) => void; onReload: () => void }) {
   const [title, setTitle] = useState(job.after?.title || "")
   const [description, setDescription] = useState(job.after?.description || "")
   const [features, setFeatures] = useState((job.after?.features || []).join("\n"))
   const [price, setPrice] = useState(job.price != null ? String(job.price) : "")
-  const [busy, setBusy] = useState<string | null>(null)
+  const [doing, setBusy] = useState<string | null>(null)
+  const busy = doing ?? (locked ? "wait" : null)
   const [err, setErr] = useState<string | null>(job.status === "error" || job.status === "approved" ? job.error : null)
   const [regenNotes, setRegenNotes] = useState("")
   // The link's store is closed or the product is gone: the same product on competitor stores that are online
@@ -688,12 +744,12 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   }
   const dirty = !!job.after && (title !== job.after.title || description !== job.after.description ||
     features !== job.after.features.join("\n") || price !== (job.price != null ? String(job.price) : ""))
-  const liveIssues = job.before ? checkListing({ ...draft, price: price ? Number(price) : null, images: job.before.images, variants: job.before.variants },
-    `${job.before.title} ${job.before.description} ${job.before.productType} ${job.before.tags.join(" ")}`) : issues
+  const liveIssues = job.before ? listingIssues(job.before, draft, price ? Number(price) : null) : []
   const ready = isReady(liveIssues)
   const editable = job.status === "review" || job.status === "approved"
 
-  const act = async (action: string, extra: Record<string, unknown> = {}) => {
+  const act = async (action: string, extra: Record<string, unknown> = {}): Promise<boolean> => {
+    let ok = false
     setBusy(action)
     setErr(null)
     try {
@@ -705,16 +761,18 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       onChange(data)
+      ok = true
       if (action === "reject") dropQuotes(1).then((q) => { if (q.error) setErr(q.text) })
       if (data.status === "error" || (data.status === "approved" && data.error)) setErr(data.error)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     }
     setBusy(null)
+    return ok
   }
   const save = () => act("save", { after: draft, price: price === "" ? null : Number(price) })
   const saveThen = async (next: string) => {
-    if (dirty) await save()
+    if (dirty && !(await save())) return // not saved = it stops there and says why; never goes on with the old text
     await act(next)
   }
   const remove = async () => {
@@ -880,7 +938,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           </a>
         )}
         {job.status !== "published" && job.status !== "in_shopify" && (
-          <button onClick={remove} className="ml-auto text-[11.5px] px-2 py-1 rounded" style={{ color: "#ff453a" }}>Delete</button>
+          <button onClick={remove} disabled={!!busy} className="ml-auto text-[11.5px] px-2 py-1 rounded disabled:opacity-40" style={{ color: "#ff453a" }}>Delete</button>
         )}
         {job.notes && (job.status === "published" || job.status === "in_shopify") && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
       </div>

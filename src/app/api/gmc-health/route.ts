@@ -9,7 +9,7 @@ import { loadRulePrices } from "@/lib/rule-prices"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError, clearMerchantData,
-  isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings, type ChangeRequest, type ChangeResult,
+  isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, loadFeedGap, type GmcSettings, type ChangeRequest, type ChangeResult,
 } from "@/lib/gmc-health"
 import { gmcSuggestedPrice, cogsPctOf } from "@/lib/sale-cap"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
@@ -126,6 +126,8 @@ export async function GET(req: NextRequest) {
     }
     // Google's price suggestions and the change log come on their own, after the page is there (2.9 MB of the 6.8 MB)
     const part = req.nextUrl.searchParams.get("part")
+    // Live products that are not in Google: what the last Merchant Center sync saved (Product Launch; owner, 2 Jan 2027)
+    if (part === "feed-gap") return NextResponse.json(await loadFeedGap(settings))
     if (part === "price") {
       const price = await buildPriceRows(settings, req.nextUrl.origin, req.headers.get("cookie") || "")
       return NextResponse.json({ price_rows: price.rows, price_error: price.error })
@@ -201,6 +203,8 @@ export async function GET(req: NextRequest) {
       issues: packIssues(issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null }))),
       stats_error: statsError,
       counterfeit, status_error: statusError,
+      // Live products that are not in Google, per store (lib/feed-gap.ts). null = not known, never "all in Google"
+      feed_gap: await loadFeedGap(settings).then((g) => g.feed_gap, () => null),
       // Of the change log only what the lists need: how many, and which products already have a draft, photo or price change
       change_counts: Object.fromEntries(GMC_STORES.map((s) => [s, changes.filter((c) => c.store === s).length])),
       change_marks: changes.filter((c) => ["draft", "image", "price"].includes(c.kind) && (c.status === "queued" || c.status === "applied"))

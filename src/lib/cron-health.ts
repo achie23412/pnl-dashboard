@@ -13,7 +13,10 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "refresh", label: "Data refresh", when: "every hour", href: "/", maxGapH: 2.5, todo: false }, // own to-do (refresh_log)
   { key: "warm", label: "Pre-load slow pages", when: "every hour", href: "/product-actions", maxGapH: 2.5, todo: true },
   { key: "gmc-sync", label: "GMC approvals", when: "every hour", href: "/gmc-health", maxGapH: 2.5, todo: true },
-  { key: "gmc", label: "GMC run + approved feed changes", when: "07:55", href: "/gmc-health", maxGapH: 26, todo: true },
+  {
+    key: "gmc", label: "GMC run + approved feed changes", when: "07:55", href: "/gmc-health", maxGapH: 26, todo: true,
+    fix: "Feed changes that failed: open GMC Health, tab Change log, for the reason of each one. A failed change isn't tried again by itself, so approve it again once the reason is solved. Any other error: ask Claude to look at it.",
+  },
   { key: "opportunities", label: "Competitor scan + Product Ideas", when: "06:30", href: "/opportunities", maxGapH: 26, todo: true },
   { key: "drafting-products", label: "Drafting list", when: "07:15", href: "/drafting-system", maxGapH: 26, todo: true },
   // The owner's own drafts against what he kept (owner, 1 Jan 2027: "keep learning"); runs inside the Drafting list's run

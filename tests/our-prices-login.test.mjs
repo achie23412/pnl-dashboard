@@ -1,7 +1,7 @@
 // USAdrop's login never gets our prices from Ready for Quotation (src/app/api/quotations/route.ts). Run: npm test
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { app, stub, load } from "./helpers/app.mjs"
+import { app, stub, load, fakeDb } from "./helpers/app.mjs"
 
 stub("@/lib/auth-role", ["getRole"])
 stub("@/lib/supabase", ["getServiceClient"])
@@ -42,6 +42,7 @@ test("the owner and the coach get them", async () => {
 test("a deleted product isn't on the page or in the count, for us and for USAdrop", async () => {
   const q = (id, o = {}) => ({ id, store: "Carter & Collins", source_url: `https://a.com/products/${id}`, title: id, variants: [], added_at: "2026-12-20", status: "waiting", ...o })
   Object.assign(app, { loadQuotes: async () => [q("a"), q("b", { status: "quoted", unit_usd: 9, deleted_at: "2026-12-22T10:00:00Z" })], usdRates: async () => null, priceFromQuote: () => null, usadropLoginSet: () => false, lastUsadropOrderSync: async () => null })
+  app.getServiceClient = () => fakeDb({ listing_jobs: [] })
   for (const role of ["owner", "supplier"]) {
     app.getRole = async () => role
     const j = await (await GET({ nextUrl: new URL("https://app.test/api/quotations") })).json()

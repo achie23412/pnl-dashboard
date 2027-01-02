@@ -28,7 +28,7 @@ globalThis.fetch = async (url, init) => {
     if (init?.method === "POST") { posts.push(JSON.parse(init.body)); return Response.json(answer) }
     return runs ? Response.json({ runs }) : Response.json({ error: "busy" }, { status: 500 })
   }
-  if (u === "/api/listing-workflow") { reads++; return Response.json({ jobs, publishedToday: {}, limit: 10 }) }
+  if (u.startsWith("/api/listing-workflow?")) { if (u === "/api/listing-workflow?fresh=1") reads++; return Response.json({ jobs, publishedToday: {}, limit: 10 }) }
   return Response.json({})
 }
 const { default: Page } = await load("src/app/product-launch/page.tsx")

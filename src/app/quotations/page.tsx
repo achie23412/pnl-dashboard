@@ -667,7 +667,7 @@ export default function QuotationsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {/* Row 1: tabs on the left, the tool for both lists (Import filled-in Excel) on the right */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <SlidingTabs label="Ready for Quotation" value={tab} onChange={(k) => { setTab(k); setStatus("All"); setStore("All") }} tabs={[{ value: "quote", label: "To quote", count: todo ? todoN : undefined, title: "Everything USAdrop still has to quote, in order: live products without a price first, then the new listings" }, { value: "live", label: "Live products", count: liveAll ? liveNeeds : undefined, title: "Live products that still need a USAdrop price" }, { value: "new", label: "New listings", count: waiting, title: "New listings waiting for a quote" }]} />
+        <SlidingTabs label="Ready for Quotation" value={tab} onChange={(k) => { setTab(k); setStatus("All"); setStore("All") }} tabs={[{ value: "quote", label: "To quote", count: todo ? todoN : undefined, title: "Everything USAdrop still has to quote, in order: live products without a price first, then the new listings. A product that is a draft again isn't asked" }, { value: "live", label: "Live products", count: liveAll ? liveNeeds : undefined, title: "Live products that still need a USAdrop price" }, { value: "new", label: "New listings", count: waiting, title: "New listings waiting for a quote" }]} />
         <span className="ml-auto" aria-hidden />
         {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>

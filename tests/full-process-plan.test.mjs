@@ -202,12 +202,12 @@ test("start: an old page, a run that is busy, and a start that got lost", async 
 test("the page sends what is coming once, shows the server's own step, and never asks to stay open", async () => {
   const { open, textOf } = await import("./helpers/page.mjs")
   const { FullProcess } = await load("src/components/FullProcess.tsx")
-  const posted = []
-  let saved = null
+  const posted = [], asked = []
+  let saved = null, usable = { usable: false }
   globalThis.window = Object.assign(new EventTarget(), { __test: true })
   globalThis.localStorage = { getItem: () => null, setItem() {} }
   globalThis.fetch = async (url, init = {}) => {
-    if (String(url).startsWith("/api/opportunities")) return Response.json({ opportunities: [idea(1)] })
+    if (String(url).startsWith("/api/opportunities")) { asked.push(String(url)); return Response.json(usable) }
     if (init.method === "POST") { posted.push(JSON.parse(init.body)); saved = { ...planning().result, stores: [WF, CC], plan: { [WF]: { picked: 3, wanted: 3, waiting: 7 } }, step: "Carter & Collins: picking 10 new products…" }; return Response.json({ ok: true, run: saved }) }
     return Response.json({ run: saved, active: !!saved })
   }
@@ -221,6 +221,18 @@ test("the page sends what is coming once, shows the server's own step, and never
     button("Open").onClick()
     page.all((p) => p.className === "chip" && ["Susan & Allen", "Maeve & Shelby"].includes(textOf(p.children))).forEach((c) => c.onClick())
     await page.settle()
+    // Nothing on Product Ideas, or not known: nothing starts and it says why (one short question, never the whole list)
+    const said = () => page.all((p) => /^[^{]*Nothing was/.test(textOf(p.children))).map((p) => textOf(p.children)).join()
+    button("Run the full process").onClick()
+    await page.settle()
+    assert.deepEqual(asked.splice(0), ["/api/opportunities?usable=1&fresh=1", "/api/opportunities/scan-all"])
+    assert.match(said(), /Nothing was started/)
+    usable = { error: "busy" }
+    button("Run the full process").onClick()
+    await page.settle()
+    assert.match(said(), /Product Ideas didn't load: busy\. Nothing was changed\./)
+    assert.deepEqual(posted, [])
+    usable = { usable: true }
     button("Run the full process").onClick()
     await page.settle()
     assert.deepEqual(posted, [{ action: "start", stores: [WF, CC], batches: 1, coming: { [WF]: 7, [CC]: 10 } }])

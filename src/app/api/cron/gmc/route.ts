@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { merchantConfigured } from "@/lib/merchant-api"
-import { getSettings, syncStore, markSyncError, processQueue, closeDoneDrafts } from "@/lib/gmc-health"
+import { getSettings, syncStore, markSyncError, processQueue, queueProblem, closeDoneDrafts } from "@/lib/gmc-health"
 import { watchAllStores } from "@/lib/feed-watch"
 import { cronLogged } from "@/lib/cron-health"
+import { stepError } from "@/lib/cron-step-error"
 
-export const maxDuration = 60
+// Was 60: the morning run already took 37 seconds and a long queue of waiting changes comes on top, so Vercel could stop
+// it halfway through the queue (owner, 2 Jan 2027: "go fix all")
+export const maxDuration = 300
 export const dynamic = "force-dynamic"
 
 // Daily (07:55 Amsterdam): read GMC issues and price suggestions for the Google stores, then apply queued feed changes
@@ -32,7 +35,12 @@ async function run(req: NextRequest) {
   }
   // Extra runs during the day (?sync=only) refresh approvals/disapprovals but never apply feed changes
   if (req.nextUrl.searchParams.get("sync") === "only") return NextResponse.json(out)
-  out.queue = await processQueue().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  const queue = await processQueue().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  out.queue = queue
+  // Changes that failed = a failed run on Automations, with how many. Before, the run counted as good and only the change
+  // log knew (owner, 2 Jan 2027). Another step that failed in the same run is still said.
+  const failed = "failed" in queue ? queueProblem(queue) : null
+  if (failed) { const also = stepError(out); out.error = also ? `${failed} Also: ${also}` : failed }
   return NextResponse.json(out)
 }
 

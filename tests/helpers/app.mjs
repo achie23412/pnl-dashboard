@@ -27,13 +27,14 @@ registerHooks({
       return { format: "module", shortCircuit: true, source: outputText }
     }
     if (!url.startsWith("stub:")) return next(url, ctx)
-    return { format: "module", shortCircuit: true, source: stubs.get(url.slice(5)).map((n) => `export const ${n} = (...a) => globalThis.__app[${JSON.stringify(n)}](...a)`).join("\n") }
+    return { format: "module", shortCircuit: true, source: stubs.get(url.slice(5)).map((n) => `export ${n === "default" ? "default" : `const ${n} =`} (...a) => globalThis.__app[${JSON.stringify(n)}](...a)`).join("\n") }
   },
 })
 export const load = (path) => import(`${ROOT}${path}`)
 
 // ---- A small in-memory database with supabase-js's own habits: at most 1,000 rows per read, { error } instead of a throw
-const get = (row, col) => (col.includes("->>") ? row[col.split("->>")[0]]?.[col.split("->>")[1]] ?? null : row[col] ?? null)
+// "col", "col->>key", "col->key->>0": a path into a json column; ->> gives text, as the real database does
+const get = (row, col) => { const v = col.split(/->>?/).reduce((x, k) => x?.[k], row) ?? null; return col.includes("->>") && v !== null ? String(v) : v }
 class Query {
   constructor(db, table) { Object.assign(this, { db, table, tests: [], sort: [], max: 1000, from: 0, op: "select", back: false }) }
   select(cols = "*") { if (this.op === "select") this.cols = cols; else this.back = true; return this }
@@ -74,7 +75,7 @@ class Query {
       out = out.slice(this.from, this.from + this.max)
     }
     out = structuredClone(out)
-    for (const m of String(this.cols || "").matchAll(/(\w+):(\w+->>\w+)/g)) for (const r of out) r[m[1]] = get(r, m[2])
+    for (const m of String(this.cols || "").matchAll(/(\w+):(\w+(?:->>?\w+)+)/g)) for (const r of out) r[m[1]] = get(r, m[2])
     return this.one ? { data: out[0] ?? null, error: out[0] || this.maybe ? null : { message: "no row" } } : { data: out, count: out.length, error: null }
   }
   then(ok, no) { return Promise.resolve().then(() => this.run()).then(ok, no) }

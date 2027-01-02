@@ -12,6 +12,8 @@ import { getShopifyToken } from "./shopify-sessions"
 import { READ_BACK } from "./backcheck-rules"
 import { near495 } from "./sale-cap"
 import { laddersOf } from "./product-match-server"
+import { GOOGLE_STORES } from "./store-products"
+import { feedGap, cantCompare, type FeedGap, type LiveNow } from "./feed-gap"
 
 export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
@@ -186,12 +188,16 @@ export async function syncStore(s: GmcSettings) {
 
   const productKeys: Record<string, 1> = {}
   const pendingKeys: Record<string, 1> = {}
+  const inGoogle = { ids: new Set<string>(), offers: 0, other: 0, cut: !!products.cut } // which Shopify products Google has (saveFeedGap)
   const current: Record<string, Omit<IssueRow, "first_seen">> = {}
   for (const p of products) {
     const offer = p.offerId || (p.name || "").split("~").pop() || ""
     if (!offer) continue
     const ids = shopifyIds(offer)
     productKeys[ids.productId || offer] = 1
+    inGoogle.offers++
+    if (ids.productId) inGoogle.ids.add(ids.productId)
+    else inGoogle.other++
     for (const iss of p.productStatus?.itemLevelIssues || []) {
       if (iss.severity !== "DISAPPROVED" && iss.severity !== "DEMOTED") continue
       const code = iss.code || iss.description || "unknown"
@@ -297,11 +303,77 @@ export async function syncStore(s: GmcSettings) {
   // Products still in Google's first review (not rejected): shown as a note on GMC Health
   await db.from("sync_status").upsert({ key: `gmc-pending:${s.store}`, ran_at: new Date().toISOString(), ok: true, result: { products: Object.keys(pendingKeys).length } }, { onConflict: "key" })
 
+  // Never a reason for the sync itself to fail: then the last good answer stays, and this run says why
+  const gap = await saveFeedGap(s.store, s.merchant_id, inGoogle).catch((e) => `not compared: ${e instanceof Error ? e.message : String(e)}`)
+
   return {
-    store: s.store, items: products.length, products: Object.keys(productKeys).length, pending_review: Object.keys(pendingKeys).length,
+    store: s.store, not_in_google: gap, items: products.length, products: Object.keys(productKeys).length, pending_review: Object.keys(pendingKeys).length,
     open_issues: rows.length, new_issues: rows.filter((r) => r.first_seen === today && !openSince[`${r.offer_id}|${r.issue_code}`]).length,
     resolved: (resolved || []).length, price_suggestions: insights, price_suggestions_error: insightsError,
   }
+}
+
+// Live products that are not in Google (lib/feed-gap.ts). One small row per store: which Shopify products Google has now,
+// and the last good comparison with what is live in Shopify.
+const FEED_KEY = (store: string) => `gmc-feed:${store}`
+type SavedFeed = { merchant_id: string; ids: string[]; gap: FeedGap | null }
+
+async function saveFeedGap(store: string, merchantId: string, google: { ids: Set<string>; offers: number; other: number; cut: boolean }): Promise<number | string> {
+  const db = getServiceClient()
+  const { data, error } = await db.from("sync_status").select("result").eq("key", FEED_KEY(store)).maybeSingle()
+  if (error) throw new Error(error.message)
+  const old = data?.result as SavedFeed | null | undefined
+  const before = old?.merchant_id === merchantId ? old : null // another account's answer says nothing about this one
+  const save = async (gap: FeedGap | null) => {
+    const result: SavedFeed = { merchant_id: merchantId, ids: Array.from(google.ids), gap }
+    const { error: e } = await db.from("sync_status").upsert({ key: FEED_KEY(store), ran_at: new Date().toISOString(), ok: true, result }, { onConflict: "key" })
+    if (e) throw new Error(e.message)
+  }
+  let gap: FeedGap | null = null, why: string | null = null
+  try {
+    const { live, known } = await liveNow(store)
+    why = cantCompare({ google: { products: google.ids.size, before: before?.ids.length ?? null, offers: google.offers, other: google.other, cut: google.cut }, live: live.length, known })
+    if (!why) gap = feedGap(store, live, google.ids, new Date().toISOString())
+  } catch (e) { why = e instanceof Error ? e.message : String(e) }
+  // A list that was cut off is not what Google has: the one before stays for the next check
+  if (!google.cut) await save(gap || before?.gap || null)
+  return gap ? gap.missing : `not compared: ${why}`
+}
+
+// Every product that is live (active) in Shopify now: 2 short calls for a store of 430. Live since = the day it was published,
+// or the day it was put live again when that is later (the hourly check keeps when the status changed).
+async function liveNow(store: string): Promise<{ live: LiveNow[]; known: number | null }> {
+  const snap = await selectAll<{ product_id: string; status: string; status_changed_at: string | null }>(getServiceClient(), "feed_snapshot", "product_id,status,status_changed_at", (q) => q.eq("store", store), "product_id")
+  const changed = new Map(snap.map((r) => [r.product_id, r.status === "active" ? r.status_changed_at : null]))
+  const live: LiveNow[] = []
+  let since = 0
+  for (let page = 0; ; page++) {
+    if (page === 40) throw new Error("Shopify has more products than were read")
+    const j = await shopify<{ products?: { id: number; title: string; handle: string; published_at: string | null }[] }>(store, `products.json?status=active&limit=250&since_id=${since}&fields=id,title,handle,published_at`)
+    if (!Array.isArray(j.products)) throw new Error("Shopify gave no list of products")
+    for (const p of j.products) {
+      const again = changed.get(String(p.id))
+      live.push({
+        id: String(p.id), title: p.title, url: GOOGLE_STORES[store] && p.handle ? `https://${GOOGLE_STORES[store]}/products/${p.handle}` : null,
+        since: again && (!p.published_at || Date.parse(again) > Date.parse(p.published_at)) ? again : p.published_at,
+      })
+    }
+    if (j.products.length < 250) break
+    since = j.products[j.products.length - 1].id
+  }
+  return { live, known: snap.length ? snap.filter((r) => r.status === "active").length : null }
+}
+
+// What the pages and the to-do show: one entry per store that could be compared with the account it has now. null = no store
+// yet. unknown = linked to Google, but there is no answer yet (never "all in Google")
+export async function loadFeedGap(settings: GmcSettings[]): Promise<{ feed_gap: FeedGap[] | null; unknown: string[] }> {
+  const linked = settings.filter((s) => s.merchant_id)
+  if (!linked.length) return { feed_gap: null, unknown: [] }
+  const { data, error } = await getServiceClient().from("sync_status").select("key,result").in("key", linked.map((s) => FEED_KEY(s.store)))
+  if (error) throw new Error(error.message)
+  const gapOf = (s: GmcSettings) => { const r = (data || []).find((x) => x.key === FEED_KEY(s.store))?.result as SavedFeed | null | undefined; return r?.merchant_id === s.merchant_id ? r?.gap || null : null }
+  const found = linked.map(gapOf).filter((g): g is FeedGap => !!g)
+  return { feed_gap: found.length ? found : null, unknown: linked.filter((s) => !gapOf(s)).map((s) => s.store) }
 }
 
 // Close open issues, keys "offer|code". In parts of 200: one update over thousands of rows runs into the database's time limit
@@ -337,6 +409,7 @@ export async function clearMerchantData(store: string): Promise<{ closed: number
     await db.from("gmc_price_insights").delete().eq("store", store),
     await db.from("gmc_settings").update({ feed_products: null, feed_items: null, last_sync_at: null, last_sync_error: null }).eq("store", store),
     await db.from("sync_status").upsert({ key: `gmc-pending:${store}`, ran_at: new Date().toISOString(), ok: true, result: { products: 0 } }, { onConflict: "key" }),
+    await db.from("sync_status").delete().eq("key", FEED_KEY(store)), // what the old account had is no answer for this store
   ]
   for (const { error } of steps) if (error) throw new Error(error.message)
   try { revalidateTag(GMC_ISSUES_TAG) } catch { /* outside a request */ }
@@ -865,6 +938,11 @@ export async function processQueue() {
   }
   return { applied, moved_to_tomorrow: moved, failed }
 }
+
+// The morning run in plain words when waiting changes failed (also one that was only partly done); null = none did.
+// Changes that wait for tomorrow's places are no failure. Not too long: the sidebar shows 120 characters.
+export const queueProblem = (q: { applied: number; failed: number }): string | null =>
+  q.failed ? `${q.failed} of ${q.applied + q.failed} waiting feed change${q.applied + q.failed === 1 ? "" : "s"} failed. The reason is on GMC Health, tab Change log.` : null
 
 // Short "how to fix" per type of GMC issue (my notes, based on Google's help pages; Google's own
 // resolution text and help link are shown next to it)

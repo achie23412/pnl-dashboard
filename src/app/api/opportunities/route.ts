@@ -4,6 +4,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { recomputeOpportunities, selectAll, selectAllFast, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
 import { patternSummary, type CompetitorProduct } from "@/lib/opportunity-engine"
 import { ENGLISH_MARKETS } from "@/lib/competitor-rules"
+import { hasIdeas } from "@/lib/idea-list"
 
 // 300 s: while the full competitor scan writes, loading every idea can take longer than 60 s (16 Dec 2026)
 export const maxDuration = 300
@@ -101,6 +102,23 @@ export async function GET(req: NextRequest) {
     try {
       const rows = await topReview(db, 500, (qq) => words.reduce((acc, w) => acc.ilike("title", `%${w.replace(/[%_,()]/g, "")}%`), qq))
       return NextResponse.json({ opportunities: rows.map(lighten) })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+  }
+  // ?usable=1 → only whether there is anything to pick from, for the Full process button. It read the whole list for this
+  // one answer, megabytes (owner, 2 Jan 2027: "go fix all"). The same rule as before (lib/idea-list.ts), and it stops at the
+  // first page with one in it
+  if (req.nextUrl.searchParams.get("usable")) {
+    try {
+      for (let last = 0; ;) {
+        const { data, error } = await db.from("opportunities").select("id,status,priority_reason").in("status", REVIEW).like("priority_reason", "Bestseller%").gt("id", last).order("id").limit(1000)
+        if (error) throw new Error(error.message)
+        const rows = (data || []) as { id: number; status: string; priority_reason: string | null }[]
+        if (hasIdeas(rows)) return NextResponse.json({ usable: true })
+        if (rows.length < 1000) return NextResponse.json({ usable: false })
+        last = rows[rows.length - 1].id
+      }
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
     }

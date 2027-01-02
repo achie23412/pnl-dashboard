@@ -4,6 +4,9 @@
 // listings have prio" (17 Dec 2026): more new listings came in per day than USAdrop quotes, so live products never got
 // their turn. USAdrop quotes on Ready for Quotation and in its Excel; not one row of their Google Sheet was ever filled in.
 //
+// A product that was live and is a draft again isn't asked: withoutDrafted (lib/drafted-quotes.ts) takes its question out of
+// `items` before they come here (owner, 2 Jan 2027).
+//
 // The menu's number is the same count (31 Dec 2026): from the small list liveQuoteRows saves after each good read, because
 // the menu can't read four stores every 5 minutes.
 type LiveRow = { status: string; rank: number; listing_quote?: string | null }
