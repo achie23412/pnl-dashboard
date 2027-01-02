@@ -5,7 +5,7 @@ import { PickBox, PickLine } from "@/components/motion"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel, ROW_BORDER } from "@/components/ui"
-import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, cleanNote, type CsRefund, type RefundHistory, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, EUR_OPEN, cleanNote, type CsRefund, type RefundHistory, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
@@ -318,7 +318,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
       <div>
         <SectionLabel>Shopify</SectionLabel>
         <div className="text-[11.5px] space-y-0.5 mb-3" style={{ color: "var(--text-muted)" }}>
-          <div>Amount logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
+          <div>Amount logged: {money(Number(row.amount), row.currency)}{row.currency === "EUR" ? "" : row.amount_eur == null ? ` (${EUR_OPEN})` : ` (€${Number(row.amount_eur).toFixed(2)})`}</div>
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
           {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>{row.shopify_refunded == null && row.shopify_status !== "no_order" ? "Last tried" : "Last checked"} {when(row.shopify_checked_at)}</div>}
           {row.refund_confirmed_by && <div style={{ color: "var(--green)" }}>✓ &quot;I refunded it&quot; by {row.refund_confirmed_by}{row.refund_confirmed_at ? ` · ${when(row.refund_confirmed_at)}` : ""}</div>}

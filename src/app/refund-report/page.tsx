@@ -10,7 +10,8 @@ import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
+import { STORE_CURRENCY, BACKUP_RATES_TEXT, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
+import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
 import { reasonShort, money, isGuessed, cleanNote, type CsRefund } from "@/lib/cs-log"
 import { withoutReason, guessToCheck } from "@/lib/refund-rows"
 import { dropStopped, isHiddenRow, STORE_COLORS, storeLabel } from "@/lib/constants"
@@ -47,6 +48,7 @@ export default function RefundReportPage() {
   // silent = live reload: no spinner, and a reload with errors keeps the data already on screen.
   // reqId drops a response that lands after a newer full load started (e.g. the period was changed).
   const reqId = useRef(0)
+  const goodRates = useRef<GoodRates>(null) // the last ECB rates that did load, for a reload whose rate download fails
   const load = (silent = false) => {
     const id = silent ? reqId.current : ++reqId.current
     if (!silent) setLoading(true)
@@ -67,7 +69,9 @@ export default function RefundReportPage() {
         setRev(dropStopped(r.data as Rev[]))
         setRefunds(dropStopped(f.data as Ref[]))
         setLog(((l.rows || []) as CsRefund[]).filter((y) => y.refund_date >= from && !isHiddenRow(y.store, y.refund_date)))
-        setRates(x)
+        const kept = keepGoodRates(goodRates.current, `${from}|${to}`, x)
+        goodRates.current = kept.last
+        setRates(kept.rates)
       })
       .catch((e: unknown) => errs.push(e instanceof Error ? e.message : String(e)))
       .finally(() => {
@@ -171,6 +175,8 @@ export default function RefundReportPage() {
       </FilterBar>
       <FixBanner />
       {errors.length > 0 && <Notice tone="error">Couldn&apos;t load everything: {errors.join(" · ")}</Notice>}
+      {/* The amounts below are in euros at the backup rates then: said, like on Profit & Loss (owner, 2 Jan 2027: "go fix all") */}
+      {rates?.fallback && <Notice tone="warning">{BACKUP_RATES_TEXT}</Notice>}
       {loading && rev.length === 0 ? (
         <Loading>Loading refunds…</Loading>
       ) : (

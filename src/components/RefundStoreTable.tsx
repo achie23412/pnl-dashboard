@@ -4,12 +4,12 @@
 // "Still to refund" is always every open refund (any date).
 import { useEffect, useMemo, useState } from "react"
 import { db } from "@/lib/db-client"
-import { Panel, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Badge, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { More } from "@/components/Section"
-import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
+import { STORE_CURRENCY, BACKUP_RATES_TEXT, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { REFUND_REASONS, REFUND_TYPES, money, type CsRefund } from "@/lib/cs-log"
 import { dropStopped, STORE_COLORS, storeLabel } from "@/lib/constants"
 
@@ -137,6 +137,7 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
             <button type="button" onClick={() => { setFReason(EMPTY_FILTER); setFType(EMPTY_FILTER) }} className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>clear filters</button>
           )}
         </FilterBar>
+        {rates?.fallback && <Notice tone="warning">{BACKUP_RATES_TEXT}</Notice>}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full">

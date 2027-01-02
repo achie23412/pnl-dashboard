@@ -20,7 +20,7 @@ import { mediaBuyerRate } from "@/lib/fee-settings"
 import { roasOf } from "@/lib/finance-guards"
 import { useFeeSettingsRead } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
-import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
+import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, BACKUP_RATES_TEXT, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -334,7 +334,7 @@ export default function ProfitLossPage() {
       </FilterBar>
 
       {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
-      {raw && rates.fallback && <Notice tone="warning">Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off.</Notice>}
+      {raw && rates.fallback && <Notice tone="warning">{BACKUP_RATES_TEXT}</Notice>}
       {raw && feeNotLoaded && <Notice tone="warning">Media buyer fee not loaded, so the fees are too low and profit too high.</Notice>}
       {!raw && !error && <Loading>Loading revenue, ad spend, refunds and COGS…</Loading>}
 

@@ -6,8 +6,9 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
-import { fetchEurRates, toEur } from "@/lib/currency"
+import { eurToSave, fetchEurRates } from "@/lib/currency"
 import { shopDay } from "@/lib/finance-guards"
+import { selectAll } from "@/lib/opportunity-db"
 import { EXTRA_MARK, GUESS_TEXT, IMPORTED_BY, refundTag, refundsToImport } from "@/lib/refund-rows"
 
 const API = "2026-10"
@@ -90,7 +91,31 @@ function guessReason(note: string, o: Order): string {
   return "other"
 }
 
-export async function importShopifyRefunds(days = 45): Promise<{ imported: number; skipped: number; failed: string[] }> {
+// Refunds logged or imported while the ECB rates couldn't be read have no euro amount yet: filled in here, at the rate of
+// their own refund date, as soon as the rates are there. At most 200 a run, from the newest 300 days first, so the rates of
+// one run are never asked over years. Only the euro amount, never the refund itself, and never one that is already known
+// (owner, 2 Jan 2027: "go fix all"). Returns how many were filled in.
+export async function fillOpenEuros(): Promise<number> {
+  const db = getServiceClient()
+  const day = (r: { refund_date: string }) => String(r.refund_date).slice(0, 10)
+  const open = (await selectAll<{ id: number; amount: number | string | null; currency: string; refund_date: string }>(db, "cs_refunds", "id,amount,currency,refund_date", (q) => q.is("amount_eur", null), "id"))
+    .filter((r) => r.amount != null && ["EUR", "USD", "GBP", "AUD"].includes(r.currency)).sort((a, b) => day(b).localeCompare(day(a))).slice(0, 200)
+  if (!open.length) return 0
+  const to = day(open[0]), from = new Date(Date.parse(to) - 300 * 86400000).toISOString().slice(0, 10)
+  const now = open.filter((r) => day(r) >= from)
+  const fx = await fetchEurRates(day(now[now.length - 1]), to)
+  let filled = 0
+  for (const r of now) {
+    const eur = eurToSave(Number(r.amount), r.currency, day(r), fx)
+    if (eur == null) continue
+    const { error } = await db.from("cs_refunds").update({ amount_eur: eur }).eq("id", r.id).eq("amount", r.amount).is("amount_eur", null)
+    if (error) throw new Error(error.message)
+    filled++
+  }
+  return filled
+}
+
+export async function importShopifyRefunds(days = 45): Promise<{ imported: number; skipped: number; failed: string[]; euros_filled: number }> {
   const db = getServiceClient()
   const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
   // Each refund in EUR at the ECB rate of its own refund date, like P&L (audit, 20 Dec 2026: was today's rate)
@@ -98,6 +123,7 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
   let imported = 0
   let skipped = 0
   const failed: string[] = []
+  const euros_filled = await fillOpenEuros().catch((e) => { failed.push(`open euro amounts: ${e instanceof Error ? e.message : String(e)}`); return 0 })
 
   for (const [store, cfg] of Object.entries(SHOPIFY_STORES)) {
     try {
@@ -140,9 +166,7 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
           // The shop's own day (as the revenue and the P&L refunds count it), not the UTC day: a late-evening US refund
           // belongs to that evening (audit, 20 Dec 2026)
           const refundDate = tz ? shopDay(r.createdAt, tz) : r.createdAt.slice(0, 10)
-          const amountEur = currency === "USD" || currency === "GBP" || currency === "AUD"
-            ? Math.round(toEur(amount, currency, refundDate, fx) * 100) / 100
-            : Math.round(amount * 100) / 100
+          const amountEur = eurToSave(amount, currency, refundDate, fx) // null = no ECB rate read: fillOpenEuros does it next time
           // Already paid out in Shopify, so above the limit it's flagged for the Owner, not "waiting"
           const approval = "not_needed"
           const note = (r.note || "").trim()
@@ -185,5 +209,5 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
       failed.push(`${store}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
-  return { imported, skipped, failed }
+  return { imported, skipped, failed, euros_filled }
 }

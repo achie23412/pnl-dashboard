@@ -124,21 +124,22 @@ export interface CashflowData {
   whop_uncovered: string[] // stores taking Whop payments without a Whop account connected here
   excluded_orders: { count: number; eur: number } // unpaid, voided or test orders left out of incoming
   unread_stores?: string[] // stores whose sales couldn't be read: missing from money in (an older saved copy has no list)
+  backup_rates?: boolean // the ECB rates couldn't be read: the amounts are on the backup rates (owner, 2 Jan 2027)
   notes: string[]
 }
 
-// For the 30-minute cache (/api/cashflow): an answer without a store's sales is thrown, so it's never kept. The route
-// shows the data inside it once, with the warning (audit, 22 Dec 2026)
+// For the 30-minute cache (/api/cashflow): an answer without a store's sales, or on the backup rates (owner, 2 Jan 2027),
+// is thrown, so it's never kept. The route shows the data inside it once, with the warning (audit, 22 Dec 2026)
 export class CashflowPartial extends Error {
   data: CashflowData
   constructor(data: CashflowData) {
-    super(`No sales read for ${(data.unread_stores || []).join(", ")}`)
+    super([data.unread_stores?.length && `No sales read for ${data.unread_stores.join(", ")}`, data.backup_rates && "No ECB rates read"].filter(Boolean).join(" · "))
     this.data = data
   }
 }
 export async function buildCashflowComplete(): Promise<CashflowData> {
   const data = await buildCashflow()
-  if (data.unread_stores?.length) throw new CashflowPartial(data)
+  if (data.unread_stores?.length || data.backup_rates) throw new CashflowPartial(data)
   return data
 }
 
@@ -459,6 +460,7 @@ export async function buildCashflow(): Promise<CashflowData> {
     whop_uncovered: whopUncovered,
     excluded_orders: { count: excluded.count, eur: round(excluded.eur) },
     unread_stores: unread,
+    backup_rates: rates.fallback,
     notes: [
       ...(unread.length ? [`No sales read for: ${unread.join(", ")} (Shopify and Windsor didn't answer). Their money in is missing here, not zero.`] : []),
       "Shopify Payments balance is read live from each store's Shopify Payments account: not yet paid out (pending) + payouts already created on their way to the bank (in transit). A store marked \"30-day estimate\" couldn't be read live.",

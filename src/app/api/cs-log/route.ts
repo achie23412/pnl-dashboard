@@ -4,7 +4,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { REFUND_REASONS, isOurCode, money } from "@/lib/cs-log"
 import { makeCode, setCode } from "@/lib/store-credit"
-import { fetchEurRates, toEur } from "@/lib/currency"
+import { eurToSave, fetchEurRates } from "@/lib/currency"
 import { approvalFor, openDisputes, openDisputesByNumber, refundedInShopify } from "@/lib/refund-control"
 import { findOrder } from "@/lib/refund-link"
 import { duplicateText, editedNote, isExtra, tooMuch, withExtra, withoutExtra } from "@/lib/refund-rows"
@@ -251,7 +251,7 @@ export async function POST(req: Request) {
     if (body.extra_refund === true) row.reason_note = withExtra(row.reason_note as string)
     if (row.threat) row.refund_type = row.refund_type === "full_after_return" ? "full_after_return" : "full" // threat = refund in full at once
     row.amount_eur = await toEurOn(Number(row.amount), String(row.currency), String(row.refund_date))
-    row.approval_status = approvalFor(row.amount_eur as number, !!row.threat)
+    row.approval_status = approvalFor(row.amount_eur as number | null, !!row.threat)
     row.shopify_status = row.shopify_order_id ? "checking" : "no_order"
   }
   // No code typed in = the dashboard makes one in Shopify (owner, 28 Dec 2026). Shopify first, so a code on the page always works
@@ -398,7 +398,7 @@ export async function PATCH(req: Request) {
     if (!Object.keys(upd).length) return NextResponse.json({ row: cur.data })
     // The amount itself is never changed here: only its EUR value, at the ECB rate of the (new) refund date
     if ("amount" in upd || "refund_date" in upd) upd.amount_eur = await toEurOn(Number(upd.amount ?? cur.data.amount), String(cur.data.currency), String(upd.refund_date ?? cur.data.refund_date))
-    const amountEur = (upd.amount_eur ?? cur.data.amount_eur) as number | null
+    const amountEur = ("amount_eur" in upd ? upd.amount_eur : cur.data.amount_eur) as number | null // not known yet stays so, never the old amount
     const threat = (upd.threat ?? cur.data.threat) as boolean
     // A bigger amount after approval needs a new approval.
     const keep = cur.data.approval_status === "approved" && !("amount" in upd && Number(upd.amount) > Number(cur.data.amount)) ? "approved" : cur.data.approval_status === "rejected" ? "rejected" : null
@@ -417,12 +417,12 @@ export async function PATCH(req: Request) {
 }
 
 // EUR at the ECB rate of the refund date, the same rate P&L uses for that day (audit, 20 Dec 2026: this was the rate of
-// the day it was logged, so the 30-day total and the approval tier drifted from P&L)
-async function toEurOn(amount: number, currency: string, date: string): Promise<number> {
-  if (currency !== "USD" && currency !== "GBP" && currency !== "AUD") return Math.round(amount * 100) / 100
+// the day it was logged, so the 30-day total and the approval tier drifted from P&L). null = the ECB rates couldn't be
+// read: the refund is saved without a euro amount, and the next refund import fills it in (fillOpenEuros)
+async function toEurOn(amount: number, currency: string, date: string): Promise<number | null> {
+  if (currency === "EUR") return Math.round(amount * 100) / 100
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10)
-  const rates = await fetchEurRates(day, day)
-  return Math.round(toEur(amount, currency, day, rates) * 100) / 100
+  return eurToSave(amount, currency, day, await fetchEurRates(day, day))
 }
 
 async function history(refundId: number, by: string | null, action: string, changes: Record<string, unknown>) {

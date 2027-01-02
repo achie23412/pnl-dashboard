@@ -60,6 +60,7 @@ export interface RefundLoss {
   cogs_eur: number
   shipping_eur: number
   refund_eur: number
+  refund_open: boolean // no saved euro amount yet (no exchange rate read then): refund_eur and net_loss_eur are at today's rate
   cogs_counted: boolean // false: nothing to recover, or already counted on another refund of this order
   cog_left_eur: number // the COG that still needs to be recovered
   cog_text: string // what happens with it: "asked in Slack on 24 Dec, no answer yet"
@@ -180,6 +181,7 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
       cogs_eur: r2(toEur(cogs, "USD")),
       shipping_eur: r2(toEur(shipping, "USD")),
       refund_eur: r2(refundEur),
+      refund_open: r.amount_eur == null && (r.currency || STORE_CURRENCY[r.store] || "EUR") !== "EUR",
       cogs_counted: counted,
       cog_left_eur: r2(toEur(lostUsd, "USD")),
       cog_text: other ? "COG counted on another refund of this order" : !found ? "" : !state && !isFull(r.refund_type) ? "only part of the money back, no COG to recover" : info.text,

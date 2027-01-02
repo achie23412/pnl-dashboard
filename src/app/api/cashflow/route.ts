@@ -6,7 +6,7 @@ export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 // Cached 30 minutes: Windsor + Supabase reads take a few seconds. The tag clears it when costs change (cron/cogs). An
-// answer without a store's sales is never kept, only shown once with its note (audit, 22 Dec 2026).
+// answer without a store's sales or on backup exchange rates is never kept, only shown once with its note (audit, 22 Dec 2026).
 const getCashflow = unstable_cache(buildCashflowComplete, ["cashflow-v2"], { revalidate: 1800, tags: ["cashflow"] })
 
 export async function GET(req: Request) {

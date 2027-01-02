@@ -5,7 +5,7 @@ import { Panel, Notice, Loading, Button, TH, TD, ROW_BORDER } from "@/components
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { CashflowData } from "@/lib/cashflow"
 import { useLiveReload } from "@/lib/live"
-import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
+import { fetchEurRates, toEur, BACKUP_RATES_TEXT, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
 import { AmountInput } from "@/components/cashflow/AmountInput"
 import { amountText, typedAmount } from "@/lib/typed-amount"
@@ -106,6 +106,11 @@ export default function CashflowPage() {
   const [manual, setManual] = useState<Manual>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
+  const [backupRates, setBackupRates] = useState(false) // the rates were asked and couldn't be read: USAdrop, ShipGoods and Whop payouts are on the backup rates
+  const loadRates = () => {
+    const today = new Date().toISOString().slice(0, 10)
+    return fetchEurRates(today, today).then((r) => { setRates(r); setBackupRates(r.fallback) }).catch(() => setBackupRates(true))
+  }
   // USAdrop orders not on an invoice yet = money we still owe USAdrop (USAdrop prices only; no price = $0)
   // last: the latest uploaded USAdrop invoice (its orders count as paid and leave the open invoices)
   // failed: the stores whose orders couldn't be read (null = nothing was read, so the amount isn't known; audit, 22 Dec 2026)
@@ -130,8 +135,7 @@ export default function CashflowPage() {
   useEffect(() => { loadUdOpen() }, [])
 
   useEffect(() => {
-    const today = new Date().toISOString().slice(0, 10)
-    fetchEurRates(today, today).then(setRates).catch(() => {})
+    loadRates()
     fetch("/api/processor-balances")
       .then((r) => r.json())
       .then(async (j) => {
@@ -192,6 +196,7 @@ export default function CashflowPage() {
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
         setData(j)
         setError(null)
+        if (j.backup_rates) return // shown, not kept for the next time this page opens
         try {
           localStorage.setItem(CACHE_KEY, JSON.stringify(j))
         } catch {
@@ -216,7 +221,7 @@ export default function CashflowPage() {
         setManual(m)
       })
       .catch(() => {})
-  useLiveReload(() => Promise.all([loadCashflow(true), reloadManual(), loadUdOpen()]))
+  useLiveReload(() => Promise.all([loadCashflow(true), reloadManual(), loadUdOpen(), backupRates ? loadRates() : null]))
 
   const t = data?.totals
   const todayIso = new Date().toISOString().slice(0, 10)
@@ -318,6 +323,7 @@ export default function CashflowPage() {
       {data && t && (
         <>
         {!!data.unread_stores?.length && <Notice tone="warning">No sales read for: {data.unread_stores.join(", ")}. Their money in is missing here.</Notice>}
+        {(backupRates || data.backup_rates) && <Notice tone="warning">{BACKUP_RATES_TEXT}</Notice>}
         {bankStale && <Notice tone="warning">{bankStale}</Notice>}
         <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} extraMissing={udMissing ? [`USAdrop orders of ${udMissing}`] : []} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
         {/* Paid USAdrop? Drop the invoice here: its orders count as paid, leave "Open invoices" and get their exact COGS

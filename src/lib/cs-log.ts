@@ -153,5 +153,12 @@ export interface CsStoreCredit {
 }
 
 export const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
+// A refund's saved euro amount. null = not known yet: the exchange rates couldn't be read when it was saved, the next refund
+// import fills it in. Show that in words, never as €0 (owner, 2 Jan 2027: "go fix all")
+export const refundEur = (r: { amount: number; currency: string; amount_eur: number | null }): number | null =>
+  r.amount_eur != null ? Number(r.amount_eur) : r.currency === "EUR" ? Number(r.amount) || 0 : null
+export const EUR_OPEN = "not known in € yet"
+export const EUR_OPEN_WHY = "The exchange rates couldn't be read when this refund was saved. The daily refund check (08:00) fills in the euro amount."
+
 export const money = (n: number | null | undefined, cur = "EUR") =>
   n == null ? "—" : `${CURRENCY_SIGN[cur] || cur + " "}${n.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

@@ -34,6 +34,9 @@ export interface EurRates {
 // A rate service that hangs never keeps a page on "Loading" (audit, 22 Dec 2026)
 const WAIT = () => ({ signal: AbortSignal.timeout(10_000) })
 
+// Said in one line on every page whose amounts were worked out with them
+export const BACKUP_RATES_TEXT = "Could not get today's ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off."
+
 export const FALLBACK_RATES: EurRates = { dates: [], byDate: {}, fallback: true }
 
 export async function fetchEurRates(from: string, to: string): Promise<EurRates> {
@@ -100,6 +103,15 @@ export function rateUsed(currency: Exclude<Currency, "EUR">, date: string, rates
   const d = found >= 0 ? dates[found] : dates[0]
   const rate = byDate[d]?.[currency]
   return rate ? { rate, day: d } : { rate: FALLBACK[currency], day: null }
+}
+
+// A euro amount that is SAVED (the refund log): only at a real ECB rate. null = no rate read, so it isn't known yet and a
+// later run fills it in. A saved amount on the backup rates above stayed wrong for good (owner, 2 Jan 2027: "go fix all")
+export function eurToSave(amount: number, currency: string, date: string, rates: EurRates): number | null {
+  if (currency === "EUR") return Math.round(amount * 100) / 100
+  if (currency !== "USD" && currency !== "GBP" && currency !== "AUD") return null // no rate for it here, so never counted as euros
+  const { rate, day } = rateUsed(currency, date, rates)
+  return day ? Math.round((amount / rate) * 100) / 100 : null
 }
 
 export function toEur(amount: number, currency: Currency, date: string, rates: EurRates): number {

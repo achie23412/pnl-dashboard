@@ -22,9 +22,11 @@ fake("@/lib/windsor", { fetchWindsor: async (source) => { if (windsor.down) thro
 fake("@/lib/whop", { whopAccounts: () => [], fetchWhopBalance: async () => null })
 fake("@/lib/paypal", { paypalConfigured: () => false, fetchPaypalBalances: async () => [] })
 fake("@/lib/paypal-orders", { paypalMoves: async () => ({ moves: [], errors: [] }) })
+const ecb = { down: false }
 // The old code read orders over REST: same order there, with only the order total
 let rest = () => Response.json({})
 globalThis.fetch = async (u) => {
+  if (String(u).includes("frankfurter") && ecb.down) return new Response("busy", { status: 503 })
   if (String(u).includes("frankfurter")) return Response.json({ rates: { [today]: { USD: 1.1, GBP: 0.85, AUD: 1.7 } } })
   return rest(String(u))
 }
@@ -99,8 +101,15 @@ test("the Cashflow page gets a half answer with its note once; only a complete o
   windsor.down = true
   assert.deepEqual(await get(), [200, ["Walsh & Farley"]])
   assert.equal(kept, null)
+  // On the backup exchange rates: shown with its mark, not kept (owner, 2 Jan 2027: "go fix all")
   windsor.down = false
+  ecb.down = true
+  const res = await (await GET(new Request("https://dash.test/api/cashflow"))).json()
+  assert.deepEqual([res.backup_rates, res.unread_stores], [true, []])
+  assert.equal(kept, null)
+  await assert.rejects(cash.buildCashflowComplete(), /No ECB rates read/)
+  ecb.down = false
   assert.deepEqual(await get(), [200, []])
-  assert.ok(kept)
+  assert.equal(kept.backup_rates, false)
   assert.deepEqual(tags, ["cashflow"])
 })

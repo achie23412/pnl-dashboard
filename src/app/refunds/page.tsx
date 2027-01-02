@@ -15,7 +15,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
-import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, isGuessed, cleanNote, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, refundEur, EUR_OPEN, EUR_OPEN_WHY, isGuessed, cleanNote, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { REASON_REQUIRED_FROM } from "@/lib/refund-rows"
 import { RefundDetail, DISPUTE_QUESTION } from "@/components/RefundDetail"
 import { RefundSop } from "@/components/RefundSop"
@@ -455,15 +455,16 @@ export default function RefundsPage() {
   const since = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10) // today + 29 days before = 30 days (same as the Per store table)
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
-  const last30Eur = last30.reduce((a, r) => a + (Number(r.amount_eur) || 0), 0)
+  const last30Eur = last30.reduce((a, r) => a + (refundEur(r) || 0), 0)
+  const last30Open = last30.filter((r) => refundEur(r) == null).length // left out of the euro total, so there is no refund rate
   // Click a store's "still to refund" → only that store's open refunds
   const showStoreOpen = (s: string) => {
     setOnlyOpen(true); setOnlyVague(false); setFStage(EMPTY_FILTER); setFStore({ mode: "include", values: [s] }); showList()
   }
   // Every reason in the last 30 days: refunds, € and share (most first)
-  const reasons30 = Object.entries(last30.reduce<Record<string, { n: number; eur: number }>>((a, r) => {
-    const x = a[r.reason] || { n: 0, eur: 0 }
-    return { ...a, [r.reason]: { n: x.n + 1, eur: x.eur + (Number(r.amount_eur) || 0) } }
+  const reasons30 = Object.entries(last30.reduce<Record<string, { n: number; eur: number; open: number }>>((a, r) => {
+    const x = a[r.reason] || { n: 0, eur: 0, open: 0 }, e = refundEur(r)
+    return { ...a, [r.reason]: { n: x.n + 1, eur: x.eur + (e || 0), open: x.open + (e == null ? 1 : 0) } }
   }, {})).sort((a, b) => b[1].n - a[1].n || b[1].eur - a[1].eur)
   // Click a reason → the refund list below shows only that reason
   const showReason = (reason: string) => {
@@ -483,7 +484,7 @@ export default function RefundsPage() {
       // open refunds; "Show all reasons" on the reasons panel opens every reason.
       stats={[
         { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: notDone.length ? undefined : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined },
-        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"}`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
+        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: last30Open ? `${last30.length} refunds, ${last30Open} ${EUR_OPEN}` : `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"}`, color: !last30Open && rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonShort(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
@@ -542,7 +543,7 @@ export default function RefundsPage() {
                               <span className="text-[11.5px] tabular-nums w-10 text-right" style={{ color: "var(--text-muted)" }}>{share.toFixed(0)}%</span>
                             </div>
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{x.eur > 0 ? money(x.eur, "EUR") : "—"}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{x.eur > 0 ? money(x.eur, "EUR") : x.open ? null : "—"}{x.open > 0 && <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }} title={EUR_OPEN_WHY}>{x.open} {EUR_OPEN}</span>}</td>
                         </tr>
                         {isOpen && (
                           <tr style={ROW_BORDER}>
@@ -848,10 +849,10 @@ export default function RefundsPage() {
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}
-                      {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
+                      {r.currency !== "EUR" && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }} title={r.amount_eur == null ? EUR_OPEN_WHY : undefined}>{r.amount_eur == null ? EUR_OPEN : `€${Number(r.amount_eur).toFixed(2)}`}</span>}
                     </td>
-                    <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: loss[r.id] ? "var(--red)" : "var(--text-dim)" }}>
-                      {loss[r.id] ? `€${loss[r.id].net_loss_eur.toFixed(2)}` : "—"}
+                    <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: loss[r.id] && !loss[r.id].refund_open ? "var(--red)" : "var(--text-dim)" }} title={loss[r.id]?.refund_open ? EUR_OPEN_WHY : undefined}>
+                      {loss[r.id]?.refund_open ? EUR_OPEN : loss[r.id] ? `€${loss[r.id].net_loss_eur.toFixed(2)}` : "—"}
                     </td>
                     <td className={TD}>
                       {(() => {
@@ -906,9 +907,9 @@ export default function RefundsPage() {
                               <span style={{ color: "var(--text-dim)" }}>No ShipGoods or USAdrop order for this refund (not shipped yet, or not loaded yet)</span>
                             )}
                             <span className="font-medium" style={{ color: "var(--red)" }}>
-                              Net loss €{loss[r.id].net_loss_eur.toFixed(2)}
+                              Net loss {loss[r.id].refund_open ? EUR_OPEN : `€${loss[r.id].net_loss_eur.toFixed(2)}`}
                               <span className="font-normal" style={{ color: "var(--text-dim)" }}>
-                                {" "}= refund €{loss[r.id].refund_eur.toFixed(2)}
+                                {" "}= refund {loss[r.id].refund_open ? money(Number(r.amount), r.currency) : `€${loss[r.id].refund_eur.toFixed(2)}`}
                                 {loss[r.id].cogs_counted && <> + <b style={{ color: "var(--red)" }}>COG €{loss[r.id].cog_left_eur.toFixed(2)} needs to be recovered</b></>}
                                 {loss[r.id].cog_text && ` · ${loss[r.id].cog_text}`}
                               </span>
