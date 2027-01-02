@@ -293,7 +293,8 @@ export default function SupplierCostsPage() {
     })
 
   const usd = (n: number) => `$${n.toFixed(2)}`
-  const alertCount = products.filter((p) => p.price_alert || p.negotiation_alert || p.cogs_alert).length
+  // Above 32% has its own list right above, with what is being fixed already: not counted here a second time (owner, 2 Jan 2027)
+  const alertCount = products.filter((p) => p.price_alert || p.negotiation_alert || (p.cogs_alert && !(toFix && (p.cogs_pct ?? 0) > 32))).length
   const priceAlerts = products.filter((p) => p.price_alert).length
   const negotiateAlerts = products.filter((p) => p.negotiation_alert).length
   const cogsAlerts = products.filter((p) => p.cogs_alert).length
@@ -441,7 +442,9 @@ export default function SupplierCostsPage() {
         <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Use the Alerts filter below to see only these." className="mb-4">
           <div className="space-y-1.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
             {[
-              cogsAlerts > 0 && ["var(--red)", `${summary?.cogs_above_32 ?? 0} product${summary?.cogs_above_32 === 1 ? "" : "s"} above 32% · ${summary?.cogs_below_28 ?? 0} below 28%: check the price`],
+              toFix
+                ? !!summary?.cogs_below_28 && ["var(--red)", `${summary.cogs_below_28} product${summary.cogs_below_28 === 1 ? "" : "s"} below 28% COGS: check the price`]
+                : cogsAlerts > 0 && ["var(--red)", `${summary?.cogs_above_32 ?? 0} product${summary?.cogs_above_32 === 1 ? "" : "s"} above 32% · ${summary?.cogs_below_28 ?? 0} below 28%: check the price`],
               priceAlerts > 0 && ["var(--orange)", `${priceAlerts} price${priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier`],
               negotiateAlerts > 0 && ["var(--blue)", `${negotiateAlerts} product${negotiateAlerts !== 1 ? "s" : ""}: ask for a volume discount`],
             ].map((l) => l && <div key={l[1]} className="flex items-center gap-2.5"><span aria-hidden className="w-2 h-2 rounded-full shrink-0" style={{ background: l[0] }} />{l[1]}</div>)}
